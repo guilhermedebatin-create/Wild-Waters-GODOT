@@ -13,6 +13,7 @@ const SAVE_PATH := "user://wild_waters_save.json"
 const PlayerCtrlScript := preload("res://scripts/player_controller.gd")
 const BoatCtrlScript := preload("res://scripts/boat_controller.gd")
 const FishingSysScript := preload("res://scripts/fishing_system.gd")
+const FishModelsScript := preload("res://scripts/fish_models_3d.gd")
 const SonarRadarScript := preload("res://scripts/sonar_radar.gd")
 const CampLandmarksScript := preload("res://scripts/camp_landmarks.gd")
 const WorldLakePropsScript := preload("res://scripts/world_lake_props.gd")
@@ -171,6 +172,9 @@ var _catch_metrics_label: Label
 var _catch_xp_label: Label
 var _catch_lore_label: Label
 var _catch_modal_open: bool = false
+var _catch_viewport: SubViewport
+var _catch_3d_holder: Node3D
+var _catch_3d_bundle: Dictionary = {}
 var _shop_panel: PanelContainer
 var _shop_info_label: Label
 var _shop_gear_box: VBoxContainer
@@ -1283,11 +1287,36 @@ func _show_catch_card(info: Dictionary) -> void:
 	_catch_xp_label.text = "+%d XP de Pesca" % xp_g
 	_catch_lore_label.text = str(info.get("lore", ""))
 
+	if _catch_3d_holder != null:
+		for ch in _catch_3d_holder.get_children():
+			ch.queue_free()
+		_catch_3d_bundle.clear()
+		var sp_found: Dictionary = {}
+		if _fishing != null:
+			var sid_target: String = str(info.get("id", ""))
+			for sp_raw in _fishing.get_species_catalog():
+				var spd: Dictionary = sp_raw
+				if str(spd.get("id", "")) == sid_target:
+					sp_found = spd
+					break
+			if not sp_found.is_empty() and _fishing._fish_shader != null:
+				_catch_3d_bundle = FishModelsScript.instantiate_fish_node(sp_found, _fishing._fish_shader, _fishing._fish_atlas)
+				var froot: Node3D = _catch_3d_bundle["root"] as Node3D
+				var base_sc: float = float(sp_found.get("scale", 1.0)) * 1.15
+				var norm_fit: float = 0.96 / maxf(0.55, base_sc)
+				froot.scale = Vector3.ONE * norm_fit
+				_catch_3d_holder.add_child(froot)
+				_catch_3d_holder.rotation = Vector3(0.08, deg_to_rad(58.0), 0.0)
+
 	_catch_modal_open = true
 	_catch_panel.visible = true
 
 func _close_catch_card() -> void:
 	_catch_modal_open = false
+	if _catch_3d_holder != null:
+		for ch in _catch_3d_holder.get_children():
+			ch.queue_free()
+	_catch_3d_bundle.clear()
 	if _catch_panel != null:
 		_catch_panel.visible = false
 
@@ -1817,23 +1846,23 @@ func _setup_hud() -> void:
 	_tension_bar.add_theme_stylebox_override("fill", _tension_fill_sb)
 	b_vb.add_child(_tension_bar)
 
-	# 4) Card de Vitrine de Captura (Catch Presentation)
+	# 4) Card de Vitrine de Captura (Catch Presentation + Preview 3D)
 	_catch_panel = PanelContainer.new()
 	_catch_panel.anchor_left = 1.0
 	_catch_panel.anchor_right = 1.0
 	_catch_panel.anchor_top = 0.5
 	_catch_panel.anchor_bottom = 0.5
-	_catch_panel.offset_left = -428
+	_catch_panel.offset_left = -436
 	_catch_panel.offset_right = -28
-	_catch_panel.offset_top = -175
-	_catch_panel.offset_bottom = 165
+	_catch_panel.offset_top = -255
+	_catch_panel.offset_bottom = 245
 	_catch_panel_sb = _make_hud_box(Color(0.08, 0.10, 0.17, 0.96), Color(0.95, 0.78, 0.30, 0.96))
 	_catch_panel.add_theme_stylebox_override("panel", _catch_panel_sb)
 	_catch_panel.visible = false
 	cl.add_child(_catch_panel)
 
 	var cap_vb := VBoxContainer.new()
-	cap_vb.add_theme_constant_override("separation", 7)
+	cap_vb.add_theme_constant_override("separation", 6)
 	_catch_panel.add_child(cap_vb)
 
 	_catch_banner_label = Label.new()
@@ -1841,6 +1870,44 @@ func _setup_hud() -> void:
 	_catch_banner_label.add_theme_color_override("font_color", Color(0.99, 0.86, 0.38))
 	_catch_banner_label.add_theme_font_size_override("font_size", 13)
 	cap_vb.add_child(_catch_banner_label)
+
+	var cap_vp_box := PanelContainer.new()
+	cap_vp_box.add_theme_stylebox_override("panel", _make_hud_box(Color(0.03, 0.08, 0.14, 0.92), Color(0.28, 0.74, 0.88, 0.65)))
+	cap_vb.add_child(cap_vp_box)
+
+	var cap_svc := SubViewportContainer.new()
+	cap_svc.custom_minimum_size = Vector2(368, 175)
+	cap_svc.stretch = true
+	cap_vp_box.add_child(cap_svc)
+
+	_catch_viewport = SubViewport.new()
+	_catch_viewport.own_world_3d = true
+	_catch_viewport.transparent_bg = true
+	_catch_viewport.msaa_3d = SubViewport.MSAA_4X
+	_catch_viewport.size = Vector2i(368, 175)
+	cap_svc.add_child(_catch_viewport)
+
+	var vp_env := Environment.new()
+	vp_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	vp_env.ambient_light_color = Color(0.86, 0.90, 1.0)
+	vp_env.ambient_light_energy = 0.82
+	var vp_we := WorldEnvironment.new()
+	vp_we.environment = vp_env
+	_catch_viewport.add_child(vp_we)
+
+	var vp_key := DirectionalLight3D.new()
+	vp_key.rotation_degrees = Vector3(-34.0, 36.0, 0.0)
+	vp_key.light_energy = 1.45
+	_catch_viewport.add_child(vp_key)
+
+	var vp_cam := Camera3D.new()
+	vp_cam.position = Vector3(0.0, 0.16, 1.42)
+	vp_cam.fov = 38.0
+	vp_cam.look_at(Vector3.ZERO, Vector3.UP)
+	_catch_viewport.add_child(vp_cam)
+
+	_catch_3d_holder = Node3D.new()
+	_catch_viewport.add_child(_catch_3d_holder)
 
 	_catch_title_label = Label.new()
 	_catch_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -3367,5 +3434,40 @@ func _process(delta: float) -> void:
 			lbl.modulate.a = clampf(t_rem / 0.35, 0.0, 1.0)
 		else:
 			lbl.visible = false
+
+	if _catch_modal_open and _catch_3d_holder != null:
+		_catch_3d_holder.rotation.y += delta * 0.72
+		var c_mat: ShaderMaterial = _catch_3d_bundle.get("mat", null) as ShaderMaterial
+		if c_mat != null:
+			c_mat.set_shader_parameter("swim_time", _time_elapsed)
+			c_mat.set_shader_parameter("flex_amp", 0.085)
+			c_mat.set_shader_parameter("flex_freq", 7.8)
+		var c_parts: Array = _catch_3d_bundle.get("parts", [])
+		for cpr_raw in c_parts:
+			var cpr: Dictionary = cpr_raw
+			var cpnode: Node3D = cpr.get("node", null) as Node3D
+			if cpnode == null:
+				continue
+			var ck: String = str(cpr["kind"])
+			var cs: float = float(cpr["speed"])
+			var ca: float = float(cpr["amp"])
+			var co: float = sin(_time_elapsed * cs + float(cpr.get("phase", 0.0)))
+			if ck == "wingL":
+				cpnode.rotation.z = co * ca
+			elif ck == "wingR":
+				cpnode.rotation.z = -co * ca
+			elif ck == "jaw":
+				cpnode.rotation.x = maxf(0.0, co) * ca
+			elif ck == "barbelL":
+				cpnode.rotation.y = co * ca
+			elif ck == "barbelR":
+				cpnode.rotation.y = -co * ca
+			elif ck == "lantern" or ck == "clapper":
+				cpnode.rotation.x = co * ca
+			elif ck == "gear" or ck == "turbine":
+				cpnode.rotation.z += delta * cs
+			elif ck == "valve":
+				var cbp: Vector3 = cpr["base_pos"]
+				cpnode.position.y = cbp.y + maxf(0.0, co) * ca
 
 	_refresh_hud()

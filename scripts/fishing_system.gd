@@ -12,6 +12,9 @@ signal float_text_requested(text: String, world_pos: Vector3, color: Color, is_c
 signal vignette_flash_requested(color: Color, intensity: float)
 
 const Catalog := preload("res://scripts/filgaia_catalog.gd")
+const FishModels := preload("res://scripts/fish_models_3d.gd")
+const FISH_SHADER_PATH := "res://shaders/wa_fish.gdshader"
+const FISH_ATLAS_PATH := "res://assets/textures/wa_fish_atlas.png"
 
 enum State {
 	IDLE,
@@ -173,6 +176,8 @@ var _phase_idx: int = 0
 var _golem_awake: bool = false
 
 var _toon_shader: Shader
+var _fish_shader: Shader
+var _fish_atlas: Texture2D
 var _wave_fn: Callable
 var _terrain_fn: Callable
 
@@ -235,6 +240,8 @@ func setup(
 	gear_stream: AudioStream = null
 ) -> void:
 	_toon_shader = toon_shader
+	_fish_shader = load(FISH_SHADER_PATH) as Shader
+	_fish_atlas = load(FISH_ATLAS_PATH) as Texture2D
 	_wave_fn = wave_fn
 	_terrain_fn = terrain_fn
 
@@ -805,6 +812,12 @@ func _trigger_voltaic_vfx(pos: Vector3) -> void:
 	_trigger_splash_vfx(pos, Color(0.35, 0.98, 1.0, 0.95))
 
 func _build_fish_visual(sp: Dictionary) -> Dictionary:
+	if _fish_shader != null:
+		var bundle: Dictionary = FishModels.instantiate_fish_node(sp, _fish_shader, _fish_atlas)
+		var f_root: Node3D = bundle["root"] as Node3D
+		add_child(f_root)
+		return {"node": f_root, "tail": null, "mat": bundle["mat"], "parts": bundle["parts"]}
+
 	var sc: float = float(sp.get("scale", 1.0))
 	var bshape: String = str(sp.get("body_shape", "sleek"))
 	var col: Color = sp.get("tint", Color(0.76, 0.84, 0.90))
@@ -964,7 +977,9 @@ func _spawn_canyon_ecosystem() -> void:
 		root.position = spawn_p
 		_fish_agents.append({
 			"node": root,
-			"tail": vis["tail"],
+			"tail": vis.get("tail", null),
+			"mat": vis.get("mat", null),
+			"parts": vis.get("parts", []),
 			"species": sp,
 			"home": spawn_p,
 			"pos": spawn_p,
@@ -2515,7 +2530,7 @@ func _update_fish_ai(delta: float, elapsed: float) -> void:
 	for i in range(_fish_agents.size()):
 		var ag: Dictionary = _fish_agents[i]
 		var node: Node3D = ag["node"] as Node3D
-		var tail: Node3D = ag["tail"] as Node3D
+		var tail: Node3D = ag.get("tail", null) as Node3D
 		var sp: Dictionary = ag["species"]
 		if bool(sp.get("golem_only", false)) and not _golem_awake:
 			node.visible = false
@@ -2534,6 +2549,7 @@ func _update_fish_ai(delta: float, elapsed: float) -> void:
 			home.z + sin(elapsed * 0.36 + float(i) * 2.3) * 2.8
 		)
 		var spd: float = float(ag["speed"])
+		var is_focus: bool = (i == _attracted_fish_idx) and (current_state == State.WAITING or current_state == State.BITE or current_state == State.BATTLE)
 		if float(ag.get("flee_timer", 0.0)) > 0.0:
 			var away: Vector3 = (pos - _bobber_pos)
 			away.y = 0.0
@@ -2542,7 +2558,7 @@ func _update_fish_ai(delta: float, elapsed: float) -> void:
 			goal = pos + away.normalized() * 6.0
 			goal.y = home.y
 			spd = 4.6
-		elif i == _attracted_fish_idx and (current_state == State.WAITING or current_state == State.BITE or current_state == State.BATTLE):
+		elif is_focus:
 			var fish_y: float = maxf(float(sp.get("y", -0.45)) * 0.55, -0.85)
 			if current_state == State.BATTLE:
 				if battle_is_jumping:
@@ -2569,5 +2585,45 @@ func _update_fish_ai(delta: float, elapsed: float) -> void:
 		ag["pos"] = pos
 		node.position = pos
 		node.rotation.y = float(ag["yaw"])
-		var wag_spd: float = 2.0 if (i == _attracted_fish_idx and voltaic_stun_timer > 0.0) else (7.5 + spd * 2.0)
-		tail.rotation.y = sin(elapsed * wag_spd + float(ag["phase"])) * 0.42
+
+		var f_mat: ShaderMaterial = ag.get("mat", null) as ShaderMaterial
+		var in_stun: bool = (i == _attracted_fish_idx and voltaic_stun_timer > 0.0)
+		if f_mat != null:
+			f_mat.set_shader_parameter("swim_time", elapsed)
+			var tgt_amp: float = 0.025 if in_stun else (0.14 if (is_focus and current_state == State.BATTLE) else (0.11 if flee_t > 0.0 else 0.072))
+			var tgt_freq: float = 2.0 if in_stun else (13.5 if (is_focus and current_state == State.BATTLE) else (6.0 + spd * 1.6))
+			f_mat.set_shader_parameter("flex_amp", tgt_amp)
+			f_mat.set_shader_parameter("flex_freq", tgt_freq)
+
+		var parts_arr: Array = ag.get("parts", [])
+		for pr_raw in parts_arr:
+			var pr: Dictionary = pr_raw
+			var pnode: Node3D = pr.get("node", null) as Node3D
+			if pnode == null:
+				continue
+			var pkind: String = str(pr["kind"])
+			var pspd: float = float(pr["speed"]) * (0.35 if in_stun else (1.55 if (is_focus and current_state == State.BATTLE) else 1.0))
+			var pamp: float = float(pr["amp"])
+			var pph: float = float(pr.get("phase", 0.0)) + float(ag["phase"])
+			var osc: float = sin(elapsed * pspd + pph)
+			if pkind == "wingL":
+				pnode.rotation.z = osc * pamp
+			elif pkind == "wingR":
+				pnode.rotation.z = -osc * pamp
+			elif pkind == "jaw":
+				pnode.rotation.x = maxf(0.0, osc) * pamp
+			elif pkind == "barbelL":
+				pnode.rotation.y = osc * pamp
+			elif pkind == "barbelR":
+				pnode.rotation.y = -osc * pamp
+			elif pkind == "lantern" or pkind == "clapper":
+				pnode.rotation.x = osc * pamp
+			elif pkind == "gear" or pkind == "turbine":
+				pnode.rotation.z += delta * pspd
+			elif pkind == "valve":
+				var bp: Vector3 = pr["base_pos"]
+				pnode.position.y = bp.y + maxf(0.0, osc) * pamp
+
+		if tail != null:
+			var wag_spd: float = 2.0 if in_stun else (7.5 + spd * 2.0)
+			tail.rotation.y = sin(elapsed * wag_spd + float(ag["phase"])) * 0.42
