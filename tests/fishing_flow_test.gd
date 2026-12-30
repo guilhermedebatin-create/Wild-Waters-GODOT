@@ -50,12 +50,9 @@ func _run() -> void:
 	f.send_wait_technique("A")
 	f._wait_last_input_time = -1.0
 	f.send_wait_technique("D")
-	check(f.current_state == FishingSystem.State.BITE, "Completed technique should open a manual hook window")
-	check(f.handle_action_press(Vector3.ZERO), "Hook press should be accepted")
-	check(f.current_state == FishingSystem.State.BATTLE and f._hook_release_required, "Hook must start battle and require release")
-	check(f._hook_quality > 0.9, "Immediate hook should receive high quality")
+	check(f.current_state == FishingSystem.State.BATTLE, "Completed technique must hook automatically")
+	check(f._hook_quality > 0.9, "Perfect technique should receive high hook quality")
 	f._fish_agents.clear()
-	f._hook_release_required = false
 	f.battle_hook_slow_timer = 0.0
 	f.battle_grace_timer = 0.0
 	f.battle_dir_timer = 100.0
@@ -82,10 +79,17 @@ func _run() -> void:
 	f._fish_agents = [agent(sp, Vector3(-5, -0.3, 0))]
 	f._attracted_fish_idx = 0
 	f.strike_target_species = sp
-	f._open_bite_window()
-	f._fish_agents.clear()
-	f.update_system(3.0, 0.0, Vector3.ZERO, true, false)
-	check(f.current_state == FishingSystem.State.IDLE, "Missed hook window should cancel fishing")
+	f.current_state = FishingSystem.State.WAITING
+	f._begin_effective_attack()
+	f.tech_perfect_seq = false
+	f.tech_mistakes = 1
+	f.tech_step_buf.clear()
+	f._wait_last_input_time = -1.0
+	f.send_wait_technique("A")
+	f._wait_last_input_time = -1.0
+	f.send_wait_technique("D")
+	check(f.current_state == FishingSystem.State.BATTLE and is_equal_approx(f._hook_quality, 0.8), "A permitted mistake must lower hook quality without requiring another input")
+	f.cancel_fishing()
 	# A calm fish should be reelable at different frame rates without skipped rounds.
 	for fps in [30, 120]:
 		f._fish_agents = [agent(sp, Vector3(-5, -0.3, 0))]

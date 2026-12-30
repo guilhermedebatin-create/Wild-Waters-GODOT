@@ -21,7 +21,6 @@ enum State {
 	CHARGING,
 	CAST_FLIGHT,
 	WAITING,
-	BITE,
 	BATTLE,
 }
 
@@ -222,12 +221,12 @@ var _bob_offset: Vector3 = Vector3.ZERO
 var _bob_vel: Vector3 = Vector3.ZERO
 var _bob_was_air: bool = false
 var _wait_last_input_time: float = 0.0
-var _bite_timer: float = 0.0
-var _bite_window: float = 1.0
 var _hook_quality: float = 0.0
 var _cast_quality: float = 0.0
 var _search_retry: float = 0.0
-var _hook_release_required: bool = false
+var _tension_warning_active: bool = false
+var _sfx_tension_warning: AudioStreamPlayer
+var _sfx_catch: AudioStreamPlayer
 var _battle_control_sum: float = 0.0
 var _battle_control_time: float = 0.0
 var _attracted_fish_idx: int = -1
@@ -273,6 +272,13 @@ func setup(
 	_sfx_bucket = _make_sfx(bucket, -7.0)
 	_sfx_bucket_alt = _make_sfx(bucket_2 if bucket_2 != null else bucket, -7.0)
 	_sfx_reel = _make_sfx(gear_stream, -20.0)
+	if gear_stream is AudioStreamOggVorbis:
+		var reel_loop := gear_stream.duplicate() as AudioStreamOggVorbis
+		reel_loop.loop = true
+		_sfx_reel.stream = reel_loop
+	# Dedicated players keep warning and catch cues independent of the reel.
+	_sfx_tension_warning = _make_sfx(chime_2 if chime_2 != null else chime, -12.0)
+	_sfx_catch = _make_sfx(bucket_2 if bucket_2 != null else bucket, -5.0)
 
 	_build_aim_ring()
 	_build_bobber()
@@ -1040,9 +1046,8 @@ func cancel_fishing() -> void:
 	last_done_tech = ""
 	last_synergy_crit = false
 	stalk_stage = "NONE"
-	_bite_timer = 0.0
 	_search_retry = 0.0
-	_hook_release_required = false
+	_tension_warning_active = false
 	_bob_vel = Vector3.ZERO
 	_bob_offset = Vector3.ZERO
 	_bob_was_air = false
@@ -1156,10 +1161,6 @@ func handle_action_press(rod_tip_world: Vector3) -> bool:
 			else:
 				emit_signal("battle_feedback", "Recolheu antes do ataque!")
 		cancel_fishing()
-		return true
-	elif current_state == State.BITE:
-		_hook_quality = clampf(_bite_timer / maxf(0.01, _bite_window), 0.0, 1.0)
-		_start_battle()
 		return true
 	elif current_state == State.BATTLE:
 		try_jump_crit()
@@ -1279,18 +1280,15 @@ func _begin_effective_attack() -> void:
 	emit_signal("battle_feedback", "⚡ %s mordeu! Execute os comandos W/A/S/D!" % str(strike_target_species.get("name", "Peixe")))
 	emit_signal("state_changed", "STRIKE")
 
-func _open_bite_window() -> void:
-	# A sequência prepara a fisgada. O jogador ainda precisa fisgar com um novo toque.
-	strike_active = false
-	current_state = State.BITE
-	var rarity := _get_rarity_index(strike_target_species)
-	_bite_window = clampf(1.85 + get_reaction_bonus() - float(rarity) * 0.16, 1.20, 2.60)
-	_bite_timer = _bite_window
-	_bite_marker.visible = true
-	_trigger_splash_vfx(_bobber_pos, Color(1.0, 0.90, 0.32, 0.96))
-	if _sfx_big_splash != null:
-		_sfx_big_splash.play()
-	emit_signal("state_changed", "BITE")
+func _hook_after_techniques() -> void:
+	# A qualidade vem da sequência concluída, sem uma segunda janela de reação.
+	_hook_quality = 1.0 if tech_perfect_seq else clampf(1.0 - 0.2 * float(tech_mistakes), 0.55, 1.0)
+	_start_battle()
+
+func get_battle_fish_position() -> Vector3:
+	if _attracted_fish_idx >= 0 and _attracted_fish_idx < _fish_agents.size():
+		return (_fish_agents[_attracted_fish_idx] as Dictionary).get("pos", _bobber_pos)
+	return _bobber_pos
 
 func _find_tech_def(style_key: String) -> Dictionary:
 	for t in _techniques_catalog:
@@ -1482,7 +1480,7 @@ func send_wait_technique(key_name: String) -> void:
 			emit_signal("vignette_flash_requested", Color(1.0, 0.86, 0.28), 0.26)
 
 		if target_seq_idx >= order.size():
-			_open_bite_window()
+			_hook_after_techniques()
 			return
 
 		sinc_state = "done"
@@ -1903,19 +1901,8 @@ func update_system(delta: float, elapsed: float, rod_tip_world: Vector3, rod_equ
 					stalk_stage = "READY_BITE"
 		elif stalk_stage == "READY_BITE":
 			_begin_effective_attack()
-	elif current_state == State.BITE:
-		var wh_b: float = float(_wave_fn.call(_bobber_pos.x, _bobber_pos.z, elapsed))
-		_bobber_pos.y = wh_b - 0.14 + sin(elapsed * 26.0) * 0.05
-		_bobber.position = _bobber_pos
-		_bite_marker.rotation.y += delta * 4.5
-		_bite_timer -= delta
-		if _bite_timer <= 0.0:
-			_scare_attracted_fish("Perdeu o tempo da fisgada! O peixe fugiu.")
 	elif current_state == State.BATTLE:
-		# O toque que fisga não conta como recolhimento contínuo.
-		if not reel_hold:
-			_hook_release_required = false
-		_step_battle(delta, elapsed, rod_tip_world, reel_hold and not _hook_release_required, tilt_input)
+		_step_battle(delta, elapsed, rod_tip_world, reel_hold, tilt_input)
 		if current_state != State.BATTLE:
 			return
 
@@ -2106,6 +2093,14 @@ func _step_battle(delta: float, elapsed: float, rod_tip_world: Vector3, reel_hol
 		_sfx_reel.stop()
 
 	battle_tension = clampf(battle_tension, 0.0, 100.0)
+	# Histerese evita repetir o aviso a cada quadro perto do limite.
+	if battle_tension >= 72.0 and not _tension_warning_active:
+		_tension_warning_active = true
+		if _sfx_tension_warning != null:
+			_sfx_tension_warning.pitch_scale = 0.78
+			_sfx_tension_warning.play()
+	elif battle_tension <= 55.0:
+		_tension_warning_active = false
 	if battle_tension >= 100.0:
 		emit_signal("battle_feedback", "A linha arrebentou sob tensão máxima!")
 		cancel_fishing()
@@ -2257,7 +2252,7 @@ func _start_battle() -> void:
 	battle_req_swaps_in_round = 1 + mini(3, floori(float(r_idx) * 0.8))
 	battle_round_target_dist = _get_round_target_dist()
 	battle_tension = 12.0 if tech_perfect_seq else 20.0
-	_hook_release_required = true
+	_tension_warning_active = false
 	_battle_control_sum = 0.0
 	_battle_control_time = 0.0
 	battle_fish_dir = -1 if randf() < 0.5 else 1
@@ -2380,9 +2375,9 @@ func _finish_catch() -> void:
 	if _sfx_chime != null:
 		_sfx_chime.pitch_scale = 1.12 if (is_rec or is_new_sp) else 1.0
 		_sfx_chime.play()
-	var b_snd: AudioStreamPlayer = _sfx_bucket_alt if (randi() % 2 == 1 and _sfx_bucket_alt != null) else _sfx_bucket
-	if b_snd != null:
-		b_snd.play()
+	if _sfx_catch != null:
+		_sfx_catch.pitch_scale = 1.12 if is_rec or is_new_sp else 1.0
+		_sfx_catch.play()
 	cancel_fishing()
 	emit_signal("fish_caught", sname, len_cm, val, is_rec)
 	_check_bestiary_milestones()
@@ -2565,7 +2560,7 @@ func reset_state() -> void:
 	})
 
 func get_bobber_water_depth() -> float:
-	if current_state != State.WAITING and current_state != State.BITE and current_state != State.BATTLE:
+	if current_state != State.WAITING and current_state != State.BATTLE:
 		return 0.0
 	var lure_mid: float = (float(get_equipped_lure().get("min_y", -0.60)) + float(get_equipped_lure().get("max_y", 0.05))) * 0.5
 	return maxf(0.05, absf(lure_mid) - _bob_offset.y * 0.65)
@@ -2576,7 +2571,7 @@ func get_sonar_snapshot(origin_pos: Vector3) -> Dictionary:
 	var max_y: float = float(lure.get("max_y", 0.05))
 	var blips: Array[Dictionary] = []
 	var max_range: float = get_sonar_range()
-	var scan_origin: Vector3 = _bobber_pos if (current_state == State.WAITING or current_state == State.BITE or current_state == State.BATTLE) else origin_pos
+	var scan_origin: Vector3 = _bobber_pos if (current_state == State.WAITING or current_state == State.BATTLE) else origin_pos
 
 	for i in range(_fish_agents.size()):
 		var ag: Dictionary = _fish_agents[i]
@@ -2591,7 +2586,7 @@ func get_sonar_snapshot(origin_pos: Vector3) -> Dictionary:
 			continue
 		var fy: float = float(sp.get("y", p.y))
 		var in_zone: bool = fy >= min_y - 0.35 and fy <= max_y + 0.20
-		var is_tgt: bool = (i == _attracted_fish_idx) and (current_state == State.WAITING or current_state == State.BITE or current_state == State.BATTLE)
+		var is_tgt: bool = (i == _attracted_fish_idx) and (current_state == State.WAITING or current_state == State.BATTLE)
 		blips.append({
 			"name": str(sp.get("name", "Peixe")),
 			"type": str(sp.get("type", "COMUM")),
@@ -2641,7 +2636,7 @@ func _update_fish_ai(delta: float, elapsed: float) -> void:
 			home.z + sin(elapsed * 0.36 + float(i) * 2.3) * 2.8
 		)
 		var spd: float = float(ag["speed"])
-		var is_focus: bool = (i == _attracted_fish_idx) and (current_state == State.WAITING or current_state == State.BITE or current_state == State.BATTLE)
+		var is_focus: bool = (i == _attracted_fish_idx) and (current_state == State.WAITING or current_state == State.BATTLE)
 		if float(ag.get("flee_timer", 0.0)) > 0.0:
 			var away: Vector3 = (pos - _bobber_pos)
 			away.y = 0.0

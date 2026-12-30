@@ -60,10 +60,24 @@ func _run() -> void:
 	visual.update_on_foot(1.0 / 60.0, Vector3.ZERO, false, true)
 	_check(visual.hero_sprite.frame_coords.x == 13, "Casting must use the swing artwork")
 	visual.rod_cast_anim = 0.0
+	visual.set_fishing_state(FishingSystem.State.BATTLE)
+	visual.rod_tilt = 1.0
 	visual.is_reeling_anim = true
-	visual.update_on_foot(1.0 / 60.0, Vector3.ZERO, false, true)
-	_check(visual.hero_sprite.frame_coords.x >= 15 and visual.hero_sprite.frame_coords.x <= 17, "Reeling must use a reel frame")
+	for i in range(30):
+		visual.update_on_foot(1.0 / 60.0, Vector3.ZERO, false, true)
+	_check(visual.hero_sprite.texture == PlayerController.FISHING_ATLAS, "Battle must use the fishing artwork")
+	_check(visual.hero_sprite.hframes == 8 and visual.hero_sprite.vframes == 16, "Fishing artwork must support standing and seated directions")
+	_check(visual._fishing_lean > 0.9, "Right input must lean right smoothly")
+	visual.rod_tilt = -1.0
+	for i in range(30):
+		visual.update_on_foot(1.0 / 60.0, Vector3.ZERO, false, true)
+	_check(visual._fishing_lean < -0.9, "Left input must reverse the lean")
+	visual.is_on_boat = true
+	visual.update_on_boat(1.0 / 60.0, Vector3.ZERO, 0.0)
+	_check(visual.hero_sprite.frame_coords.y >= 8, "Boat battle must use seated artwork")
 	visual.is_reeling_anim = false
+	visual.is_on_boat = false
+	visual.set_fishing_state(FishingSystem.State.IDLE)
 	visual.set_rod_equipped(false)
 	visual.play_interaction()
 	visual.update_on_foot(1.0 / 60.0, Vector3.ZERO, false, true)

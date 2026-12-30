@@ -14,6 +14,7 @@ const PlayerCtrlScript := preload("res://scripts/player_controller.gd")
 const BoatCtrlScript := preload("res://scripts/boat_controller.gd")
 const FishingSysScript := preload("res://scripts/fishing_system.gd")
 const FishModelsScript := preload("res://scripts/fish_models_3d.gd")
+const FishingCameraFx := preload("res://scripts/fishing_camera_fx.gd")
 const SonarRadarScript := preload("res://scripts/sonar_radar.gd")
 const CampLandmarksScript := preload("res://scripts/camp_landmarks.gd")
 const WorldLakePropsScript := preload("res://scripts/world_lake_props.gd")
@@ -94,6 +95,8 @@ var _cam_target := Vector3(4.2, 1.85, 3.5)
 var _cam_yaw := deg_to_rad(52.0)
 var _cam_pitch := deg_to_rad(26.0)
 var _cam_dist := 10.2
+var _battle_cam_dist := 10.2
+var _fishing_camera_fx := FishingCameraFx.new()
 var _orbit_dragging := false
 var _free_cam_mode := false
 var _cinematic_active := false
@@ -168,6 +171,8 @@ var _battle_sub_label: Label
 var _battle_bar: ProgressBar
 var _tension_bar: ProgressBar
 var _tension_fill_sb: StyleBoxFlat
+var _tension_panel: PanelContainer
+var _tension_label: Label
 var _catch_panel: PanelContainer
 var _catch_panel_sb: StyleBoxFlat
 var _catch_banner_label: Label
@@ -180,6 +185,7 @@ var _catch_modal_open: bool = false
 var _catch_viewport: SubViewport
 var _catch_3d_holder: Node3D
 var _catch_3d_bundle: Dictionary = {}
+var _catch_intro: Tween
 var _shop_panel: PanelContainer
 var _shop_info_label: Label
 var _shop_gear_box: VBoxContainer
@@ -1519,9 +1525,19 @@ func _show_catch_card(info: Dictionary) -> void:
 
 	_catch_modal_open = true
 	_catch_panel.visible = true
+	if _catch_intro != null:
+		_catch_intro.kill()
+	_catch_panel.pivot_offset = _catch_panel.size * 0.5
+	_catch_panel.scale = Vector2.ONE * 0.94
+	_catch_panel.modulate.a = 0.0
+	_catch_intro = create_tween().set_parallel(true)
+	_catch_intro.tween_property(_catch_panel, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_catch_intro.tween_property(_catch_panel, "modulate:a", 1.0, 0.18)
 
 func _close_catch_card() -> void:
 	_catch_modal_open = false
+	if _catch_intro != null:
+		_catch_intro.kill()
 	if _catch_3d_holder != null:
 		for ch in _catch_3d_holder.get_children():
 			ch.queue_free()
@@ -2060,7 +2076,7 @@ func _setup_hud() -> void:
 	_tension_bar.min_value = 0.0
 	_tension_bar.max_value = 100.0
 	_tension_bar.show_percentage = false
-	_tension_bar.custom_minimum_size = Vector2(510, 13)
+	_tension_bar.custom_minimum_size = Vector2(190, 18)
 	var t_bg_sb := StyleBoxFlat.new()
 	t_bg_sb.bg_color = Color(0.06, 0.06, 0.10, 0.92)
 	t_bg_sb.set_corner_radius_all(3)
@@ -2069,18 +2085,33 @@ func _setup_hud() -> void:
 	_tension_fill_sb.bg_color = Color(0.20, 0.84, 0.52)
 	_tension_fill_sb.set_corner_radius_all(3)
 	_tension_bar.add_theme_stylebox_override("fill", _tension_fill_sb)
-	b_vb.add_child(_tension_bar)
+	_tension_panel = PanelContainer.new()
+	_tension_panel.anchor_top = 1.0
+	_tension_panel.anchor_bottom = 1.0
+	_tension_panel.offset_left = 20
+	_tension_panel.offset_right = 250
+	_tension_panel.offset_top = -112
+	_tension_panel.offset_bottom = -20
+	_tension_panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.10, 0.09, 0.16, 0.94), Color(0.30, 0.92, 0.86, 0.95)))
+	_tension_panel.visible = false
+	cl.add_child(_tension_panel)
+	var tension_box := VBoxContainer.new()
+	_tension_panel.add_child(tension_box)
+	_tension_label = Label.new()
+	_tension_label.add_theme_font_size_override("font_size", 15)
+	tension_box.add_child(_tension_label)
+	tension_box.add_child(_tension_bar)
 
 	# 4) Card de Vitrine de Captura (Catch Presentation + Preview 3D)
 	_catch_panel = PanelContainer.new()
-	_catch_panel.anchor_left = 1.0
-	_catch_panel.anchor_right = 1.0
+	_catch_panel.anchor_left = 0.5
+	_catch_panel.anchor_right = 0.5
 	_catch_panel.anchor_top = 0.5
 	_catch_panel.anchor_bottom = 0.5
-	_catch_panel.offset_left = -436
-	_catch_panel.offset_right = -28
-	_catch_panel.offset_top = -255
-	_catch_panel.offset_bottom = 245
+	_catch_panel.offset_left = -260
+	_catch_panel.offset_right = 260
+	_catch_panel.offset_top = -320
+	_catch_panel.offset_bottom = 320
 	_catch_panel_sb = _make_hud_box(Color(0.08, 0.10, 0.17, 0.96), Color(0.95, 0.78, 0.30, 0.96))
 	_catch_panel.add_theme_stylebox_override("panel", _catch_panel_sb)
 	_catch_panel.visible = false
@@ -2101,7 +2132,7 @@ func _setup_hud() -> void:
 	cap_vb.add_child(cap_vp_box)
 
 	var cap_svc := SubViewportContainer.new()
-	cap_svc.custom_minimum_size = Vector2(368, 175)
+	cap_svc.custom_minimum_size = Vector2(480, 230)
 	cap_svc.stretch = true
 	cap_vp_box.add_child(cap_svc)
 
@@ -2109,7 +2140,7 @@ func _setup_hud() -> void:
 	_catch_viewport.own_world_3d = true
 	_catch_viewport.transparent_bg = true
 	_catch_viewport.msaa_3d = SubViewport.MSAA_4X
-	_catch_viewport.size = Vector2i(368, 175)
+	_catch_viewport.size = Vector2i(480, 230)
 	cap_svc.add_child(_catch_viewport)
 
 	var vp_env := Environment.new()
@@ -2126,8 +2157,8 @@ func _setup_hud() -> void:
 	_catch_viewport.add_child(vp_key)
 
 	var vp_cam := Camera3D.new()
-	vp_cam.position = Vector3(0.0, 0.16, 1.42)
-	vp_cam.fov = 38.0
+	vp_cam.position = Vector3(0.0, 0.18, 2.05)
+	vp_cam.fov = 42.0
 	_catch_viewport.add_child(vp_cam)
 	vp_cam.look_at(Vector3.ZERO, Vector3.UP)
 
@@ -2585,7 +2616,7 @@ func _refresh_hud() -> void:
 		_sonar_panel.visible = _fishing.sonar_enabled
 		if _fishing.sonar_enabled:
 			var snap: Dictionary = _fishing.get_sonar_snapshot(_player.pos)
-			var in_water_sonar: bool = _fishing.current_state in [FishingSystem.State.WAITING, FishingSystem.State.BITE, FishingSystem.State.BATTLE]
+			var in_water_sonar: bool = _fishing.current_state in [FishingSystem.State.WAITING, FishingSystem.State.BATTLE]
 			if _sonar_radar != null:
 				_sonar_radar.set_sonar_data(snap, in_water_sonar, _fishing.get_bobber_water_depth(), _time_elapsed)
 			var upg_tag: String = " • AMPLIADO" if bool(snap.get("upgraded", false)) else ""
@@ -2764,6 +2795,7 @@ func _refresh_hud() -> void:
 	var b_snap: Dictionary = _fishing.get_battle_hud_snapshot()
 	var in_battle: bool = bool(b_snap.get("visible", false)) and not modal_any
 	_battle_panel.visible = in_battle
+	_tension_panel.visible = in_battle
 	if in_battle:
 		var sp_name: String = str(b_snap["species_name"])
 		var sp_type: String = str(b_snap["species_type"])
@@ -2816,6 +2848,7 @@ func _refresh_hud() -> void:
 		_battle_bar.value = clampf((1.0 - dist_m / start_d) * 100.0, 0.0, 100.0)
 		var ten_v: float = float(b_snap["tension"])
 		_tension_bar.value = ten_v
+		_tension_label.text = "Tensão da linha  %d%%" % roundi(ten_v)
 		if _tension_fill_sb != null:
 			if is_rel:
 				_tension_fill_sb.bg_color = Color(0.18, 0.88, 0.62)
@@ -2840,9 +2873,7 @@ func _refresh_hud() -> void:
 
 	# 4) Prompt / Toast banner (nunca exibe prompt de embarque durante pesca ativa!)
 	var ptxt: String = ""
-	if _fishing.current_state == FishingSystem.State.BITE:
-		ptxt = "! FISGADA !  Clique ou Espaço agora  •  %.1fs" % _fishing._bite_timer
-	elif _toast_timer > 0.0:
+	if _toast_timer > 0.0:
 		ptxt = _toast_text
 	elif _fishing.current_state == FishingSystem.State.WAITING and not _fishing.strike_active:
 		var sinc_badge: String = "[SINC VERDE!]" if _fishing.is_in_sinc_sweet_zone() else "[Ritmo W/A/S/D]"
@@ -3679,7 +3710,7 @@ func _process(delta: float) -> void:
 
 			var follow_target: Vector3 = _cinematic_target if _cinematic_active else (_player.pos + Vector3(0.0, 1.35, 0.0))
 			if in_battle and not _cinematic_active and _fishing != null:
-				follow_target = _player.pos.lerp(_fishing._bobber_pos, 0.44) + Vector3(0.0, 0.85, 0.0)
+				follow_target = (_player.pos + Vector3.UP * 0.9).lerp(_fishing.get_battle_fish_position(), 0.46)
 			_cam_target = _cam_target.lerp(follow_target, minf(1.0, delta * (4.2 if _cinematic_active else 8.5)))
 			_cam_target.y = maxf(_cam_target.y, 0.25)
 
@@ -3690,9 +3721,29 @@ func _process(delta: float) -> void:
 
 	# Atualiza câmera orbital suave
 	var cp := cos(_cam_pitch)
-	var cam_offset := Vector3(sin(_cam_yaw) * cp, sin(_cam_pitch), cos(_cam_yaw) * cp) * _cam_dist
+	var cam_dir := Vector3(sin(_cam_yaw) * cp, sin(_cam_pitch), cos(_cam_yaw) * cp)
+	var desired_dist := _cam_dist
+	var battle_points: Array[Vector3] = []
+	var battle_camera_active := in_battle and not _free_cam_mode and not _cinematic_active and _player != null
+	if battle_camera_active:
+		battle_points.append(_player.pos + Vector3.UP * 0.9)
+		battle_points.append(_fishing.get_battle_fish_position())
+		var view_basis := Basis.looking_at(-cam_dir, Vector3.UP)
+		var viewport_size := get_viewport().get_visible_rect().size
+		var aspect := viewport_size.x / maxf(1.0, viewport_size.y)
+		var fit := FishingCameraFx.fit_distance(_cam_target, view_basis, battle_points, _cam.fov, aspect)
+		desired_dist = maxf(_cam_dist * 0.66, fit)
+	_battle_cam_dist = lerpf(_battle_cam_dist, desired_dist, 1.0 - exp(-6.0 * delta))
+	var cam_offset := cam_dir * _battle_cam_dist
 	_cam.global_position = _cam_target + cam_offset
 	_cam.look_at(_cam_target, Vector3.UP)
+	var fade_roots: Array[Node] = []
+	if battle_camera_active:
+		for path in ["CampBuildings", "CampAssets", "NatureAssets", "CampLandmarks"]:
+			var root_node := get_node_or_null(path)
+			if root_node != null:
+				fade_roots.append(root_node)
+	_fishing_camera_fx.update_occlusion(delta, battle_camera_active, _cam.global_position, battle_points, fade_roots)
 
 	if _rain_particles != null:
 		_rain_particles.global_position = Vector3(_cam_target.x, 13.0, _cam_target.z)
