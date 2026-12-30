@@ -185,6 +185,124 @@ static func get_artifacts() -> Array[Dictionary]:
 		}
 	]
 
+static func get_upgrades() -> Array[Dictionary]:
+	return [
+		{
+			"key": "bucket",
+			"name": "Balde Reforçado",
+			"max": 4,
+			"prices": [180, 420, 820, 1450],
+			"caps": [5, 8, 12, 16, 20],
+			"desc": "Aumenta o limite de peixes na sacola (5 -> 8 -> 12 -> 16 -> 20)."
+		},
+		{
+			"key": "reel",
+			"name": "Carretilha a Vapor",
+			"max": 4,
+			"prices": [220, 480, 920, 1600],
+			"desc": "+15% velocidade de recolhimento na briga por nível."
+		},
+		{
+			"key": "line",
+			"name": "Linha Trançada Rúnica",
+			"max": 4,
+			"prices": [240, 540, 1020, 1750],
+			"desc": "-12% tensão acumulada & +0.15s janela de reação por nível."
+		},
+		{
+			"key": "lure",
+			"name": "Isca Luminescente",
+			"max": 3,
+			"prices": [280, 640, 1200],
+			"desc": "+32% raio de atração & velocidade de mordida por nível."
+		},
+		{
+			"key": "value",
+			"name": "Conservador Térmico",
+			"max": 3,
+			"prices": [260, 600, 1150],
+			"desc": "+20% Gella na venda dos peixes por nível."
+		},
+		{
+			"key": "sonar",
+			"name": "Sonar de Filgaia",
+			"max": 1,
+			"prices": [2000],
+			"desc": "Amplia o Radar Sonar para toda a bacia (34m) e destaca o cardume ideal."
+		},
+	]
+
+static func get_techniques() -> Array[Dictionary]:
+	return [
+		{"key": "TWITCHING", "name": "Twitching", "combo": "A -> D (ou D -> A)", "desc": "Toques laterais rápidos"},
+		{"key": "PULO_DUPLO", "name": "Pulo Duplo", "combo": "W -> W", "desc": "Salto na superfície"},
+		{"key": "QUEDA_FUNDO", "name": "Queda Fundo", "combo": "S -> S", "desc": "Afundamento rápido"},
+		{"key": "ONDA_TRIPLA", "name": "Onda Tripla", "combo": "A -> S -> D", "desc": "Cadência completa"},
+	]
+
+static func get_behavior_profile(sp: Dictionary) -> Dictionary:
+	var sid: String = str(sp.get("id", ""))
+	var stype: String = str(sp.get("type", "COMUM"))
+	var profile: String = "NIBBLER"
+	if stype == "LENDÁRIO" or sid in ["coroa_de_ambar", "rune_eel", "pirarucu", "ether_manta", "abyss_lantern", "automato_escamado"]:
+		profile = "APEX"
+	elif sid in ["riscafio", "trout", "bass", "dorado", "lucio_vidralume"]:
+		profile = "AGGRESSIVE"
+	elif sid in ["cascudo_campanario", "carp", "catfish", "raia_veu_cinzento", "sand_trout", "bronze_nautilus", "prisma_caverna", "carapaca_valvula"]:
+		profile = "CAUTIOUS"
+
+	if profile == "AGGRESSIVE":
+		return {
+			"profile": "AGGRESSIVE",
+			"approach_mult": 1.48,
+			"observe_min": 0.22,
+			"observe_max": 0.48,
+			"nibbles_min": 0,
+			"nibbles_max": 1,
+			"fake_min": 0,
+			"fake_max": 0,
+			"spook_early": "BACKOFF",
+			"backoff_sec": 0.65,
+		}
+	elif profile == "CAUTIOUS":
+		return {
+			"profile": "CAUTIOUS",
+			"approach_mult": 0.74,
+			"observe_min": 1.05,
+			"observe_max": 1.75,
+			"nibbles_min": 1,
+			"nibbles_max": 2,
+			"fake_min": 1,
+			"fake_max": 1,
+			"spook_early": "FLEE",
+			"backoff_sec": 1.15,
+		}
+	elif profile == "APEX":
+		return {
+			"profile": "APEX",
+			"approach_mult": 0.94,
+			"observe_min": 1.25,
+			"observe_max": 2.15,
+			"nibbles_min": 1,
+			"nibbles_max": 2,
+			"fake_min": 1,
+			"fake_max": 2,
+			"spook_early": "FLEE",
+			"backoff_sec": 1.30,
+		}
+	return {
+		"profile": "NIBBLER",
+		"approach_mult": 1.05,
+		"observe_min": 0.38,
+		"observe_max": 0.72,
+		"nibbles_min": 2,
+		"nibbles_max": 3,
+		"fake_min": 0,
+		"fake_max": 1,
+		"spook_early": "BACKOFF",
+		"backoff_sec": 0.85,
+	}
+
 static func get_species() -> Array[Dictionary]:
 	return [
 		# 6 COMUNS

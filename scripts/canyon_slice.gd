@@ -115,6 +115,11 @@ var _toast_timer := 0.0
 var _step_wood_streams: Array[AudioStream] = []
 var _step_sand_streams: Array[AudioStream] = []
 var _step_player: AudioStreamPlayer
+var _amb_birds_dawn: AudioStreamPlayer
+var _amb_crickets: AudioStreamPlayer
+var _amb_rain: AudioStreamPlayer
+var _amb_campfire_3d: AudioStreamPlayer3D
+var _amb_ruins_drip_3d: AudioStreamPlayer3D
 
 var _hud_label: Label
 var _prompt_panel: PanelContainer
@@ -1078,7 +1083,11 @@ func _setup_gameplay_systems() -> void:
 		_load_audio_opt("splash_small.ogg"),
 		_load_audio_opt("splash_big.ogg"),
 		_load_audio_opt("ether_crystal_1.ogg"),
-		_load_audio_opt("fish_bucket_1.ogg")
+		_load_audio_opt("fish_bucket_1.ogg"),
+		_load_audio_opt("ether_crystal_2.ogg"),
+		_load_audio_opt("ether_crystal_3.ogg"),
+		_load_audio_opt("fish_bucket_2.ogg"),
+		_load_audio_opt("ark_gear_1.ogg")
 	)
 	_fishing.fish_caught.connect(_on_fish_caught)
 	_fishing.battle_feedback.connect(_on_battle_feedback)
@@ -1156,25 +1165,46 @@ func _on_collectible_picked(kind: String, label: String, count_now: int, max_cou
 	_toast_text = "%s COLETADO: %s (%d/%d)" % [prefix, label, count_now, max_count]
 	_toast_timer = 3.5
 
+func _spawn_loop_audio(file_name: String, volume_db_val: float) -> AudioStreamPlayer:
+	var stream := _load_audio_opt(file_name)
+	if stream == null:
+		return null
+	if "loop" in stream:
+		stream.set("loop", true)
+	var asp := AudioStreamPlayer.new()
+	asp.stream = stream
+	asp.volume_db = volume_db_val
+	asp.autoplay = true
+	add_child(asp)
+	return asp
+
+func _spawn_spatial_audio(file_name: String, world_pos: Vector3, volume_db_val: float, max_dist: float) -> AudioStreamPlayer3D:
+	var stream := _load_audio_opt(file_name)
+	if stream == null:
+		return null
+	if "loop" in stream:
+		stream.set("loop", true)
+	var asp3d := AudioStreamPlayer3D.new()
+	asp3d.stream = stream
+	asp3d.volume_db = volume_db_val
+	asp3d.unit_size = 3.2
+	asp3d.max_distance = max_dist
+	asp3d.position = world_pos
+	asp3d.autoplay = true
+	add_child(asp3d)
+	return asp3d
+
 func _setup_ambient_audio() -> void:
-	var tracks := [
-		{ "file": "wind.ogg",      "db": -16.0 },
-		{ "file": "water_lap.ogg", "db": -14.0 },
-		{ "file": "campfire.ogg",  "db": -19.0 },
-	]
-	for tr in tracks:
-		var path := "res://assets/audio/%s" % tr.file
-		if not ResourceLoader.exists(path):
-			continue
-		var stream := load(path) as AudioStream
-		if stream != null:
-			if "loop" in stream:
-				stream.set("loop", true)
-			var asp := AudioStreamPlayer.new()
-			asp.stream = stream
-			asp.volume_db = tr.db
-			asp.autoplay = true
-			add_child(asp)
+	_spawn_loop_audio("wind.ogg", -16.0)
+	_spawn_loop_audio("water_lap.ogg", -14.0)
+
+	_amb_birds_dawn = _spawn_loop_audio("birds_dawn.ogg", -60.0)
+	_amb_crickets = _spawn_loop_audio("crickets_night.ogg", -60.0)
+	_amb_rain = _spawn_loop_audio("rain.ogg", -60.0)
+
+	var cf_pos: Vector3 = _campfire_node.global_position if (_campfire_node != null and _campfire_node.is_inside_tree()) else Vector3(5.4659, 1.32, 5.8466)
+	_amb_campfire_3d = _spawn_spatial_audio("campfire.ogg", cf_pos + Vector3(0.0, 0.35, 0.0), -8.0, 16.0)
+	_amb_ruins_drip_3d = _spawn_spatial_audio("ruins_drip.ogg", Vector3(-4.4, 0.4, 0.2), -11.0, 18.0)
 
 func _make_hud_box(bg: Color, border: Color) -> StyleBoxFlat:
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
@@ -1392,22 +1422,41 @@ func _refresh_shop_text() -> void:
 	var lure: Dictionary = _fishing.get_equipped_lure()
 	var art: Dictionary = _fishing.get_equipped_artifact()
 	var art_str: String = str(art.get("name", "Nenhum")) if not art.is_empty() else "Nenhum"
-	var txt: String = "Saldo: %d Gella   |   Sacola: %d peixe(s)   |   Vara: %s   |   Isca: %s   |   Artefato: %s\n" % [
-		_fishing.coins, _fishing.caught_bag.size(), str(rod.get("short", "Bambu")), str(lure.get("short", "Popper")), art_str
+	var bag_max: int = _fishing.get_bucket_max()
+	var txt: String = "Saldo: %d Gella   |   Balde: %d/%d peixe(s)   |   Vara: %s   |   Isca: %s   |   Artefato: %s\n" % [
+		_fishing.coins, _fishing.caught_bag.size(), bag_max, str(rod.get("short", "Bambu")), str(lure.get("short", "Popper")), art_str
 	]
 	if not _fishing.caught_bag.is_empty():
 		var total_v: int = 0
 		for item in _fishing.caught_bag:
 			total_v += int((item as Dictionary).get("value", 0))
-		txt += "Sacola pronta para venda: +%d Gella" % total_v
+		var full_note: String = "  (BALDE CHEIO!)" if _fishing.caught_bag.size() >= bag_max else ""
+		txt += "Balde pronto para venda: +%d Gella%s" % [total_v, full_note]
 	else:
-		txt += "Pesque com [Q] + Mouse para encher a sacola e comprar varas/iscas/artefato!"
+		txt += "Pesque com [Q] + Mouse para encher o balde e comprar varas/iscas/melhorias!"
 	_shop_info_label.text = txt
 
 	if _shop_gear_box == null:
 		return
 	for ch in _shop_gear_box.get_children():
 		ch.queue_free()
+
+	var sec_upgs: Label = Label.new()
+	sec_upgs.text = "-- MELHORIAS DO PESCADOR (6) --"
+	sec_upgs.add_theme_color_override("font_color", Color(0.72, 0.96, 0.56))
+	_shop_gear_box.add_child(sec_upgs)
+	for u in _fishing.upgrades_catalog:
+		var ukey: String = str(u["key"])
+		var cur_lv: int = int(_fishing.upgrades.get(ukey, 0))
+		var max_lv: int = int(u["max"])
+		var prices: Array = u.get("prices", [])
+		var tag_u: String = "[MÁXIMO %d/%d]" % [cur_lv, max_lv] if cur_lv >= max_lv else "[Nv.%d/%d • %d Gella]" % [cur_lv, max_lv, int(prices[cur_lv])]
+		var btn_u: Button = Button.new()
+		btn_u.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn_u.disabled = (cur_lv >= max_lv)
+		btn_u.text = "%s  %s — %s" % [tag_u, str(u["name"]), str(u["desc"])]
+		btn_u.pressed.connect(func() -> void: _on_shop_buy_upgrade(ukey))
+		_shop_gear_box.add_child(btn_u)
 
 	var sec_rods: Label = Label.new()
 	sec_rods.text = "-- VARAS DE PESCA (4) --"
@@ -1452,6 +1501,13 @@ func _refresh_shop_text() -> void:
 	btn_a.text = "%s  %s — %s" % [tag_a, str(art_d["name"]), str(art_d["desc"])]
 	btn_a.pressed.connect(_on_shop_toggle_voltaic)
 	_shop_gear_box.add_child(btn_a)
+
+func _on_shop_buy_upgrade(upg_key: String) -> void:
+	var res: Dictionary = _fishing.buy_upgrade(upg_key)
+	_toast_text = str(res.get("msg", ""))
+	_toast_timer = 3.2
+	_refresh_shop_text()
+	_refresh_hud()
 
 func _on_shop_buy_rod(rod_id: String) -> void:
 	var res: Dictionary = _fishing.buy_or_equip_rod(rod_id)
@@ -1574,11 +1630,12 @@ func _refresh_hud() -> void:
 	var rod_s: String = str(_fishing.get_equipped_rod().get("short", "Bambu"))
 	var lure_s: String = str(_fishing.get_equipped_lure().get("short", "Popper"))
 	var total_sp: int = _fishing.get_species_catalog().size()
+	var bag_max: int = _fishing.get_bucket_max()
 	_hud_label.text = (
-		"WILD WATERS • FILGAIA  |  %d Gella  |  Sacola: %d  |  Bestiário: %d/%d  |  Tábuas: %d/6  |  Frag: %d/10  |  FPS: %d\n"
+		"WILD WATERS • FILGAIA  |  %d Gella  |  Balde: %d/%d  |  Bestiário: %d/%d  |  Tábuas: %d/6  |  Frag: %d/10  |  FPS: %d\n"
 		+ "Vara: %s  |  Isca: %s  |  Modo: %s  |  [Q] Vara  |  [G] Equipamento  |  [X] Sonar  |  [T] %s  |  [K] %s  |  [C] %s"
 	) % [
-		_fishing.coins, _fishing.caught_bag.size(), _fishing.records.size(), total_sp,
+		_fishing.coins, _fishing.caught_bag.size(), bag_max, _fishing.records.size(), total_sp,
 		pl_cnt, fr_cnt, Engine.get_frames_per_second(), rod_s, lure_s, mode_str, phases[_phase_idx], weathers[_weather_idx], cam_str
 	]
 
@@ -1587,7 +1644,8 @@ func _refresh_hud() -> void:
 		_sonar_panel.visible = _fishing.sonar_enabled
 		if _fishing.sonar_enabled:
 			var snap: Dictionary = _fishing.get_sonar_snapshot(_player.pos)
-			var stxt: String = "SONAR DE FILGAIA [X]\n"
+			var upg_tag: String = " • AMPLIADO" if bool(snap.get("upgraded", false)) else ""
+			var stxt: String = "SONAR DE FILGAIA [X]  (%.0fm%s)\n" % [float(snap.get("range_m", 22.0)), upg_tag]
 			stxt += "Isca: %s (%s)\n" % [str(snap.get("lure_name", "")), str(snap.get("lure_zone", ""))]
 			if _player.is_fishing_equipped and _fishing.is_aim_valid():
 				stxt += "Mira: Prof. %.1fm\n" % _fishing.get_aim_depth_m()
@@ -1607,9 +1665,10 @@ func _refresh_hud() -> void:
 	if in_battle:
 		var sp_name: String = str(_fishing.hooked_species.get("name", "Peixe"))
 		var sp_type: String = str(_fishing.hooked_species.get("type", "COMUM"))
-		_battle_label.text = "FISGADO (%s): %s  |  Rodada %d/%d (%s)  |  Aperte [%s]!" % [
+		var combo_tag: String = "  |  COMBO x%d!" % _fishing.battle_combo_streak if _fishing.battle_combo_streak > 1 else ""
+		_battle_label.text = "FISGADO (%s): %s  |  Rodada %d/%d (%s)  |  Aperte [%s]!%s" % [
 			sp_type, sp_name, _fishing.battle_round_idx, _fishing.battle_total_rounds,
-			_fishing.battle_round_tech, _fishing.battle_prompt
+			_fishing.battle_round_tech, _fishing.battle_prompt, combo_tag
 		]
 		_battle_bar.value = _fishing.battle_sinc
 		_tension_bar.value = _fishing.battle_tension
@@ -1633,7 +1692,18 @@ func _refresh_hud() -> void:
 	elif _fishing.current_state == FishingSystem.State.CHARGING:
 		ptxt = "Carregando Arremesso... %d%% (Solte para lançar a %.1fm)" % [int(_fishing.charge_power * 100.0), _fishing.get_aim_depth_m()]
 	elif _fishing.current_state == FishingSystem.State.WAITING:
-		ptxt = "Isca na água... Use W/A/S/D para trabalhar isca ou aguarde o '!' (Clique recolhe)"
+		var sinc_badge: String = "[SINC VERDE!]" if _fishing.is_in_sinc_sweet_zone() else "[Ritmo W/A/S/D]"
+		var tech_badge: String = ("Técnica: %s (Nível %d)" % [_fishing.wait_tech_name, _fishing.wait_tech_level]) if _fishing.wait_tech_level > 0 else "Técnica: W/A/S/D (A->D, W->W, S->S, A->S->D)"
+		var stalk_hint: String = ""
+		if _fishing.stalk_stage == "APPROACH":
+			stalk_hint = "  •  Sombra se aproximando..."
+		elif _fishing.stalk_stage == "OBSERVE":
+			stalk_hint = "  •  Peixe observando a isca (não puxe!)"
+		elif _fishing.stalk_stage == "NIBBLE":
+			stalk_hint = "  •  Beliscada leve na boia..."
+		elif _fishing.stalk_stage == "FAKE_BITE":
+			stalk_hint = "  •  Finta! Aguarde o '!' real!"
+		ptxt = "%s  %s%s   (Clique recolhe)" % [sinc_badge, tech_badge, stalk_hint]
 	elif _player.is_fishing_equipped and _fishing.current_state == FishingSystem.State.IDLE:
 		var ctx_f: Dictionary = _get_context_action()
 		var base_hint: String = "Mire na água (Alcance %.0fm) e segure Clique/Espaço ([Q] Guardar)" % float(_fishing.get_equipped_rod().get("max_dist", 8.0))
@@ -1733,6 +1803,22 @@ func _sync_lighting_and_weather() -> void:
 	if _fishing != null:
 		var g_awake: bool = _lake_props != null and _lake_props.golem_state != WorldLakeProps.GolemState.SLEEPING
 		_fishing.set_world_conditions(_phase_idx, g_awake, _weather_idx)
+
+	if _amb_birds_dawn != null:
+		var birds_active: bool = (_weather_idx == 0 and (_phase_idx == 0 or _phase_idx == 1))
+		_amb_birds_dawn.stream_paused = not birds_active
+		if birds_active:
+			_amb_birds_dawn.volume_db = -13.0 if _phase_idx == 0 else -18.5
+	if _amb_crickets != null:
+		var crickets_active: bool = (_weather_idx != 1 and (_phase_idx == 2 or _phase_idx == 3))
+		_amb_crickets.stream_paused = not crickets_active
+		if crickets_active:
+			_amb_crickets.volume_db = -13.0 if _phase_idx == 3 else -18.0
+	if _amb_rain != null:
+		var rain_active: bool = (_weather_idx > 0)
+		_amb_rain.stream_paused = not rain_active
+		if rain_active:
+			_amb_rain.volume_db = -11.0 if _weather_idx == 1 else -15.5
 
 func _apply_camera_preset(idx: int) -> void:
 	if idx < 0 or idx >= CAMERA_PRESETS.size():
