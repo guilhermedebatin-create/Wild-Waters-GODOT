@@ -16,6 +16,7 @@ const FishModels := preload("res://scripts/fish_models_3d.gd")
 const FishingMotion := preload("res://scripts/fishing_motion.gd")
 const FishingWaterFx := preload("res://scripts/fishing_water_fx.gd")
 const FishingEcology := preload("res://scripts/fishing_ecology.gd")
+const WorldLayout := preload("res://scripts/world_layout.gd")
 const FishingAudio := preload("res://scripts/fishing_audio.gd")
 const FishCollision := preload("res://scripts/fish_collision.gd")
 const FishSwimFx := preload("res://scripts/fish_swim_fx.gd")
@@ -1088,7 +1089,7 @@ func _spawn_canyon_ecosystem() -> void:
 		var pts: Array = hab_coords.get(hab, hab_coords["OPEN"])
 		var idx: int = int(hab_counters.get(hab, 0))
 		hab_counters[hab] = idx + 1
-		var pt2: Vector2 = pts[idx % pts.size()]
+		var pt2: Vector2 = WorldLayout.lake_to_world(pts[idx % pts.size()])
 		var spawn_y: float = maxf(float(sp.get("y", -0.8)), float(_terrain_fn.call(pt2.x, pt2.y)) + 0.35)
 		spawn_y = minf(spawn_y, -0.18)
 		var spawn_p: Vector3 = Vector3(pt2.x, spawn_y, pt2.y)
@@ -1177,7 +1178,7 @@ func cancel_fishing() -> void:
 	emit_signal("state_changed", "IDLE")
 
 func _is_fishable_water(x: float, z: float) -> bool:
-	return x > -31.8 and x < 3.0 and absf(z) < 20.5 and float(_terrain_fn.call(x, z)) < -0.18
+	return WorldLayout.in_lake_bounds(x, z) and float(_terrain_fn.call(x, z)) < -0.18
 
 func update_aim(cam: Camera3D, mouse_pos: Vector2, caster_pos: Vector3, rod_equipped: bool) -> void:
 	if not rod_equipped or (current_state != State.IDLE and current_state != State.CHARGING):

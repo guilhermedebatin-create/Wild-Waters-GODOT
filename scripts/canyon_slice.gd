@@ -19,6 +19,7 @@ const FishingMotion := preload("res://scripts/fishing_motion.gd")
 const SonarRadarScript := preload("res://scripts/sonar_radar.gd")
 const CampLandmarksScript := preload("res://scripts/camp_landmarks.gd")
 const OasisLandscape := preload("res://scripts/oasis_landscape.gd")
+const WorldLayout := preload("res://scripts/world_layout.gd")
 const WorldLakePropsScript := preload("res://scripts/world_lake_props.gd")
 const WatercolorTexRes := preload("res://scripts/watercolor_tex.gd")
 const PlayerHouseScript := preload("res://scripts/player_house.gd")
@@ -297,8 +298,8 @@ func _setup_environment_and_sun() -> void:
 	env.glow_hdr_threshold = 1.50
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.76, 0.82, 0.88)
-	env.fog_density = 0.0042
-	env.fog_aerial_perspective = 0.32
+	env.fog_density = 0.0028
+	env.fog_aerial_perspective = 0.12
 	_world_env.environment = env
 	_build_backdrop_container.add_child(_world_env)
 
@@ -339,29 +340,32 @@ func _setup_camera_and_outline() -> void:
 
 # Altura exata do terreno e fundo do lago (+1m raso na margem/ilhota até +5m no abismo oeste)
 func _terrain_height(x: float, z: float) -> float:
+	var local := WorldLayout.world_to_lake(Vector2(x, z))
+	var lx := local.x
+	var lz := local.y
 	# Planalto leste do acampamento (x >= 4.2) -> encosta suave até o leito médio (-2.35m)
 	var bank_t := clampf((x - 1.5) / 3.4, 0.0, 1.0)
 	var shore := smoothstep(0.0, 1.0, bank_t)
 	var h := lerpf(-2.35, 1.32, shore)
 
 	# Fossa profunda oeste (profundidade ~4.8m - 5.1m) + poço do Golem (~4.5m)
-	var abyss := exp(-pow((x + 25.5) / 6.8, 2.0) - pow((z + 1.5) / 10.5, 2.0))
-	var golem_pool := exp(-pow((x + 18.8) / 4.2, 2.0) - pow((z + 15.8) / 4.2, 2.0))
-	var central_trough := exp(-pow((x + 11.5) / 5.5, 2.0) - pow((z + 2.0) / 8.5, 2.0))
+	var abyss := exp(-pow((lx + 25.5) / 6.8, 2.0) - pow((lz + 1.5) / 10.5, 2.0))
+	var golem_pool := exp(-pow((lx + 18.8) / 4.2, 2.0) - pow((lz + 15.8) / 4.2, 2.0))
+	var central_trough := exp(-pow((lx + 11.5) / 5.5, 2.0) - pow((lz + 2.0) / 8.5, 2.0))
 	h -= abyss * 2.55 + golem_pool * 2.20 + central_trough * 0.95
 
 	# Banco raso perto do pilar leste (-4.4, 0.2) e elevação ao redor da Ilhota Lunar (-19.5, 2.6)
-	var shoal := exp(-pow((x + 4.4) / 3.0, 2.0) - pow((z - 0.2) / 3.5, 2.0))
-	var islet_shelf := exp(-pow((x + 19.5) / 3.6, 2.0) - pow((z - 2.6) / 3.6, 2.0))
-	var rapids_shelf := exp(-pow((x + 6.5) / 5.5, 2.0) - pow((z + 14.5) / 4.5, 2.0))
+	var shoal := exp(-pow((lx + 4.4) / 3.0, 2.0) - pow((lz - 0.2) / 3.5, 2.0))
+	var islet_shelf := exp(-pow((x + 43.0) / 4.0, 2.0) - pow((z + 22.0) / 4.0, 2.0))
+	var rapids_shelf := exp(-pow((lx + 6.5) / 5.5, 2.0) - pow((lz + 14.5) / 4.5, 2.0))
 	h += shoal * 1.30 + islet_shelf * 2.15 + rapids_shelf * 1.15
 
 	# Micro-relevo orgânico fora e dentro d'água
 	h += sin(x * 0.38 + z * 0.25) * 0.09 + cos(x * 0.72 - z * 0.61) * 0.04
-	if x > 5.0:
-		h = 1.32 + sin(x * 0.25 + z * 0.3) * 0.04
+	var camp_h := 1.32 + sin(x * 0.25 + z * 0.3) * 0.04
+	h = lerpf(h, camp_h, smoothstep(4.4, 6.0, x))
 	h = OasisLandscape.bed_shelves(x, z, h)
-	return clampf(OasisLandscape.shore_height(x, z, h), -5.4, 3.0)
+	return clampf(OasisLandscape.shore_height(x, z, h) + WorldLayout.distant_relief(x, z), -5.4, 5.0)
 
 func _make_toon_mat(color: Color, shadow_tint := Color(0.32, 0.30, 0.56), _watercolor := 0.22, _wind := 0.0, strata := false, paint_mode := 0) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
@@ -410,19 +414,17 @@ func _build_terrain_and_lakebed() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	var nx := 128
-	var nz := 128
-	var min_x := -46.0
-	var max_x := 30.0
-	var min_z := -34.0
-	var max_z := 34.0
+	var xs := WorldLayout.terrain_axis(WorldLayout.TERRAIN_MIN.x, 60.0, 220)
+	var zs := WorldLayout.terrain_axis(WorldLayout.TERRAIN_MIN.y, WorldLayout.TERRAIN_MAX.y, 180)
+	var nx := xs.size() - 1
+	var nz := zs.size() - 1
 
 	for iz in range(nz + 1):
 		var vz := float(iz) / float(nz)
-		var z := lerpf(min_z, max_z, vz)
+		var z := zs[iz]
 		for ix in range(nx + 1):
 			var ux := float(ix) / float(nx)
-			var x := lerpf(min_x, max_x, ux)
+			var x := xs[ix]
 			var y := _terrain_height(x, z)
 
 			# Cores quentes e ricas (sem estourar claro!) estilo Wild Arms 2/3
@@ -433,29 +435,11 @@ func _build_terrain_and_lakebed() -> void:
 			elif y < 0.75:
 				var wet_k := clampf((0.75 - y) / 0.60, 0.0, 1.0)
 				col = col.lerp(Color(0.50, 0.36, 0.24), wet_k)
-			else:
-				var path_z := lerpf(3.5, -2.1, clampf((x - 3.5) / 6.5, 0.0, 1.0))
-				var d_path := absf(z - path_z)
-				if x >= 3.2 and x <= 14.0 and d_path < 1.85:
-					var p_k := 1.0 - smoothstep(0.45, 1.85, d_path)
-					col = col.lerp(Color(0.55, 0.37, 0.23), p_k * 0.78)
-				var house_z := lerpf(3.6, 5.4, clampf((x - 4.2) / 5.6, 0.0, 1.0))
-				var d_house := absf(z - house_z)
-				if x >= 4.0 and x <= 12.8 and d_house < 1.55:
-					var h_k := 1.0 - smoothstep(0.40, 1.55, d_house)
-					col = col.lerp(Color(0.54, 0.36, 0.22), h_k * 0.75)
-				# Trilha Norte (Vesper / Loja / Estaleiro) e Trilha Sul (Fogueira / Bestiário / Moinho)
-				var d_north := absf(z - (-5.35))
-				if x >= 5.5 and x <= 16.2 and d_north < 1.65:
-					var n_k := 1.0 - smoothstep(0.35, 1.65, d_north)
-					col = col.lerp(Color(0.53, 0.35, 0.21), n_k * 0.70)
-				var d_south := absf(x - 6.6)
-				if z >= 3.8 and z <= 12.4 and d_south < 1.45:
-					var s_k := 1.0 - smoothstep(0.30, 1.45, d_south)
-					col = col.lerp(Color(0.53, 0.35, 0.21), s_k * 0.68)
 
 			st.set_color(col)
 			st.set_uv(Vector2(ux * 14.0, vz * 14.0))
+			var road := WorldLayout.road_distance(Vector2(x, z)) if x > 3.0 and x < 60.0 and absf(z) < 25.0 else 10.0
+			st.set_uv2(Vector2(road, 0.0))
 			st.add_vertex(Vector3(x, y, z))
 
 	var stride := nx + 1
@@ -491,9 +475,10 @@ func _build_terrain_and_lakebed() -> void:
 
 func _build_water_surface() -> void:
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(76.0, 68.0)
-	pm.subdivide_width = 180
-	pm.subdivide_depth = 180
+	var extent := WorldLayout.TERRAIN_MAX - WorldLayout.TERRAIN_MIN
+	pm.size = extent
+	pm.subdivide_width = 144
+	pm.subdivide_depth = 144
 
 	_water_mat = ShaderMaterial.new()
 	_water_mat.shader = _water_shader
@@ -501,9 +486,9 @@ func _build_water_surface() -> void:
 	# nas bordas da tela e mantém a cor coerente ao girar a câmera.
 	var depth_image := Image.create(256, 256, false, Image.FORMAT_R8)
 	for iz in range(256):
-		var z := lerpf(-34.0, 34.0, (float(iz) + 0.5) / 256.0)
+		var z := WorldLayout.TERRAIN_MIN.y + extent.y * (float(iz) + 0.5) / 256.0
 		for ix in range(256):
-			var x := lerpf(-46.0, 30.0, (float(ix) + 0.5) / 256.0)
+			var x := WorldLayout.TERRAIN_MIN.x + extent.x * (float(ix) + 0.5) / 256.0
 			var depth := clampf((0.08 - _terrain_height(x, z)) / 6.0, 0.0, 1.0)
 			depth_image.set_pixel(ix, iz, Color(depth, 0.0, 0.0))
 	_water_mat.set_shader_parameter("bed_depth_tex", ImageTexture.create_from_image(depth_image))
@@ -511,7 +496,8 @@ func _build_water_surface() -> void:
 	var water := MeshInstance3D.new()
 	water.name = "LagoonWater"
 	water.mesh = pm
-	water.position = Vector3(-8.0, 0.08, 0.0)
+	var center := (WorldLayout.TERRAIN_MIN + WorldLayout.TERRAIN_MAX) * 0.5
+	water.position = Vector3(center.x, 0.08, center.y)
 	water.material_override = _water_mat
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_build_backdrop_container.add_child(water)
@@ -595,48 +581,6 @@ func _add_sculpted_butte(st: SurfaceTool, base_center: Vector3, bot_r: float, to
 
 func _build_canyon_cliffs_and_ruins() -> void:
 	OasisLandscape.build(_build_backdrop_container, _terrain_height, _make_toon_mat, _add_sculpted_butte, _terrain_material)
-	_build_distant_relics()
-
-	# Pilar ancestral parcialmente submerso com runa turquesa (espuma + profundidade ao redor!)
-	var ruin_root := Node3D.new()
-	ruin_root.name = "AncientLagoonPillar"
-	ruin_root.position = Vector3(-4.4, _terrain_height(-4.4, 0.2), 0.2)
-	_build_backdrop_container.add_child(ruin_root)
-
-	var p_st := SurfaceTool.new()
-	p_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_add_tapered_prism(p_st, Vector3(0.0, 0.45, 0.0), 1.25, 1.05, 0.9, 6, Color(0.55, 0.58, 0.64), Color(0.68, 0.72, 0.78), 0.25)
-	_add_tapered_prism(p_st, Vector3(0.0, 1.85, 0.0), 0.78, 0.64, 2.2, 6, Color(0.62, 0.66, 0.72), Color(0.76, 0.79, 0.84), 0.25)
-	p_st.generate_normals()
-	var pillar := MeshInstance3D.new()
-	pillar.mesh = p_st.commit()
-	var ruin_mat := _make_toon_mat(Color.WHITE, Color(0.34, 0.34, 0.58), 0.12)
-	if _tex_ruin != null:
-		ruin_mat.set_shader_parameter("albedo_tex", _tex_ruin)
-		ruin_mat.set_shader_parameter("use_texture", true)
-		ruin_mat.set_shader_parameter("use_triplanar", true)
-		ruin_mat.set_shader_parameter("triplanar_scale", 0.42)
-	pillar.material_override = ruin_mat
-	ruin_root.add_child(pillar)
-
-	var rune_mat := StandardMaterial3D.new()
-	rune_mat.albedo_color = Color(0.22, 0.94, 0.88)
-	rune_mat.emission_enabled = true
-	rune_mat.emission = Color(0.20, 0.92, 0.88)
-	rune_mat.emission_energy_multiplier = 2.1
-	_rune_glow_mats.append(rune_mat)
-
-	var ring := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.70
-	cm.bottom_radius = 0.74
-	cm.height = 0.16
-	cm.radial_segments = 6
-	ring.mesh = cm
-	ring.position = Vector3(0.0, 2.25, 0.0)
-	ring.rotation.y = 0.25
-	ring.material_override = rune_mat
-	ruin_root.add_child(ring)
 
 	# Mureta de arenito e cerca de fronteira na borda oeste do acampamento (abertura livre no Píer!)
 	var rim_root := Node3D.new()
@@ -669,54 +613,6 @@ func _build_canyon_cliffs_and_ruins() -> void:
 				rail.position = Vector3(rx + 0.16, ry + 0.72, mid_z)
 				rail.material_override = m_fence
 				rim_root.add_child(rail)
-
-
-func _build_distant_relics() -> void:
-	# Camadas Distantes do Cânion de Filgaia (Torres Gêmeas da Cachoeira, Aqueduto Sul, Arcos Naturais & Raios de Sol)
-	var horizon_root := Node3D.new()
-	horizon_root.name = "VestigiosDistantesDeFilgaia"
-	horizon_root.scale = Vector3(1.5, 1.0, 1.5)
-	_build_backdrop_container.add_child(horizon_root)
-	var m_dist_sand := _make_toon_mat(Color(0.80, 0.56, 0.44), Color(0.38, 0.30, 0.54), 0.10, 0.0, true)
-
-	# Portal das Torres Gêmeas da Cachoeira (corredor z=-34)
-	for tx in [-12.2, -0.8]:
-		_add_box_beveled(horizon_root, Vector3(tx, 5.2, -33.8), Vector3(3.2, 11.2, 3.2), Color(0.66, 0.68, 0.74), Vector3(0.0, 6.0 if tx < -6.0 else -6.0, 0.0), Color(0.34, 0.32, 0.58), 3)
-		_add_box_beveled(horizon_root, Vector3(tx, 10.6, -33.8), Vector3(3.8, 1.1, 3.8), Color(0.76, 0.64, 0.44), Vector3.ZERO, Color(0.34, 0.32, 0.58), 3)
-	_add_box_beveled(horizon_root, Vector3(-10.2, 10.2, -33.8), Vector3(3.6, 0.9, 1.8), Color(0.66, 0.68, 0.74), Vector3(0.0, 0.0, -7.0), Color(0.34, 0.32, 0.58), 3)
-	_add_box_beveled(horizon_root, Vector3(-2.8, 10.0, -33.8), Vector3(3.4, 0.9, 1.8), Color(0.66, 0.68, 0.74), Vector3(0.0, 0.0, 6.0), Color(0.34, 0.32, 0.58), 3)
-
-	# Ponte-Aqueduto Distante ao Sul (z = +36.5)
-	_add_box_beveled(horizon_root, Vector3(-11.0, 7.6, 36.5), Vector3(28.0, 1.25, 2.2), Color(0.66, 0.62, 0.58), Vector3.ZERO, Color(0.36, 0.32, 0.56), 3)
-	for ax in [-22.5, -16.8, -11.0, -5.2, 0.5]:
-		_add_box_beveled(horizon_root, Vector3(ax, 3.2, 36.5), Vector3(1.65, 8.2, 1.85), Color(0.62, 0.58, 0.56), Vector3.ZERO, Color(0.36, 0.32, 0.56), 3)
-
-	# 3 Arcos Naturais de Arenito + Mesas Distantes no Horizonte
-	var arch_defs := [
-		{"pos": Vector3(-31.0, 3.5, -16.5), "yaw": 28.0, "sc": 1.0},
-		{"pos": Vector3(-34.5, 4.2, 10.5), "yaw": -22.0, "sc": 1.15},
-		{"pos": Vector3(17.5, 4.0, -25.0), "yaw": 48.0, "sc": 0.95},
-	]
-	for ad in arch_defs:
-		var a_node := Node3D.new()
-		a_node.position = ad["pos"]
-		a_node.rotation_degrees.y = float(ad["yaw"])
-		var sc: float = float(ad["sc"])
-		a_node.scale = Vector3(sc, sc, sc)
-		horizon_root.add_child(a_node)
-		var l_col := MeshInstance3D.new(); var lb := BoxMesh.new(); lb.size = Vector3(2.2, 7.5, 2.4); l_col.mesh = lb; l_col.position = Vector3(-3.2, 0.0, 0.0); l_col.material_override = m_dist_sand; a_node.add_child(l_col)
-		var r_col := MeshInstance3D.new(); var rb2 := BoxMesh.new(); rb2.size = Vector3(2.2, 7.5, 2.4); r_col.mesh = rb2; r_col.position = Vector3(3.2, 0.0, 0.0); r_col.material_override = m_dist_sand; a_node.add_child(r_col)
-		var span := MeshInstance3D.new(); var sb2 := BoxMesh.new(); sb2.size = Vector3(8.6, 1.8, 2.2); span.mesh = sb2; span.position = Vector3(0.0, 3.6, 0.0); span.material_override = m_dist_sand; a_node.add_child(span)
-
-	# 2 Cachoeiras Secundárias nos Paredões Norte + Feixes Volumétricos na Cachoeira Principal
-	if _waterfall_shader != null:
-		var wf2_mat := ShaderMaterial.new()
-		wf2_mat.shader = _waterfall_shader
-		for swf in [Vector3(-19.5, 5.8, -28.8), Vector3(4.8, 5.4, -27.5)]:
-			var pm := PlaneMesh.new(); pm.size = Vector2(2.2, 11.5); pm.subdivide_width = 4; pm.subdivide_depth = 10
-			var wfm := MeshInstance3D.new(); wfm.mesh = pm; wfm.position = swf; wfm.rotation_degrees.x = 76.0; wfm.material_override = wf2_mat
-			horizon_root.add_child(wfm)
-
 
 
 func _add_box_beveled(parent: Node3D, pos: Vector3, size: Vector3, col: Color, rot_deg := Vector3.ZERO, shadow_tint := Color(0.38, 0.32, 0.56), paint_mode := 0) -> MeshInstance3D:
@@ -3043,7 +2939,7 @@ func _sync_lighting_and_weather() -> void:
 		sky_horizon = Color(0.14, 0.20, 0.36)
 
 	# Modulação de clima dinâmico (Sol / Chuva / Chuva de Éter)
-	env.fog_density = 0.0042
+	env.fog_density = 0.0028
 	if _weather_idx == 1: # Chuva
 		_sun.light_energy *= 0.65
 		env.fog_light_color = env.fog_light_color.lerp(Color(0.46, 0.52, 0.60), 0.58)

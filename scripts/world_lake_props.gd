@@ -2,17 +2,18 @@ extends Node3D
 class_name WorldLakeProps
 
 const OasisLandscape := preload("res://scripts/oasis_landscape.gd")
+const Layout := preload("res://scripts/world_layout.gd")
 
 signal golem_awakened()
 signal cinematic_focus_requested(target_pos: Vector3, active: bool)
 signal collectible_picked(kind: String, label: String, count_now: int, max_count: int)
 
-const WATERFALL_POS: Vector3 = Vector3(-6.5, 0.08, -21.8)
-const SOUTH_PORTAL_POS: Vector3 = Vector3(-9.0, 0.08, 17.5)
-const LEVER_POS: Vector3 = Vector3(-16.2, 0.35, -12.6)
-const GOLEM_POS: Vector3 = Vector3(-18.8, -1.75, -15.8)
-const MOON_ISLET_POS: Vector3 = Vector3(-19.5, 0.08, 2.6)
-const RUIN_CLUE_POS: Vector3 = Vector3(-14.3, 0.08, 10.4)
+const WATERFALL_POS: Vector3 = Vector3(-14.33, 0.08, -37.76)
+const SOUTH_PORTAL_POS: Vector3 = Vector3(-18.66, 0.08, 30.31)
+const LEVER_POS: Vector3 = Vector3(-37.0, 0.35, -18.0)
+const GOLEM_POS: Vector3 = Vector3(-45.0, -1.75, -25.0)
+const MOON_ISLET_POS: Vector3 = Vector3(-48.0, 0.08, -16.0)
+const RUIN_CLUE_POS: Vector3 = Vector3(-34.0, 0.08, -23.0)
 
 enum GolemState {
 	SLEEPING,
@@ -185,97 +186,59 @@ func _add_cyl(parent: Node3D, p: Vector3, rt: float, rb: float, h: float, segs: 
 	return mi
 
 func _build_submerged_ruins() -> void:
-	var m_ruin: ShaderMaterial = _make_mat(Color.WHITE, _tex_ruin, 0.42)
-	var m_moss: ShaderMaterial = _make_mat(Color(0.32, 0.50, 0.36))
+	# Um único conjunto arqueológico na enseada noroeste.
+	var stone := _make_mat(Color(0.80, 0.83, 0.82), _tex_ruin, 0.42)
+	var moss := _make_mat(Color(0.32, 0.49, 0.34))
+	var brass := _make_mat(Color(0.69, 0.56, 0.32))
+	var site := Node3D.new()
+	site.name = "EnseadaArqueologica"
+	var floor_y := clampf(_sample_bed_y(-41.0, -23.0) + 0.12, -4.7, -2.8)
+	site.position = Vector3(-41.0, floor_y, -23.0)
+	add_child(site)
+	# Lajes do pátio, com falhas nas bordas.
+	for ix in range(7):
+		for iz in range(5):
+			if (ix == 0 and iz > 2) or (ix == 6 and iz == 0) or (ix * 7 + iz * 3) % 17 == 0:
+				continue
+			var p := Vector3((ix - 3) * 1.12, 0.0, (iz - 2) * 1.12)
+			_add_box(site, p, Vector3(1.08, 0.28, 1.08), stone)
+	# Colunata partida nas duas laterais do pátio.
+	for side in [-1.0, 1.0]:
+		for i in range(3):
+			var x := float(side) * 3.1
+			var z := -2.0 + float(i) * 2.0
+			var h := 2.5 + float((i + (1 if side > 0 else 0)) % 3) * 0.65
+			_add_cyl(site, Vector3(x, 0.25, z), 0.65, 0.72, 0.44, 8, stone)
+			_add_cyl(site, Vector3(x, h * 0.5 + 0.4, z), 0.38, 0.49, h, 8, stone,
+				Vector3(0, 0, float(i - 1) * 5.0))
+			if h + floor_y > -0.7:
+				_nav_obstacles.append({"x": -41.0 + x, "z": -23.0 + z, "r": 0.85})
+	_add_box(site, Vector3(-3.1, 3.2, -1.0), Vector3(0.85, 0.5, 3.0), stone, Vector3(8, 0, 0))
+	_add_box(site, Vector3(3.1, 2.8, 0.5), Vector3(0.85, 0.48, 2.2), stone, Vector3(-12, 0, 0))
+	# Altar baixo e degraus submersos, com incrustações de bronze.
+	_add_cyl(site, Vector3(0, 0.35, 0), 1.45, 1.65, 0.55, 8, stone)
+	_add_cyl(site, Vector3(0, 0.68, 0), 1.18, 1.22, 0.14, 8, brass)
+	_add_cyl(site, Vector3(0, 0.86, 0), 1.05, 1.10, 0.25, 8, moss)
+	for i in range(3):
+		_add_box(site, Vector3(0, 0.17 - float(i) * 0.06, 2.0 + float(i) * 0.65),
+			Vector3(2.1, 0.20, 0.70), stone)
 
-	# Sunken ancient staircase descending into the central abyss (-10.2, -3.0)
-	var stair_root: Node3D = Node3D.new()
-	stair_root.position = Vector3(-10.2, -0.35, -3.2)
-	stair_root.rotation_degrees.y = 22.0
-	add_child(stair_root)
-	for i in range(6):
-		_add_box(stair_root, Vector3(0.0, -float(i) * 0.34, float(i) * 0.72), Vector3(3.4, 0.38, 0.85), m_ruin)
-	# Flanking fallen columns
-	_add_cyl(stair_root, Vector3(-2.1, -0.2, 0.8), 0.48, 0.55, 2.2, 8, m_ruin, Vector3(12.0, 0.0, -18.0))
-	_add_cyl(stair_root, Vector3( 2.2, -0.8, 1.4), 0.44, 0.52, 2.6, 8, m_ruin, Vector3(72.0, 15.0, 10.0))
-
-	# Broken hydraulic aqueduct arch at (-15.5, 4.8)
-	var arch: Node3D = Node3D.new()
-	arch.position = Vector3(-15.5, -1.65, 4.8)
-	arch.rotation_degrees.y = -34.0
-	add_child(arch)
-	_add_cyl(arch, Vector3(-2.4, 0.35, 0.0), 0.55, 0.72, 3.8, 6, m_ruin)
-	_add_cyl(arch, Vector3( 2.4, 0.05, 0.0), 0.55, 0.72, 3.2, 6, m_ruin, Vector3(0.0, 0.0, 8.0))
-	_add_box(arch, Vector3(-0.7, 2.25, 0.0), Vector3(4.1, 0.65, 1.15), m_ruin, Vector3(0.0, 0.0, -4.0))
-	_add_box(arch, Vector3(-1.4, 2.62, 0.0), Vector3(2.2, 0.16, 1.05), m_moss)
-	_nav_obstacles.append({"x": -15.5 - 2.0, "z": 4.8 - 1.3, "r": 1.3})
-	_nav_obstacles.append({"x": -15.5 + 2.0, "z": 4.8 + 1.3, "r": 1.3})
-
-	# NW Collapsed Hydraulic Viaduct (-22.5, -9.2)
-	var arch_nw: Node3D = Node3D.new()
-	arch_nw.position = Vector3(-22.5, minf(-2.1, _sample_bed_y(-22.5, -9.2) + 0.2), -9.2)
-	arch_nw.rotation_degrees.y = 28.0
-	add_child(arch_nw)
-	_add_cyl(arch_nw, Vector3(-2.2, 0.15, 0.0), 0.52, 0.70, 3.4, 6, m_ruin)
-	_add_cyl(arch_nw, Vector3( 2.2, -0.25, 0.0), 0.48, 0.66, 2.6, 6, m_ruin, Vector3(0.0, 0.0, -10.0))
-	_add_box(arch_nw, Vector3(-0.9, 1.88, 0.0), Vector3(3.4, 0.58, 1.10), m_ruin, Vector3(0.0, 0.0, -6.0))
-	_add_box(arch_nw, Vector3(-1.2, 2.22, 0.0), Vector3(2.0, 0.14, 0.95), m_moss)
-	_nav_obstacles.append({"x": -22.5, "z": -9.2, "r": 2.35})
-
-	# SW Collapsed Hydraulic Viaduct (-22.0, 12.2)
-	var arch_sw: Node3D = Node3D.new()
-	arch_sw.position = Vector3(-22.0, minf(-2.1, _sample_bed_y(-22.0, 12.2) + 0.2), 12.2)
-	arch_sw.rotation_degrees.y = -24.0
-	add_child(arch_sw)
-	_add_cyl(arch_sw, Vector3(-2.1, 0.20, 0.0), 0.52, 0.68, 3.5, 6, m_ruin)
-	_add_cyl(arch_sw, Vector3( 2.1, -0.15, 0.0), 0.50, 0.66, 2.9, 6, m_ruin, Vector3(0.0, 0.0, 7.0))
-	_add_box(arch_sw, Vector3(0.6, 1.95, 0.0), Vector3(3.6, 0.58, 1.10), m_ruin, Vector3(0.0, 0.0, 5.0))
-	_add_box(arch_sw, Vector3(0.8, 2.28, 0.0), Vector3(2.1, 0.14, 0.95), m_moss)
-	_nav_obstacles.append({"x": -22.0, "z": 12.2, "r": 2.35})
-
-	# Tilted ruin column cluster in deep west (-21.0, -3.5)
-	var west_ruin: Node3D = Node3D.new()
-	west_ruin.position = Vector3(-21.0, minf(-2.25, _sample_bed_y(-21.0, -3.5) + 0.4), -3.5)
-	add_child(west_ruin)
-	_add_cyl(west_ruin, Vector3(0.0, 0.35, 0.0), 0.62, 0.80, 4.2, 6, m_ruin, Vector3(8.0, 0.0, 14.0))
-	_nav_obstacles.append({"x": -21.0, "z": -3.5, "r": 1.45})
-
-	# Barcaça Mercante Submersa & Caixotes no Leito Sul (-11.2, 10.8)
-	var m_barge: ShaderMaterial = _make_mat(Color(0.46, 0.30, 0.20), _tex_wood, 0.50)
-	var m_brass_sunk: ShaderMaterial = _make_mat(Color(0.64, 0.54, 0.28))
-	var by: float = _sample_bed_y(-11.2, 10.8)
-	var barge := Node3D.new()
-	barge.name = "SunkenMerchantBarge"
-	barge.position = Vector3(-11.2, by + 0.12, 10.8)
-	barge.rotation_degrees = Vector3(6.0, 32.0, -14.0)
-	add_child(barge)
-	_add_box(barge, Vector3(0.0, 0.18, 0.0), Vector3(1.55, 0.16, 3.60), m_barge)
-	for rib_z in [-1.2, -0.4, 0.4, 1.2]:
-		_add_box(barge, Vector3(-0.74, 0.52, rib_z), Vector3(0.12, 0.68, 0.18), m_barge, Vector3(0.0, 0.0, -18.0))
-		_add_box(barge, Vector3( 0.74, 0.52, rib_z), Vector3(0.12, 0.68, 0.18), m_barge, Vector3(0.0, 0.0, 18.0))
-	_add_cyl(barge, Vector3(0.15, 0.95, -0.35), 0.09, 0.12, 1.75, 8, m_barge, Vector3(12.0, 0.0, -8.0))
-	_add_box(barge, Vector3(1.15, 0.22, 0.95), Vector3(0.62, 0.48, 0.56), m_barge, Vector3(0.0, 22.0, 0.0))
-	_add_box(barge, Vector3(-0.98, 0.20, -1.10), Vector3(0.54, 0.42, 0.50), m_brass_sunk, Vector3(0.0, -18.0, 0.0))
-	_nav_obstacles.append({"x": -11.2, "z": 10.8, "r": 1.65})
-
-	# Estela Ancestral Interativa (RUIN_CLUE_POS: -14.3, 10.4)
+	# Estela interativa permanece acessível pela água.
 	var stele := Node3D.new()
 	stele.name = "AncientRuinStele"
-	stele.position = Vector3(RUIN_CLUE_POS.x, 0.08, RUIN_CLUE_POS.z)
+	stele.position = RUIN_CLUE_POS
 	stele.rotation_degrees.y = -26.0
 	add_child(stele)
-	_add_cyl(stele, Vector3(0.0, -0.45, 0.0), 0.92, 1.15, 1.35, 8, m_ruin)
-	_add_box(stele, Vector3(0.0, 0.62, 0.0), Vector3(0.95, 1.55, 0.34), m_ruin)
-	_add_box(stele, Vector3(0.0, 1.44, 0.0), Vector3(0.66, 0.24, 0.28), m_brass_sunk)
-	_add_box(stele, Vector3(0.0, 0.35, 0.20), Vector3(0.55, 0.20, 0.14), m_moss)
+	_add_cyl(stele, Vector3(0, -0.45, 0), 0.92, 1.15, 1.35, 8, stone)
+	_add_box(stele, Vector3(0, 0.62, 0), Vector3(0.95, 1.55, 0.34), stone)
+	_add_box(stele, Vector3(0, 1.44, 0), Vector3(0.66, 0.24, 0.28), brass)
 	_stele_rune_mat = StandardMaterial3D.new()
 	_stele_rune_mat.albedo_color = Color(0.24, 0.94, 0.88)
 	_stele_rune_mat.emission_enabled = true
 	_stele_rune_mat.emission = Color(0.22, 0.92, 0.88)
 	_stele_rune_mat.emission_energy_multiplier = 1.65
-	_add_box(stele, Vector3(0.0, 0.78, 0.18), Vector3(0.44, 0.56, 0.05), _stele_rune_mat)
+	_add_box(stele, Vector3(0, 0.78, 0.18), Vector3(0.44, 0.56, 0.05), _stele_rune_mat)
 	_nav_obstacles.append({"x": RUIN_CLUE_POS.x, "z": RUIN_CLUE_POS.z, "r": 1.35})
-
 func _sample_bed_y(x: float, z: float) -> float:
 	if _terrain_fn.is_valid():
 		return float(_terrain_fn.call(x, z))
@@ -328,8 +291,8 @@ func _build_moon_islet() -> void:
 func _build_wrecked_boat() -> void:
 	var root: Node3D = Node3D.new()
 	root.name = "WreckedBoatWest"
-	var wx: float = -27.8
-	var wz: float = -9.8
+	var wx: float = -51.0
+	var wz: float = -22.0
 	root.position = Vector3(wx, -0.08, wz)
 	root.rotation_degrees = Vector3(14.0, 38.0, -18.0)
 	add_child(root)
@@ -345,58 +308,59 @@ func _build_wrecked_boat() -> void:
 	_nav_obstacles.append({"x": wx, "z": wz, "r": 1.95})
 
 func _build_lakebed_life() -> void:
-	var m_slate: ShaderMaterial = _make_mat(Color(0.48, 0.50, 0.54), _tex_ruin, 0.45)
-	var m_sand_rock: ShaderMaterial = _make_mat(Color(0.62, 0.56, 0.50), _tex_cliff, 0.34)
-	var m_kelp: ShaderMaterial = _make_mat(Color(0.22, 0.54, 0.40))
-	var m_kelp_deep: ShaderMaterial = _make_mat(Color(0.16, 0.42, 0.46))
-	var m_wood: ShaderMaterial = _make_mat(Color(0.44, 0.28, 0.18), _tex_wood, 0.55)
-
-	var c_glow: StandardMaterial3D = StandardMaterial3D.new()
-	c_glow.albedo_color = Color(0.24, 0.94, 0.88)
-	c_glow.emission_enabled = true
-	c_glow.emission = Color(0.20, 0.90, 0.86)
-	c_glow.emission_energy_multiplier = 1.45
-
-	# Rochas submersas variadas espalhadas por toda a bacia (+1m a +5m)
-	var rock_pts: Array = [
-		Vector3(-2.5, 0.8, 1.2), Vector3(-5.2, 1.1, 6.2), Vector3(-7.4, 0.95, -5.8),
-		Vector3(-11.2, 1.25, 8.5), Vector3(-13.8, 1.15, -1.4), Vector3(-16.2, 1.0, -7.2),
-		Vector3(-22.5, 1.4, -1.8), Vector3(-24.8, 1.5, 3.8), Vector3(-26.5, 1.35, -4.5),
-		Vector3(-29.0, 1.55, 6.2), Vector3(-14.5, 1.05, 13.8), Vector3(-6.2, 0.9, 13.2),
-		Vector3(-8.5, 1.1, -14.5), Vector3(-12.2, 1.2, -16.8), Vector3(-23.5, 1.3, 14.2),
-	]
-	for i in range(rock_pts.size()):
-		var rp: Vector3 = rock_pts[i]
-		var by: float = _sample_bed_y(rp.x, rp.z)
-		var sc: float = rp.y
-		_add_cyl(self, Vector3(rp.x, by + 0.18 * sc, rp.z), 0.45 * sc, 0.72 * sc, 0.52 * sc, 7, m_slate if i % 2 == 0 else m_sand_rock, Vector3(float(i % 5) * 4.0, float(i) * 28.0, 0.0))
-
-	# Algas submersas ondulantes em águas rasas, médias e fundo rochoso
-	var kelp_pts: Array = [
-		Vector2(-1.4, 0.8), Vector2(-2.2, 6.8), Vector2(-3.8, -4.5), Vector2(-5.4, 2.2),
-		Vector2(-6.8, -9.2), Vector2(-8.2, 8.8), Vector2(-10.5, -1.8), Vector2(-12.0, 5.2),
-		Vector2(-14.2, -11.5), Vector2(-16.5, 9.6), Vector2(-17.8, -6.4), Vector2(-21.2, 7.8),
-		Vector2(-24.0, -7.8), Vector2(-26.8, 1.2), Vector2(-28.4, -4.2), Vector2(-4.5, 12.2),
-		Vector2(-9.8, 14.5), Vector2(-13.5, -15.2), Vector2(-22.2, -12.8), Vector2(-7.2, -16.0),
-	]
-	for i in range(kelp_pts.size()):
-		var kp: Vector2 = kelp_pts[i]
-		var by: float = _sample_bed_y(kp.x, kp.y)
-		var h: float = clampf(absf(by) * 0.42, 0.45, 1.35)
-		var kroot: Node3D = Node3D.new()
-		kroot.position = Vector3(kp.x, by + 0.05, kp.y)
-		add_child(kroot)
-		for b in range(2):
-			_add_box(kroot, Vector3(float(b) * 0.14 - 0.07, h * 0.5, 0.0), Vector3(0.11, h, 0.04), m_kelp if i % 3 != 0 else m_kelp_deep, Vector3(0.0, float(b) * 55.0, float(b) * 8.0 - 4.0))
-		_seaweeds.append({"node": kroot, "phase": float(i) * 0.85})
-
-	# Destroços e cristais rúnicos nas fossas profundas (-4m..-5m)
-	var deep_spots: Array = [Vector2(-24.8, -2.2), Vector2(-26.2, 4.5), Vector2(-19.2, -14.2)]
-	for d in deep_spots:
-		var by: float = _sample_bed_y(d.x, d.y)
-		_add_box(self, Vector3(d.x, by + 0.18, d.y), Vector3(1.15, 0.16, 0.24), m_wood, Vector3(8.0, 24.0, -6.0))
-		_add_box(self, Vector3(d.x + 0.45, by + 0.24, d.y - 0.3), Vector3(0.16, 0.42, 0.16), c_glow, Vector3(12.0, 35.0, 14.0))
-
+	var stone := _make_mat(Color(0.68, 0.55, 0.39), _tex_cliff, 0.28)
+	var green := _make_mat(Color(0.27, 0.53, 0.37))
+	var deep_green := _make_mat(Color(0.17, 0.41, 0.38))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 80423
+	for patch_idx in range(52):
+		var p := Vector2.ZERO
+		var bed := 0.0
+		for attempt in range(20):
+			p = Layout.lake_to_world(Vector2(rng.randf_range(-30.0, -1.5), rng.randf_range(-20.0, 20.0)))
+			bed = _sample_bed_y(p.x, p.y)
+			if bed < -0.75 and p.distance_to(Vector2(-41, -23)) > 11.0:
+				break
+		if bed >= -0.75 or p.distance_to(Vector2(-41, -23)) <= 11.0:
+			continue
+		if patch_idx % 3 == 0:
+			for k in range(3):
+				var q := p + Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0))
+				var y := _sample_bed_y(q.x, q.y)
+				var size := rng.randf_range(0.3, 0.9)
+				_add_cyl(self, Vector3(q.x, y + size * 0.12, q.y), size * 0.55, size,
+					size * 0.52, 7, stone, Vector3(0, rng.randf_range(0, 360), 0))
+			continue
+		var root := Node3D.new()
+		root.position = Vector3(p.x, bed + 0.02, p.y)
+		add_child(root)
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for blade in range(9):
+			var a := TAU * float(blade) / 9.0 + rng.randf_range(-0.2, 0.2)
+			var dir := Vector3(cos(a), 0, sin(a))
+			var side := Vector3(-sin(a), 0, cos(a))
+			var h := minf(-bed - 0.22, rng.randf_range(0.55, 1.35))
+			for segment in range(3):
+				var t0 := float(segment) / 3.0
+				var t1 := float(segment + 1) / 3.0
+				var c0 := dir * (0.08 + t0 * t0 * 0.42) + Vector3.UP * h * t0
+				var c1 := dir * (0.08 + t1 * t1 * 0.42) + Vector3.UP * h * t1
+				var w0 := 0.085 * (1.0 - t0)
+				var w1 := 0.085 * (1.0 - t1)
+				var a0 := c0 - side * w0
+				var b0 := c0 + side * w0
+				var a1 := c1 - side * w1
+				var b1 := c1 + side * w1
+				for v in [a0, b0, a1, b0, b1, a1, a1, b0, a0, a1, b1, b0]:
+					st.add_vertex(v)
+		st.generate_normals()
+		var mesh := MeshInstance3D.new()
+		mesh.mesh = st.commit()
+		mesh.material_override = green if bed > -2.5 else deep_green
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mesh)
+		_seaweeds.append({"node": root, "phase": float(patch_idx) * 0.85})
 func _build_south_portal() -> void:
 	var root: Node3D = Node3D.new()
 	root.name = "SouthPassagePortal"
@@ -439,6 +403,31 @@ func _build_waterfall(waterfall_stream: AudioStream) -> void:
 	OasisLandscape.rock_mass(root, Vector3(0.0, -5.5, -5.0), Vector2(4.5, 3.0), 15.5, m_cliff, 1.4)
 	OasisLandscape.rock_mass(root, Vector3(-6.3, -4.5, 0.3), Vector2(2.0, 2.0), 7.5, m_cliff, 3.3)
 	OasisLandscape.rock_mass(root, Vector3(6.6, -4.5, 0.1), Vector2(2.1, 2.0), 8.0, m_cliff, 4.2)
+	# O canal nasce num reservatório entre escarpas atrás da queda.
+	OasisLandscape.rock_mass(root, Vector3(-6.0, -5.5, -10.0), Vector2(6.5, 9.0), 16.0, m_cliff, 1.1)
+	OasisLandscape.rock_mass(root, Vector3(6.0, -5.5, -10.0), Vector2(6.5, 9.0), 15.8, m_cliff, 2.8)
+	OasisLandscape.rock_mass(root, Vector3(0.0, -5.5, -19.0), Vector2(10.0, 6.0), 18.5, m_cliff, 4.8)
+	var stream := MeshInstance3D.new()
+	var stream_mesh := SurfaceTool.new()
+	stream_mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(20):
+		var t0 := float(i) / 20.0
+		var t1 := float(i + 1) / 20.0
+		var c0 := Vector3(sin(t0 * 5.0) * t0 * 0.7, 9.05 + t0 * 0.55, -0.8 - t0 * 15.0)
+		var c1 := Vector3(sin(t1 * 5.0) * t1 * 0.7, 9.05 + t1 * 0.55, -0.8 - t1 * 15.0)
+		var w0 := 1.9 - t0 * 0.65 + sin(t0 * 19.0) * 0.13
+		var w1 := 1.9 - t1 * 0.65 + sin(t1 * 19.0) * 0.13
+		for v in [c0 - Vector3.RIGHT * w0, c0 + Vector3.RIGHT * w0, c1 - Vector3.RIGHT * w1,
+			c0 + Vector3.RIGHT * w0, c1 + Vector3.RIGHT * w1, c1 - Vector3.RIGHT * w1]:
+			stream_mesh.add_vertex(v)
+	stream_mesh.generate_normals()
+	stream.mesh = stream_mesh.commit()
+	var stream_mat := StandardMaterial3D.new()
+	stream_mat.albedo_color = Color(0.12, 0.52, 0.50)
+	stream_mat.roughness = 0.28
+	stream_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	stream.material_override = stream_mat
+	root.add_child(stream)
 	_add_box(root, Vector3(-2.35, 4.2, -0.9), Vector3(0.85, 8.8, 1.6), m_ruin)
 	_add_box(root, Vector3( 2.35, 4.2, -0.9), Vector3(0.85, 8.8, 1.6), m_ruin)
 
@@ -752,7 +741,7 @@ func _build_floating_planks() -> void:
 	total_planks = coords.size()
 	var m_wood: ShaderMaterial = _make_mat(Color(0.86, 0.64, 0.36), _tex_wood, 0.65)
 	for i in range(coords.size()):
-		var pt: Vector2 = coords[i]
+		var pt: Vector2 = Layout.lake_to_world(coords[i])
 		var root: Node3D = Node3D.new()
 		root.position = Vector3(pt.x, 0.08, pt.y)
 		root.rotation_degrees.y = float(i) * 42.0
@@ -779,7 +768,8 @@ func _build_past_fragments() -> void:
 	for i in range(defs.size()):
 		var d: Dictionary = defs[i]
 		var root: Node3D = Node3D.new()
-		var p: Vector3 = Vector3(float(d["x"]), 0.72, float(d["z"]))
+		var q := Layout.lake_to_world(Vector2(float(d["x"]), float(d["z"])))
+		var p: Vector3 = Vector3(q.x, 0.72, q.y)
 		root.position = p
 		add_child(root)
 
@@ -920,19 +910,14 @@ func _build_ambient_life() -> void:
 		Vector2(-3.2, 13.5), Vector2(-4.0, 14.2), Vector2(-12.2, 12.0),
 	]
 	for i in range(pad_coords.size()):
-		var pt: Vector2 = pad_coords[i]
+		var pt: Vector2 = Layout.lake_to_world(pad_coords[i])
 		var pad: MeshInstance3D = _add_cyl(self, Vector3(pt.x, 0.09, pt.y), 0.36, 0.36, 0.04, 10, m_pad)
 		if i % 3 == 0:
 			_add_box(pad, Vector3(0.08, 0.05, 0.0), Vector3(0.14, 0.08, 0.14), m_flower, Vector3(0.0, 30.0, 0.0))
 		_lilypads.append({"node": pad, "pos": Vector3(pt.x, 0.09, pt.y), "phase": float(i)})
 
-	# Ambient minnow schools (non-fishable ecosystem life)
+	# Os cardumes ambientais são gerados por fishing_ecology.gd.
 	var m_minnow: ShaderMaterial = _make_mat(Color(0.76, 0.88, 0.90))
-	for s_idx in range(2):
-		var center: Vector3 = Vector3(-3.5, -0.32, 9.5) if s_idx == 0 else Vector3(-13.5, -0.38, -2.5)
-		for j in range(4):
-			var fish: MeshInstance3D = _add_box(self, center, Vector3(0.10, 0.09, 0.32), m_minnow)
-			_ambient_fish.append({"node": fish, "center": center, "ang": float(j) * 1.5 + float(s_idx), "rad": 1.6 + float(j) * 0.35, "spd": 1.1 + float(j) * 0.12})
 
 	# Canyon birds gliding high overhead
 	var m_bird: ShaderMaterial = _make_mat(Color(0.32, 0.24, 0.22))
@@ -950,18 +935,34 @@ func _build_ambient_life() -> void:
 	var dfly_bases := [Vector3(1.2, 0.55, -3.8), Vector3(1.5, 0.58, 7.8), Vector3(-3.5, 0.54, 13.8), Vector3(-12.0, 0.55, 11.8)]
 	for di in range(dfly_bases.size()):
 		var df_root := Node3D.new()
-		df_root.position = dfly_bases[di]
+		df_root.position = Layout.lake_point(dfly_bases[di])
 		add_child(df_root)
 		_add_box(df_root, Vector3.ZERO, Vector3(0.04, 0.04, 0.24), m_dfly)
 		_add_box(df_root, Vector3(0.0, 0.03, 0.02), Vector3(0.26, 0.015, 0.07), _make_mat(Color(0.86, 0.96, 1.0)))
-		_dragonflies.append({"node": df_root, "base": dfly_bases[di], "phase": float(di) * 1.7})
+		_dragonflies.append({"node": df_root, "base": df_root.position, "phase": float(di) * 1.7})
 
 	# Peixes saltadores ocasionais na superfície da lagoa
 	var leap_centers := [Vector3(-7.2, 0.0, -2.5), Vector3(-13.8, 0.0, 5.2), Vector3(-5.0, 0.0, 8.6)]
 	for li in range(leap_centers.size()):
-		var l_fish := _add_box(self, leap_centers[li], Vector3(0.11, 0.14, 0.38), m_minnow)
+		var center := Layout.lake_point(leap_centers[li])
+		var body := SphereMesh.new()
+		body.radius = 0.075
+		body.height = 0.15
+		var l_fish := MeshInstance3D.new()
+		l_fish.mesh = body
+		l_fish.scale = Vector3(0.8, 1.0, 2.8)
+		l_fish.material_override = m_minnow
+		l_fish.position = center
+		add_child(l_fish)
+		var tail := PrismMesh.new()
+		tail.size = Vector3(0.05, 0.16, 0.10)
+		var tail_node := MeshInstance3D.new()
+		tail_node.mesh = tail
+		tail_node.material_override = m_minnow
+		tail_node.position.z = -0.075
+		l_fish.add_child(tail_node)
 		l_fish.visible = false
-		_leaping_fish.append({"node": l_fish, "center": leap_centers[li], "timer": float(li) * 2.8, "period": 7.5 + float(li) * 1.8})
+		_leaping_fish.append({"node": l_fish, "center": center, "timer": float(li) * 2.8, "period": 7.5 + float(li) * 1.8})
 
 	# Vagalumes noturnos discretos perto da margem e do acampamento
 	var ff_mat := StandardMaterial3D.new()

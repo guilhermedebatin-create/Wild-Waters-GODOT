@@ -1,6 +1,8 @@
 extends Node3D
 class_name PlayerController
 
+const Layout := preload("res://scripts/world_layout.gd")
+
 signal step_sfx_requested(on_wood: bool)
 
 const HERO_ATLAS := preload("res://assets/characters/angler_directions.png")
@@ -361,7 +363,9 @@ func update_on_boat(delta: float, seat_world_pos: Vector3, boat_yaw: float) -> v
 func _can_stand_at(x: float, z: float) -> bool:
 	# Walkable either on the pier OR on dry land inside camp bounds (y >= 0.22)
 	if not _is_on_pier(x, z):
-		if x < -1.0 or x > 22.0 or z < -16.0 or z > 16.0:
+		if x < -1.0 or x > 30.0 or z < -25.0 or z > 25.0:
+			return false
+		if Layout.camp_rock_blocked(x, z):
 			return false
 		var h: float = float(_terrain_fn.call(x, z))
 		if h < 0.22 or h > 3.6:

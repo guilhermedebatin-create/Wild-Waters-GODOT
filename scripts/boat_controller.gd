@@ -1,6 +1,8 @@
 extends Node3D
 class_name BoatController
 
+const Layout := preload("res://scripts/world_layout.gd")
+
 var boat_node: Node3D
 var seat_marker: Marker3D
 var pos: Vector3 = Vector3(-1.35, 0.15, 5.15)
@@ -354,7 +356,7 @@ func update_boat(delta: float, elapsed: float, is_piloted: bool, throttle_input:
 
 func _can_sail_at(x: float, z: float) -> bool:
 	# Expanded Lagoon 1.0 navigation bounds
-	if x < -31.5 or x > 3.2 or z < -20.5 or z > 20.5:
+	if not Layout.in_lake_bounds(x, z):
 		return false
 	# Keep away from pier deck box (dynamic local-space check when Pier node is bound)
 	if _pier_node != null:
@@ -364,11 +366,6 @@ func _can_sail_at(x: float, z: float) -> bool:
 		if lp.x >= 1.0 and lp.x <= 2.75 and absf(lp.z) <= 5.95:
 			return false
 	elif x > -0.8 and x < 4.5 and z > 2.0 and z < 4.9:
-		return false
-	# Central sunken ruin pillar at (-4.4, 0.2)
-	var dx_p: float = x - (-4.4)
-	var dz_p: float = z - 0.2
-	if dx_p * dx_p + dz_p * dz_p < 1.65 * 1.65:
 		return false
 	# Dynamic obstacles from WorldLakeProps (ruins, portals, lever, golem, waterfall flanks)
 	for o_raw in _extra_obstacles:

@@ -45,6 +45,12 @@ void fragment() {
 	float depth_edge = smoothstep(depth_threshold, depth_threshold * 2.8, d_grad);
 	float normal_edge = smoothstep(normal_threshold, normal_threshold * 2.0, n_grad);
 	float edge = clamp(max(depth_edge, normal_edge * 0.65) * sky_mask, 0.0, 1.0) * mix(edge_strength, 0.82, ps1_mode);
+	// A leitura das formas submersas é mais suave que a silhueta em terra.
+	vec4 view_pos = INV_PROJECTION_MATRIX * vec4(uv * 2.0 - 1.0, texture(depth_tex, uv).r, 1.0);
+	view_pos /= max(view_pos.w, 0.00001);
+	float world_y = (INV_VIEW_MATRIX * view_pos).y;
+	float submerged = 1.0 - smoothstep(-0.35, 0.05, world_y);
+	edge *= mix(1.0, 0.22, submerged);
 
 	vec2 vig_uv = uv * (1.0 - uv.yx);
 	float vig = pow(clamp(vig_uv.x * vig_uv.y * 16.0, 0.0, 1.0), 0.14);

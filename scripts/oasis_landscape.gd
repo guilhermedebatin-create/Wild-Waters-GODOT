@@ -1,7 +1,12 @@
 extends RefCounted
 ## Geometria decorativa e perfil de margem do Oásis do Cânion.
 
+const Layout := preload("res://scripts/world_layout.gd")
+
 static func coast_distance(x: float, z: float) -> float:
+	var local := Layout.world_to_lake(Vector2(x, z))
+	x = local.x
+	z = local.y
 	var p := Vector2((x + 13.5) / 18.6, z / 22.0)
 	var a := atan2(p.y, p.x)
 	var edge := 1.0 + 0.095 * sin(a * 3.0 + 0.6) + 0.055 * sin(a * 5.0 - 1.1)
@@ -11,18 +16,19 @@ static func coast_distance(x: float, z: float) -> float:
 	d = minf(d, 21.3 - absf(z))
 	var inlet := 4.5 - absf(x + 6.5) * 1.15 - absf(z + 20.5) * 0.65
 	d = maxf(d, inlet)
-	return d
+	return d * Layout.LAKE_SCALE
 
 static func shore_height(x: float, z: float, base: float) -> float:
 	# A margem do acampamento mantém suas cotas e colisões.
-	if x >= 4.2:
-		return base
 	var d := coast_distance(x, z)
 	var shelf := lerpf(1.34, -5.4, smoothstep(-1.2, 3.8, d))
-	return maxf(base, lerpf(base, shelf, 1.0 - smoothstep(1.5, 4.2, x)))
+	return lerpf(maxf(base, shelf), base, smoothstep(4.2, 6.0, x))
 
 static func bed_shelves(x: float, z: float, base: float) -> float:
 	# Bancos de arenito submersos em duas cotas, concentrados junto às margens.
+	var local := Layout.world_to_lake(Vector2(x, z))
+	x = local.x
+	z = local.y
 	var h := base
 	for shelf in [
 		Vector4(-27.5, 0.5, 3.8, 5.0), Vector4(-25.0, 10.0, 4.2, 3.0),
@@ -114,44 +120,80 @@ static func build(parent: Node3D, terrain: Callable, make_mat: Callable, add_but
 		[Vector3(-44, -1, 5), 12.0, 5.7, 11.0, 1.5],
 		[Vector3(-26, -1, -32), 10.0, 5.0, 13.0, 1.9],
 		[Vector3(-29, -1, 29), 9.0, 4.2, 10.0, 2.3],
-		[Vector3(13, 0, -31), 9.0, 4.5, 10.0, 3.5],
-		[Vector3(29, 0, -10), 9.0, 4.0, 8.0, 4.3],
-		[Vector3(25, 0, 23), 8.0, 4.0, 8.0, 5.2],
 		[Vector3(-12, -1, -33), 5.0, 2.5, 8.5, 2.8]
 	]:
-		add_butte.call(cliffs, b[0], b[1], b[2], b[3], b[4])
+		add_butte.call(cliffs, Layout.lake_point(b[0]), b[1] * 1.45, b[2] * 1.45, b[3], b[4])
+	for b in [
+		[Vector3(-41, -1, -8), 10.0, 4.0, 6.5, 0.8],
+		[Vector3(-39, -1, 18), 10.0, 4.0, 6.0, 2.0],
+		[Vector3(-18, -1, -34), 8.0, 4.0, 7.0, 3.1],
+		[Vector3(-16, -1, 29), 9.0, 4.0, 6.0, 4.3]
+	]:
+		add_butte.call(cliffs, Layout.lake_point(b[0]), b[1] * 1.35, b[2] * 1.35, b[3], b[4])
 	_add_mesh(root, cliffs, sandstone, "ArenitoEmTerracos")
 	var arch := _new_surface()
-	_arch(arch, Vector3(-33.0, -0.2, -5.2))
+	_arch(arch, Layout.lake_point(Vector3(-33.0, -0.2, -5.2)))
 	_add_mesh(root, arch, sandstone, "ArcoNatural")
-	# Solo distante em anel, com abertura para o terreno jogável.
-	var ground := _new_surface()
-	var inner := [Vector2(-46, -34), Vector2(30, -34), Vector2(30, 34), Vector2(-46, 34)]
-	var outer := [Vector2(-190, -190), Vector2(190, -190), Vector2(190, 190), Vector2(-190, 190)]
-	ground.set_color(Color(0.66, 0.45, 0.29))
-	for edge in range(4):
-		var next := (edge + 1) % 4
-		for k in range(128):
-			var t0 := float(k) / 128.0
-			var t1 := float(k + 1) / 128.0
-			var p0: Vector2 = inner[edge].lerp(inner[next], t0)
-			var p1: Vector2 = inner[edge].lerp(inner[next], t1)
-			var q0: Vector2 = outer[edge].lerp(outer[next], t0)
-			var q1: Vector2 = outer[edge].lerp(outer[next], t1)
-			var a := Vector3(p0.x, terrain.call(p0.x, p0.y), p0.y)
-			var b := Vector3(p1.x, terrain.call(p1.x, p1.y), p1.y)
-			var c := Vector3(q0.x, 1.3, q0.y)
-			var d := Vector3(q1.x, 1.3, q1.y)
-			_tri(ground, a, c, b)
-			_tri(ground, b, c, d)
-	_add_mesh(root, ground, terrain_mat, "DesertoDistante")
+	for rock in Layout.camp_rocks():
+		rock_mass(root, Vector3(rock.x, 0.45, rock.y), Vector2(rock.z, rock.w),
+			6.5 + sin(rock.x * 1.7 + rock.y) * 2.0, sandstone, rock.y)
+		rock_mass(root, Vector3(rock.x + 1.8, 0.55, rock.y + 1.2),
+			Vector2(rock.z * 0.65, rock.w * 0.7), 4.2, sandstone, rock.x)
+	for rock in [Vector4(48, -14, 10, 6), Vector4(50, 9, 11, 7), Vector4(68, -18, 15, 9)]:
+		rock_mass(root, Vector3(rock.x, 0.5, rock.y), Vector2(rock.z, rock.w),
+			8.0 + sin(rock.x) * 2.0, sandstone, rock.y)
+	var masonry: Material = make_mat.call(Color(0.74, 0.53, 0.37), Color(0.36, 0.29, 0.46), 0.12, 0.0, false, 3)
+	var transforms: Array[Transform3D] = []
+	for segment in Layout.camp_wall_segments():
+		var a: Vector2 = segment[0]
+		var b: Vector2 = segment[1]
+		var delta := b - a
+		var count := maxi(1, roundi(delta.length() / 1.55))
+		var yaw := -atan2(delta.y, delta.x)
+		for tier in range(3):
+			for i in range(count):
+				var t := (float(i) + 0.5) / float(count)
+				var p := a.lerp(b, t)
+				var basis := Basis(Vector3.UP, yaw).scaled_local(Vector3(delta.length() / float(count) - 0.025, 0.46, 0.72))
+				transforms.append(Transform3D(basis, Vector3(p.x, 1.55 + float(tier) * 0.47, p.y)))
+	var wall := MultiMeshInstance3D.new()
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.mesh = BoxMesh.new()
+	batch.instance_count = transforms.size()
+	for i in range(transforms.size()):
+		batch.set_instance_transform(i, transforms[i])
+	wall.name = "MuralhaDeArenito"
+	wall.multimesh = batch
+	wall.material_override = masonry
+	root.add_child(wall)
+	var gate := Node3D.new()
+	gate.name = "PortaoDePedra"
+	root.add_child(gate)
+	for side in [-1.0, 1.0]:
+		for tier in range(5):
+			var block := MeshInstance3D.new()
+			var box := BoxMesh.new()
+			box.size = Vector3(1.55, 0.76, 1.50) * (1.16 if tier == 0 else 1.0)
+			block.mesh = box
+			block.position = Vector3(28, 1.72 + tier * 0.78, side * 2.8)
+			block.rotation.y = sin(float(tier) * 2.1) * 0.045
+			block.material_override = masonry
+			gate.add_child(block)
+	var lintel := MeshInstance3D.new()
+	var lintel_mesh := BoxMesh.new()
+	lintel_mesh.size = Vector3(1.75, 0.90, 7.0)
+	lintel.mesh = lintel_mesh
+	lintel.position = Vector3(28, 5.55, 0)
+	lintel.material_override = masonry
+	gate.add_child(lintel)
 	var distant := _new_surface()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 73109
 	for i in range(18):
 		var a := TAU * float(i) / 18.0 + rng.randf_range(-0.10, 0.10)
-		var r := rng.randf_range(68.0, 108.0)
-		var pos := Vector3(-7.0 + cos(a) * r, 0.5, sin(a) * r)
+		var r := rng.randf_range(105.0, 150.0)
+		var pos := Vector3(-27.0 + cos(a) * r, 0.5, sin(a) * r)
 		add_butte.call(distant, pos, rng.randf_range(13, 23), 7.0, rng.randf_range(9, 22), a)
 	var far_mat: Material = make_mat.call(Color(0.70, 0.50, 0.43), Color(0.40, 0.32, 0.50), 0.08, 0.0, true)
 	_add_mesh(root, distant, far_mat, "MesasNoHorizonte")
@@ -170,7 +212,7 @@ static func _vegetation(parent: Node3D, terrain: Callable, make_mat: Callable) -
 		var target := Vector2(-13.5 + cos(ang) * 18.6, sin(ang) * 22.0)
 		# Busca uma faixa seca junto à água sem ocupar o acampamento ou os portais.
 		for j in range(14):
-			var p := target.lerp(Vector2(-13.5, 0), float(j - 6) * -0.012)
+			var p := Layout.lake_to_world(target.lerp(Vector2(-13.5, 0), float(j - 6) * -0.012))
 			if p.x > 0.0 or p.distance_to(Vector2(-9, 17.5)) < 3.5 or p.distance_to(Vector2(-6.5, -19.5)) < 5.0 or p.distance_to(Vector2(-16.2, -12.6)) < 3.0:
 				continue
 			var y: float = terrain.call(p.x, p.y)

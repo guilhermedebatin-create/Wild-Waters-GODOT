@@ -1,6 +1,8 @@
 extends Node3D
 ## Cardumes ambientais são instanciados e nunca entram na lista de capturas.
 
+const Layout := preload("res://scripts/world_layout.gd")
+
 const SCHOOL_COUNT := 4
 const FISH_PER_SCHOOL := 12
 const CENTERS := [
@@ -68,7 +70,7 @@ func update_schools(delta: float, elapsed: float, phase: int, weather: int) -> v
 	_dispersion = lerpf(_dispersion, 1.20 if weather == 1 else (0.88 if phase == 3 else 1.0), 1.0 - exp(-2.0 * _accum))
 	_accum = 0.0
 	for school in range(SCHOOL_COUNT):
-		var center: Vector3 = CENTERS[school]
+		var center: Vector3 = Layout.lake_point(CENTERS[school])
 		var angle := elapsed * (0.15 + school * 0.012) + school * 1.7
 		center.x += cos(angle) * 2.1
 		center.z += sin(angle) * 2.1

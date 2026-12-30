@@ -43,6 +43,7 @@ uniform float ps1_dither : hint_range(0.0, 1.0) = 0.0;
 varying vec3 v_world_pos;
 varying vec3 v_world_nrm;
 varying vec4 v_paint;
+varying float v_road;
 
 vec3 sample_triplanar(sampler2D tex, vec3 wp, vec3 wn, float sc) {
 	vec3 bw = pow(max(abs(wn), vec3(0.001)), vec3(5.0));
@@ -66,6 +67,7 @@ void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_world_nrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	v_paint = COLOR;
+	v_road = UV2.x;
 }
 
 void fragment() {
@@ -91,6 +93,12 @@ void fragment() {
 		// A pintura do terreno distingue areia molhada, leito e trilhas.
 		vec3 tint = clamp(v_paint.rgb / vec3(0.66, 0.45, 0.29), vec3(0.60), vec3(1.45));
 		col *= mix(vec3(1.0), tint, 0.55);
+		float grain = sample_triplanar_r(wash_tex, v_world_pos, v_world_nrm, 0.62);
+		float road = 1.0 - smoothstep(0.70, 1.12, v_road + (grain - 0.5) * 0.19);
+		vec3 packed_earth = mix(col * vec3(0.63, 0.68, 0.67), vec3(0.36, 0.24, 0.14), 0.18) * (0.94 + grain * 0.12);
+		float rut = 1.0 - smoothstep(0.035, 0.13, abs(v_road - 0.48));
+		packed_earth *= 1.0 - rut * 0.10;
+		col = mix(col, packed_earth, road);
 	}
 	if (strata_strength > 0.0) {
 		float y = v_world_pos.y + sin(v_world_pos.x * 0.33 + v_world_pos.z * 0.27) * 0.28

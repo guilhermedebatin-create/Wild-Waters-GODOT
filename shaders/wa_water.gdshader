@@ -77,7 +77,7 @@ void fragment() {
 	float r1 = ripple_noise(v_world_pos.xz * 1.45 + vec2(t, t * 0.65));
 	float r2 = ripple_noise(v_world_pos.xz * 2.75 - vec2(t * 0.85, -t * 0.55));
 
-	vec2 bed_uv = (v_world_pos.xz - vec2(-46.0, -34.0)) / vec2(76.0, 68.0);
+	vec2 bed_uv = (v_world_pos.xz - vec2(-80.0, -55.0)) / vec2(112.0, 110.0);
 	float water_depth = texture(bed_depth_tex, clamp(bed_uv, vec2(0.0), vec2(1.0))).r * 6.0;
 
 	float depth_k = clamp(1.0 - exp(-water_depth / max(depth_distance, 0.1)), 0.0, 1.0);
