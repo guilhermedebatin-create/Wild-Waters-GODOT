@@ -1445,7 +1445,7 @@ func _on_fish_caught(species_name: String, length_cm: int, coins_earned: int, is
 		if bool(info.get("is_new", false)):
 			new_tag = "  ★ NOVA ESPÉCIE!"
 		_show_catch_card(info)
-	_toast_text = "CAPTURA! %s%s — %d cm%s  (+%d Gella%s)%s%s" % [
+	_toast_text = "CAPTURA! %s%s — %d cm%s  (Venda: %d Gella%s)%s%s" % [
 		species_name, grade_txt, length_cm, wt_txt, coins_earned, xp_txt, new_tag, rec_tag
 	]
 	_toast_timer = 4.5
@@ -1486,7 +1486,13 @@ func _show_catch_card(info: Dictionary) -> void:
 
 	var val_g: int = int(info.get("value", 0))
 	var xp_g: int = int(info.get("xp_gain", 0))
-	_catch_metrics_label.text = "Valor estimado: +%d Gella" % val_g
+	var score: Dictionary = info.get("score_breakdown", {})
+	_catch_metrics_label.text = "Pontuação: %d/1000  •  Venda: %d Gella" % [int(info.get("score", 0)), val_g]
+	if not score.is_empty():
+		_catch_meta_label.text += "\nTamanho %d  •  Arremesso %d  •  Técnica %d\nFisgada %d  •  Controle %d" % [
+			int(score.get("size", 0)), int(score.get("cast", 0)), int(score.get("technique", 0)),
+			int(score.get("hook", 0)), int(score.get("control", 0))
+		]
 	_catch_xp_label.text = "+%d XP de Pesca" % xp_g
 	_catch_lore_label.text = str(info.get("lore", ""))
 
@@ -2834,10 +2840,10 @@ func _refresh_hud() -> void:
 
 	# 4) Prompt / Toast banner (nunca exibe prompt de embarque durante pesca ativa!)
 	var ptxt: String = ""
-	if _toast_timer > 0.0:
+	if _fishing.current_state == FishingSystem.State.BITE:
+		ptxt = "! FISGADA !  Clique ou Espaço agora  •  %.1fs" % _fishing._bite_timer
+	elif _toast_timer > 0.0:
 		ptxt = _toast_text
-	elif _fishing.current_state == FishingSystem.State.BITE:
-		ptxt = "! FISGADA !  Clique Esquerdo ou Espaço AGORA!"
 	elif _fishing.current_state == FishingSystem.State.WAITING and not _fishing.strike_active:
 		var sinc_badge: String = "[SINC VERDE!]" if _fishing.is_in_sinc_sweet_zone() else "[Ritmo W/A/S/D]"
 		var tech_badge: String = ("Técnica: %s (Nível %d)" % [_fishing.wait_tech_name, _fishing.wait_tech_level]) if _fishing.wait_tech_level > 0 else "Técnicas livres: A→D, W→W, S→S, A→S→D"
@@ -2850,6 +2856,8 @@ func _refresh_hud() -> void:
 			stalk_hint = "  •  Beliscada na boia..."
 		elif _fishing.stalk_stage == "FAKE_BITE":
 			stalk_hint = "  •  Finta! Aguarde o comando!"
+		elif _fishing.stalk_stage == "SEARCHING":
+			stalk_hint = "  •  Procurando peixe compatível..."
 		ptxt = "%s  %s%s   (Clique recolhe)" % [sinc_badge, tech_badge, stalk_hint]
 	elif _fishing.current_state == FishingSystem.State.IDLE and not modal_any:
 		if _player.is_fishing_equipped:
@@ -3470,7 +3478,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif ek.keycode == KEY_S: _fishing.send_wait_technique("S"); return
 			elif ek.keycode == KEY_D: _fishing.send_wait_technique("D"); return
 
-		if ek.keycode == KEY_ESCAPE and modal_open:
+		if ek.keycode == KEY_ESCAPE and not modal_open and _fishing != null and _fishing.current_state != FishingSystem.State.IDLE:
+			_fishing.cancel_fishing()
+			_toast_text = "Pesca cancelada."
+			_toast_timer = 2.0
+		elif ek.keycode == KEY_ESCAPE and modal_open:
 			_close_shop_modal()
 			_close_info_modal()
 			_close_catch_card()
@@ -3530,6 +3542,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_toast_timer = 2.4
 				_save_progress()
 		elif ek.keycode == KEY_C:
+			if _fishing != null and _fishing.current_state != FishingSystem.State.IDLE:
+				_fishing.cancel_fishing()
 			_free_cam_mode = not _free_cam_mode
 			if not _free_cam_mode:
 				_cam_dist = 10.2
