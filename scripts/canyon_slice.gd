@@ -95,11 +95,16 @@ var _step_player: AudioStreamPlayer
 var _hud_label: Label
 var _prompt_panel: PanelContainer
 var _prompt_label: Label
+var _sonar_panel: PanelContainer
+var _sonar_label: Label
 var _battle_panel: PanelContainer
 var _battle_label: Label
+var _battle_sub_label: Label
 var _battle_bar: ProgressBar
+var _tension_bar: ProgressBar
 var _shop_panel: PanelContainer
 var _shop_info_label: Label
+var _shop_gear_box: VBoxContainer
 var _info_panel: PanelContainer
 var _info_title_label: Label
 var _info_body_label: Label
@@ -958,6 +963,7 @@ func _setup_gameplay_systems() -> void:
 		_load_audio_opt("fish_bucket_1.ogg")
 	)
 	_fishing.fish_caught.connect(_on_fish_caught)
+	_fishing.battle_feedback.connect(_on_battle_feedback)
 
 func _on_player_step(on_wood: bool) -> void:
 	if _step_player == null:
@@ -969,13 +975,19 @@ func _on_player_step(on_wood: bool) -> void:
 	_step_player.pitch_scale = randf_range(0.94, 1.08)
 	_step_player.play()
 
+func _on_battle_feedback(msg: String) -> void:
+	_toast_text = msg
+	_toast_timer = 3.2
+
 func _on_fish_caught(species_name: String, length_cm: int, coins_earned: int, is_record: bool) -> void:
 	var rec_tag: String = "  * NOVO RECORDE!" if is_record else ""
 	_toast_text = "CAPTURA! %s — %d cm  (+%d Gella na loja)%s" % [species_name, length_cm, coins_earned, rec_tag]
 	_toast_timer = 4.2
 
 func _on_golem_awakened() -> void:
-	_toast_text = "O Golem Ancestral despertou! Passagem antiga revelada no lago."
+	if _fishing != null:
+		_fishing.set_world_conditions(_phase_idx, true)
+	_toast_text = "O Golem Ancestral despertou! Guardião Abissal liberado no lago."
 	_toast_timer = 4.5
 
 func _on_cinematic_focus(target_pos: Vector3, active: bool) -> void:
@@ -1030,14 +1042,30 @@ func _setup_hud() -> void:
 	_hud_label.add_theme_font_size_override("font_size", 14)
 	panel.add_child(_hud_label)
 
+	# Top-right Depth Sonar Radar [X]
+	_sonar_panel = PanelContainer.new()
+	_sonar_panel.anchor_left = 1.0
+	_sonar_panel.anchor_right = 1.0
+	_sonar_panel.offset_left = -335
+	_sonar_panel.offset_right = -18
+	_sonar_panel.offset_top = 18
+	_sonar_panel.offset_bottom = 235
+	_sonar_panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.06, 0.11, 0.16, 0.84), Color(0.28, 0.90, 0.86, 0.92)))
+	cl.add_child(_sonar_panel)
+
+	_sonar_label = Label.new()
+	_sonar_label.add_theme_color_override("font_color", Color(0.84, 0.98, 0.95))
+	_sonar_label.add_theme_font_size_override("font_size", 13)
+	_sonar_panel.add_child(_sonar_label)
+
 	# Bottom-center interaction / fishing / toast prompt
 	_prompt_panel = PanelContainer.new()
 	_prompt_panel.anchor_left = 0.5
 	_prompt_panel.anchor_right = 0.5
 	_prompt_panel.anchor_top = 1.0
 	_prompt_panel.anchor_bottom = 1.0
-	_prompt_panel.offset_left = -320
-	_prompt_panel.offset_right = 320
+	_prompt_panel.offset_left = -350
+	_prompt_panel.offset_right = 350
 	_prompt_panel.offset_top = -74
 	_prompt_panel.offset_bottom = -20
 	_prompt_panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.09, 0.10, 0.16, 0.86), Color(0.90, 0.72, 0.36, 0.95)))
@@ -1050,67 +1078,87 @@ func _setup_hud() -> void:
 	_prompt_label.add_theme_font_size_override("font_size", 15)
 	_prompt_panel.add_child(_prompt_label)
 
-	# SINC Fishing Battle HUD
+	# SINC + Tension + Voltaic Coil Battle HUD
 	_battle_panel = PanelContainer.new()
 	_battle_panel.anchor_left = 0.5
 	_battle_panel.anchor_right = 0.5
 	_battle_panel.anchor_top = 1.0
 	_battle_panel.anchor_bottom = 1.0
-	_battle_panel.offset_left = -260
-	_battle_panel.offset_right = 260
-	_battle_panel.offset_top = -170
+	_battle_panel.offset_left = -285
+	_battle_panel.offset_right = 285
+	_battle_panel.offset_top = -208
 	_battle_panel.offset_bottom = -84
-	_battle_panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.12, 0.08, 0.16, 0.90), Color(0.30, 0.92, 0.86, 0.95)))
+	_battle_panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.12, 0.08, 0.16, 0.92), Color(0.30, 0.92, 0.86, 0.95)))
 	_battle_panel.visible = false
 	cl.add_child(_battle_panel)
 
 	var b_vb: VBoxContainer = VBoxContainer.new()
-	b_vb.add_theme_constant_override("separation", 6)
+	b_vb.add_theme_constant_override("separation", 5)
 	_battle_panel.add_child(b_vb)
 
 	_battle_label = Label.new()
 	_battle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_battle_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.62))
-	_battle_label.add_theme_font_size_override("font_size", 16)
+	_battle_label.add_theme_font_size_override("font_size", 15)
 	b_vb.add_child(_battle_label)
 
 	_battle_bar = ProgressBar.new()
 	_battle_bar.min_value = 0.0
 	_battle_bar.max_value = 100.0
-	_battle_bar.custom_minimum_size = Vector2(460, 22)
+	_battle_bar.custom_minimum_size = Vector2(510, 18)
 	b_vb.add_child(_battle_bar)
 
-	# Interactive Bait Shop Modal
+	_battle_sub_label = Label.new()
+	_battle_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_battle_sub_label.add_theme_color_override("font_color", Color(0.76, 0.94, 1.0))
+	_battle_sub_label.add_theme_font_size_override("font_size", 13)
+	b_vb.add_child(_battle_sub_label)
+
+	_tension_bar = ProgressBar.new()
+	_tension_bar.min_value = 0.0
+	_tension_bar.max_value = 100.0
+	_tension_bar.custom_minimum_size = Vector2(510, 14)
+	b_vb.add_child(_tension_bar)
+
+	# Interactive Bait Shop & Gear Modal (Varas, Iscas, Bobina Voltaica & Venda)
 	_shop_panel = PanelContainer.new()
 	_shop_panel.anchor_left = 0.5
 	_shop_panel.anchor_right = 0.5
 	_shop_panel.anchor_top = 0.5
 	_shop_panel.anchor_bottom = 0.5
-	_shop_panel.offset_left = -270
-	_shop_panel.offset_right = 270
-	_shop_panel.offset_top = -185
-	_shop_panel.offset_bottom = 185
-	_shop_panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.09, 0.08, 0.12, 0.94), Color(0.88, 0.66, 0.30, 0.98)))
+	_shop_panel.offset_left = -330
+	_shop_panel.offset_right = 330
+	_shop_panel.offset_top = -255
+	_shop_panel.offset_bottom = 255
+	_shop_panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.09, 0.08, 0.12, 0.95), Color(0.88, 0.66, 0.30, 0.98)))
 	_shop_panel.visible = false
 	cl.add_child(_shop_panel)
 
 	var s_vb: VBoxContainer = VBoxContainer.new()
-	s_vb.add_theme_constant_override("separation", 12)
+	s_vb.add_theme_constant_override("separation", 8)
 	_shop_panel.add_child(s_vb)
 
 	var s_title: Label = Label.new()
-	s_title.text = "LOJA DE ISCAS DA FRONTEIRA"
+	s_title.text = "LOJA DE ISCAS & EQUIPAMENTOS • FILGAIA"
 	s_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	s_title.add_theme_color_override("font_color", Color(0.98, 0.82, 0.40))
-	s_title.add_theme_font_size_override("font_size", 19)
+	s_title.add_theme_font_size_override("font_size", 18)
 	s_vb.add_child(s_title)
 
 	_shop_info_label = Label.new()
 	_shop_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_shop_info_label.custom_minimum_size = Vector2(480, 220)
 	_shop_info_label.add_theme_color_override("font_color", Color(0.94, 0.91, 0.82))
-	_shop_info_label.add_theme_font_size_override("font_size", 15)
+	_shop_info_label.add_theme_font_size_override("font_size", 14)
 	s_vb.add_child(_shop_info_label)
+
+	var s_scroll: ScrollContainer = ScrollContainer.new()
+	s_scroll.custom_minimum_size = Vector2(610, 320)
+	s_vb.add_child(s_scroll)
+
+	_shop_gear_box = VBoxContainer.new()
+	_shop_gear_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_shop_gear_box.add_theme_constant_override("separation", 6)
+	s_scroll.add_child(_shop_gear_box)
 
 	var s_hb: HBoxContainer = HBoxContainer.new()
 	s_hb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1123,40 +1171,44 @@ func _setup_hud() -> void:
 	s_hb.add_child(btn_sell)
 
 	var btn_close: Button = Button.new()
-	btn_close.text = "Fechar [E / Esc]"
+	btn_close.text = "Fechar [E / G / Esc]"
 	btn_close.pressed.connect(_close_shop_modal)
 	s_hb.add_child(btn_close)
 
-	# Universal Info / Bestiary / NPC Dialogue Modal
+	# Scrollable Universal Info / Bestiary (27 espécies) / NPC Dialogue Modal
 	_info_panel = PanelContainer.new()
 	_info_panel.anchor_left = 0.5
 	_info_panel.anchor_right = 0.5
 	_info_panel.anchor_top = 0.5
 	_info_panel.anchor_bottom = 0.5
-	_info_panel.offset_left = -280
-	_info_panel.offset_right = 280
-	_info_panel.offset_top = -180
-	_info_panel.offset_bottom = 180
-	_info_panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.08, 0.09, 0.14, 0.94), Color(0.32, 0.88, 0.84, 0.96)))
+	_info_panel.offset_left = -330
+	_info_panel.offset_right = 330
+	_info_panel.offset_top = -230
+	_info_panel.offset_bottom = 230
+	_info_panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.08, 0.09, 0.14, 0.95), Color(0.32, 0.88, 0.84, 0.96)))
 	_info_panel.visible = false
 	cl.add_child(_info_panel)
 
 	var i_vb: VBoxContainer = VBoxContainer.new()
-	i_vb.add_theme_constant_override("separation", 12)
+	i_vb.add_theme_constant_override("separation", 10)
 	_info_panel.add_child(i_vb)
 
 	_info_title_label = Label.new()
 	_info_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_info_title_label.add_theme_color_override("font_color", Color(0.40, 0.95, 0.88))
-	_info_title_label.add_theme_font_size_override("font_size", 19)
+	_info_title_label.add_theme_font_size_override("font_size", 18)
 	i_vb.add_child(_info_title_label)
+
+	var i_scroll: ScrollContainer = ScrollContainer.new()
+	i_scroll.custom_minimum_size = Vector2(600, 320)
+	i_vb.add_child(i_scroll)
 
 	_info_body_label = Label.new()
 	_info_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_info_body_label.custom_minimum_size = Vector2(500, 220)
+	_info_body_label.custom_minimum_size = Vector2(580, 0)
 	_info_body_label.add_theme_color_override("font_color", Color(0.95, 0.93, 0.86))
-	_info_body_label.add_theme_font_size_override("font_size", 15)
-	i_vb.add_child(_info_body_label)
+	_info_body_label.add_theme_font_size_override("font_size", 14)
+	i_scroll.add_child(_info_body_label)
 
 	var i_hb: HBoxContainer = HBoxContainer.new()
 	i_hb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1179,22 +1231,88 @@ func _setup_hud() -> void:
 func _refresh_shop_text() -> void:
 	if _shop_info_label == null or _fishing == null:
 		return
-	var txt: String = "Saldo: %d Gella   |   Peixes na Sacola: %d\n\n" % [_fishing.coins, _fishing.caught_bag.size()]
-	if _fishing.caught_bag.is_empty():
-		txt += "Sacola vazia — pesque no píer ou de barco com [Q] + Mouse!\n"
-	else:
+	var rod: Dictionary = _fishing.get_equipped_rod()
+	var lure: Dictionary = _fishing.get_equipped_lure()
+	var art: Dictionary = _fishing.get_equipped_artifact()
+	var art_str: String = str(art.get("name", "Nenhum")) if not art.is_empty() else "Nenhum"
+	var txt: String = "Saldo: %d Gella   |   Sacola: %d peixe(s)   |   Vara: %s   |   Isca: %s   |   Artefato: %s\n" % [
+		_fishing.coins, _fishing.caught_bag.size(), str(rod.get("short", "Bambu")), str(lure.get("short", "Popper")), art_str
+	]
+	if not _fishing.caught_bag.is_empty():
 		var total_v: int = 0
 		for item in _fishing.caught_bag:
-			var it: Dictionary = item
-			var v: int = int(it.get("value", 0))
-			total_v += v
-			txt += "- %s (%d cm) -- %d Gella\n" % [str(it.get("name", "Peixe")), int(it.get("length_cm", 0)), v]
-		txt += "\nValor total da sacola: +%d Gella\n" % total_v
-	if not _fishing.records.is_empty():
-		txt += "\nRecordes do Cânion:\n"
-		for k in _fishing.records.keys():
-			txt += "  * %s: %d cm\n" % [str(k), int(_fishing.records[k])]
+			total_v += int((item as Dictionary).get("value", 0))
+		txt += "Sacola pronta para venda: +%d Gella" % total_v
+	else:
+		txt += "Pesque com [Q] + Mouse para encher a sacola e comprar varas/iscas/artefato!"
 	_shop_info_label.text = txt
+
+	if _shop_gear_box == null:
+		return
+	for ch in _shop_gear_box.get_children():
+		ch.queue_free()
+
+	var sec_rods: Label = Label.new()
+	sec_rods.text = "-- VARAS DE PESCA (4) --"
+	sec_rods.add_theme_color_override("font_color", Color(0.98, 0.84, 0.42))
+	_shop_gear_box.add_child(sec_rods)
+	for r in _fishing.rods_catalog:
+		var rid: String = str(r["id"])
+		var owned: bool = rid in _fishing.owned_rods
+		var eq: bool = rid == _fishing.equipped_rod_id
+		var btn: Button = Button.new()
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var tag: String = "[EQUIPADA]" if eq else ("[Equipar]" if owned else "[Comprar %d Gella]" % int(r["price"]))
+		btn.text = "%s  %s — %s" % [tag, str(r["name"]), str(r["desc"])]
+		btn.pressed.connect(func() -> void: _on_shop_buy_rod(rid))
+		_shop_gear_box.add_child(btn)
+
+	var sec_lures: Label = Label.new()
+	sec_lures.text = "-- ISCAS & PROFUNDIDADES (7) --"
+	sec_lures.add_theme_color_override("font_color", Color(0.42, 0.94, 0.90))
+	_shop_gear_box.add_child(sec_lures)
+	for l in _fishing.lures_catalog:
+		var lid: String = str(l["id"])
+		var owned_l: bool = lid in _fishing.owned_lures
+		var eq_l: bool = lid == _fishing.equipped_lure_id
+		var btn_l: Button = Button.new()
+		btn_l.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var tag_l: String = "[EQUIPADA]" if eq_l else ("[Equipar]" if owned_l else "[Comprar %d Gella]" % int(l["price"]))
+		btn_l.text = "%s  %s (%s) — %s" % [tag_l, str(l["name"]), str(l["trait_badge"]), str(l["desc"])]
+		btn_l.pressed.connect(func() -> void: _on_shop_buy_lure(lid))
+		_shop_gear_box.add_child(btn_l)
+
+	var sec_art: Label = Label.new()
+	sec_art.text = "-- ARTEFATO DE FILGAIA --"
+	sec_art.add_theme_color_override("font_color", Color(0.48, 0.88, 1.0))
+	_shop_gear_box.add_child(sec_art)
+	var art_d: Dictionary = _fishing.artifacts_catalog[0]
+	var art_owned: bool = "voltaic_coil" in _fishing.owned_artifacts
+	var art_eq: bool = _fishing.equipped_artifact_id == "voltaic_coil"
+	var btn_a: Button = Button.new()
+	btn_a.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var tag_a: String = "[ATIVA]" if art_eq else ("[Equipar]" if art_owned else "[Comprar %d Gella]" % int(art_d["price"]))
+	btn_a.text = "%s  %s — %s" % [tag_a, str(art_d["name"]), str(art_d["desc"])]
+	btn_a.pressed.connect(_on_shop_toggle_voltaic)
+	_shop_gear_box.add_child(btn_a)
+
+func _on_shop_buy_rod(rod_id: String) -> void:
+	var res: Dictionary = _fishing.buy_or_equip_rod(rod_id)
+	_toast_text = str(res.get("msg", ""))
+	_toast_timer = 3.2
+	_refresh_shop_text()
+
+func _on_shop_buy_lure(lure_id: String) -> void:
+	var res: Dictionary = _fishing.buy_or_equip_lure(lure_id)
+	_toast_text = str(res.get("msg", ""))
+	_toast_timer = 3.2
+	_refresh_shop_text()
+
+func _on_shop_toggle_voltaic() -> void:
+	var res: Dictionary = _fishing.buy_or_toggle_voltaic()
+	_toast_text = str(res.get("msg", ""))
+	_toast_timer = 3.2
+	_refresh_shop_text()
 
 func _on_sell_bag_pressed() -> void:
 	if _fishing == null:
@@ -1288,18 +1406,58 @@ func _refresh_hud() -> void:
 	var cam_str: String = "Livre [1-5]" if _free_cam_mode else "Seguir"
 	var pl_cnt: int = _lake_props.planks_collected if _lake_props != null else 0
 	var fr_cnt: int = _lake_props.fragments_collected if _lake_props != null else 0
+	var rod_s: String = str(_fishing.get_equipped_rod().get("short", "Bambu"))
+	var lure_s: String = str(_fishing.get_equipped_lure().get("short", "Popper"))
+	var total_sp: int = _fishing.get_species_catalog().size()
 	_hud_label.text = (
-		"WILD WATERS • FILGAIA  |  %d Gella  |  Sacola: %d  |  Bestiário: %d/4  |  Tábuas: %d/6  |  Frag: %d/10  |  FPS: %d\n"
-		+ "Modo: %s | WASD: Mover/Navegar | [Q]: Vara | [E]: Interagir | [B]: Barco | [F9]: Reset Golem | [C]: %s | [T]: %s"
-	) % [_fishing.coins, _fishing.caught_bag.size(), _fishing.records.size(), pl_cnt, fr_cnt, Engine.get_frames_per_second(), mode_str, cam_str, phases[_phase_idx]]
+		"WILD WATERS • FILGAIA  |  %d Gella  |  Sacola: %d  |  Bestiário: %d/%d  |  Tábuas: %d/6  |  Frag: %d/10  |  FPS: %d\n"
+		+ "Vara: %s  |  Isca: %s  |  Modo: %s  |  [Q] Vara  |  [G] Equipamento  |  [X] Sonar  |  [B] Barco  |  [T] %s  |  [C] %s"
+	) % [
+		_fishing.coins, _fishing.caught_bag.size(), _fishing.records.size(), total_sp,
+		pl_cnt, fr_cnt, Engine.get_frames_per_second(), rod_s, lure_s, mode_str, phases[_phase_idx], cam_str
+	]
 
-	# Battle HUD
+	# Depth Sonar Panel
+	if _sonar_panel != null and _sonar_label != null:
+		_sonar_panel.visible = _fishing.sonar_enabled
+		if _fishing.sonar_enabled:
+			var snap: Dictionary = _fishing.get_sonar_snapshot(_player.pos)
+			var stxt: String = "SONAR DE FILGAIA [X]\n"
+			stxt += "Isca: %s (%s)\n" % [str(snap.get("lure_name", "")), str(snap.get("lure_zone", ""))]
+			if _player.is_fishing_equipped and _fishing.is_aim_valid():
+				stxt += "Mira: Prof. %.1fm\n" % _fishing.get_aim_depth_m()
+			var blips: Array = snap.get("blips", [])
+			if blips.is_empty():
+				stxt += "Nenhum cardume próximo."
+			else:
+				for b_raw in blips:
+					var b: Dictionary = b_raw
+					var mark: String = "[OK]" if bool(b.get("in_zone", false)) else "[Prof]"
+					stxt += "%s %s • %.1fm (%.1fm)\n" % [mark, str(b["name"]), float(b["dist"]), float(b["depth"])]
+			_sonar_label.text = stxt
+
+	# Battle HUD (SINC + Tensão + Bobina Voltaica)
 	var in_battle: bool = _fishing.current_state == FishingSystem.State.BATTLE
 	_battle_panel.visible = in_battle
 	if in_battle:
 		var sp_name: String = str(_fishing.hooked_species.get("name", "Peixe"))
-		_battle_label.text = "FISGADO: %s!   Aperte [%s] para Puxar (ou segure Clique/Espaço)" % [sp_name, _fishing.battle_prompt]
+		var sp_type: String = str(_fishing.hooked_species.get("type", "COMUM"))
+		_battle_label.text = "FISGADO (%s): %s  |  Rodada %d/%d (%s)  |  Aperte [%s]!" % [
+			sp_type, sp_name, _fishing.battle_round_idx, _fishing.battle_total_rounds,
+			_fishing.battle_round_tech, _fishing.battle_prompt
+		]
 		_battle_bar.value = _fishing.battle_sinc
+		_tension_bar.value = _fishing.battle_tension
+		var art: Dictionary = _fishing.get_equipped_artifact()
+		var v_txt: String = "Sem Bobina Voltaica (Loja + Vara Filgaia+)"
+		if not art.is_empty():
+			if _fishing.voltaic_stun_timer > 0.0:
+				v_txt = "⚡ ATORDOADO: %.1fs!" % _fishing.voltaic_stun_timer
+			elif _fishing.voltaic_cooldown > 0.0:
+				v_txt = "⚡ Bobina Voltaica: recarga %.1fs" % _fishing.voltaic_cooldown
+			else:
+				v_txt = "⚡ [V] Disparar Bobina Voltaica!"
+		_battle_sub_label.text = "Tensão da Linha: %d%%   |   %s" % [int(_fishing.battle_tension), v_txt]
 
 	# Prompt / Toast banner
 	var ptxt: String = ""
@@ -1308,12 +1466,12 @@ func _refresh_hud() -> void:
 	elif _fishing.current_state == FishingSystem.State.BITE:
 		ptxt = "! FISGADA !  Clique Esquerdo ou Espaço AGORA!"
 	elif _fishing.current_state == FishingSystem.State.CHARGING:
-		ptxt = "Carregando Arremesso... %d%% (Solte para lançar)" % int(_fishing.charge_power * 100.0)
+		ptxt = "Carregando Arremesso... %d%% (Solte para lançar a %.1fm)" % [int(_fishing.charge_power * 100.0), _fishing.get_aim_depth_m()]
 	elif _fishing.current_state == FishingSystem.State.WAITING:
-		ptxt = "Isca na água... Aguarde o '!' (Clique / Espaço para recolher)"
+		ptxt = "Isca na água... Use W/A/S/D para trabalhar isca ou aguarde o '!' (Clique recolhe)"
 	elif _player.is_fishing_equipped and _fishing.current_state == FishingSystem.State.IDLE:
 		var ctx_f: Dictionary = _get_context_action()
-		var base_hint: String = "Mire na água com o Mouse e segure Clique / Espaço para arremessar ([Q] Guardar)"
+		var base_hint: String = "Mire na água (Alcance %.0fm) e segure Clique/Espaço ([Q] Guardar)" % float(_fishing.get_equipped_rod().get("max_dist", 8.0))
 		ptxt = ("%s   •   %s" % [str(ctx_f["label"]), base_hint]) if str(ctx_f["action"]) != "" else base_hint
 	else:
 		var ctx: Dictionary = _get_context_action()
@@ -1361,6 +1519,9 @@ func _apply_time_phase(idx: int) -> void:
 	if _campfire_light: _campfire_light.light_energy = lantern_k * 1.25
 	if _camp != null:
 		_camp.set_phase_lighting(_phase_idx)
+	if _fishing != null:
+		var g_awake: bool = _lake_props != null and _lake_props.golem_state != WorldLakeProps.GolemState.SLEEPING
+		_fishing.set_world_conditions(_phase_idx, g_awake)
 
 func _apply_camera_preset(idx: int) -> void:
 	if idx < 0 or idx >= CAMERA_PRESETS.size():
@@ -1435,16 +1596,17 @@ func _handle_interact_key() -> void:
 		_toast_timer = 2.8
 	elif act == "ARK":
 		var disc: int = _fishing.records.size()
+		var tot_sp: int = _fishing.get_species_catalog().size()
 		var pl_cnt: int = _lake_props.planks_collected if _lake_props != null else 0
 		var fr_cnt: int = _lake_props.fragments_collected if _lake_props != null else 0
 		var body_ark: String = (
 			"ARK: \"Sistemas ancestrais operantes! Detectei vida marinha e relíquias antigas nesta bacia.\"\n\n"
 			+ "Missões do Cânion:\n"
-			+ "  1. Bestiário: %d/4 espécies registradas\n"
+			+ "  1. Bestiário: %d/%d espécies registradas\n"
 			+ "  2. Tábuas Flutuantes: %d/6 coletadas de barco\n"
 			+ "  3. Fragmentos do Passado: %d/10 recuperados\n"
-			+ "  4. Acione a Alavanca no canal noroeste para despertar o Golem!"
-		) % [disc, pl_cnt, fr_cnt]
+			+ "  4. Acione a Alavanca no canal noroeste para liberar o Guardião Abissal!"
+		) % [disc, tot_sp, pl_cnt, fr_cnt]
 		_open_info_modal("ARK • Golem Guardião das Missões", body_ark)
 	elif act == "VESPER":
 		var body_vesper: String = (
@@ -1457,15 +1619,19 @@ func _handle_interact_key() -> void:
 		_open_info_modal("Vesper • Posto de Cartografia", body_vesper)
 	elif act == "BESTIARY":
 		var cat: Array = _fishing.get_species_catalog()
-		var btxt: String = "Espécies registradas nesta região (%d/%d):\n\n" % [_fishing.records.size(), cat.size()]
+		var btxt: String = "Espécies catalogadas em Filgaia (%d/%d):\n\n" % [_fishing.records.size(), cat.size()]
 		for entry in cat:
 			var sp: Dictionary = entry
 			var sname: String = str(sp.get("name", "Desconhecida"))
+			var stype: String = str(sp.get("type", "COMUM"))
+			var zhint: String = str(sp.get("zone_hint", ""))
 			if _fishing.records.has(sname):
-				btxt += "  * %s — Recorde: %d cm  (Base: %d Gella)\n" % [sname, int(_fishing.records[sname]), int(sp.get("value", 0))]
+				btxt += "  * [%s] %s — Recorde: %d cm (Base: %d Gella)\n     %s\n" % [
+					stype, sname, int(_fishing.records[sname]), int(sp.get("val", 0)), str(sp.get("lore", ""))
+				]
 			else:
-				btxt += "  ? ??? — Espécie ainda não capturada\n"
-		_open_info_modal("ESTANTE DO BESTIÁRIO • FILGAIA", btxt)
+				btxt += "  ? [%s] ??? — %s\n" % [stype, zhint]
+		_open_info_modal("ESTANTE DO BESTIÁRIO • 27 ESPÉCIES DE FILGAIA", btxt)
 	elif act == "SHIPYARD":
 		var pl_cnt: int = _lake_props.planks_collected if _lake_props != null else 0
 		var fr_cnt: int = _lake_props.fragments_collected if _lake_props != null else 0
@@ -1534,10 +1700,30 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif ek.keycode == KEY_A: _fishing.send_battle_input("A"); return
 			elif ek.keycode == KEY_S: _fishing.send_battle_input("S"); return
 			elif ek.keycode == KEY_D: _fishing.send_battle_input("D"); return
+			elif ek.keycode == KEY_V: _fishing.trigger_voltaic_coil(); return
+
+		if _fishing != null and _fishing.current_state == FishingSystem.State.WAITING:
+			if ek.keycode == KEY_W: _fishing.send_wait_technique("W"); return
+			elif ek.keycode == KEY_A: _fishing.send_wait_technique("A"); return
+			elif ek.keycode == KEY_S: _fishing.send_wait_technique("S"); return
+			elif ek.keycode == KEY_D: _fishing.send_wait_technique("D"); return
 
 		if ek.keycode == KEY_ESCAPE and modal_open:
 			_close_shop_modal()
 			_close_info_modal()
+		elif ek.keycode == KEY_G:
+			if _shop_modal_open:
+				_close_shop_modal()
+			elif not _info_modal_open and _fishing != null and _fishing.current_state == FishingSystem.State.IDLE:
+				_shop_modal_open = true
+				_refresh_shop_text()
+				if _shop_panel != null:
+					_shop_panel.visible = true
+		elif ek.keycode == KEY_X:
+			if _fishing != null:
+				_fishing.sonar_enabled = not _fishing.sonar_enabled
+				_toast_text = "Sonar de Profundidade ativado!" if _fishing.sonar_enabled else "Sonar ocultado."
+				_toast_timer = 2.2
 		elif ek.keycode == KEY_E:
 			_handle_interact_key()
 		elif ek.keycode == KEY_B:
@@ -1549,6 +1735,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			if _lake_props != null:
 				_lake_props.reset_golem()
 				_cinematic_active = false
+				if _fishing != null:
+					_fishing.set_world_conditions(_phase_idx, false)
 				_toast_text = "[F9] Alavanca e Golem resetados!"
 				_toast_timer = 2.6
 		elif ek.keycode == KEY_Q or ek.keycode == KEY_F:

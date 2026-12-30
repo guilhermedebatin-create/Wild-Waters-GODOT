@@ -1,0 +1,448 @@
+extends RefCounted
+class_name FilgaiaCatalog
+
+# Catálogo oficial de Wild Waters • Filgaia (portado de prototype/data.js)
+# Contém 27 espécies, 4 varas, 7 iscas, artefato Bobina Voltaica e 4 técnicas.
+
+static func get_rods() -> Array[Dictionary]:
+	return [
+		{
+			"id": "bamboo",
+			"name": "Vara de Bambu",
+			"short": "Bambu",
+			"price": 0,
+			"artifact_slots": 0,
+			"max_dist": 8.0,
+			"tension_mult": 1.0,
+			"reel_mult": 1.0,
+			"tol": 0.14,
+			"tint": Color(0.92, 0.76, 0.42),
+			"desc": "Leve para começar na margem do píer (Alcance 8m)."
+		},
+		{
+			"id": "filgaia",
+			"name": "Vara Flexível Filgaia",
+			"short": "Filgaia",
+			"price": 240,
+			"artifact_slots": 1,
+			"max_dist": 11.5,
+			"tension_mult": 0.85,
+			"reel_mult": 1.15,
+			"tol": 0.15,
+			"tint": Color(0.45, 0.78, 0.95),
+			"desc": "Alcance 11.5m pelo canal e 1 slot para Artefato (Bobina Voltaica)."
+		},
+		{
+			"id": "steam",
+			"name": "Vara Reforçada a Vapor",
+			"short": "Vapor",
+			"price": 650,
+			"artifact_slots": 2,
+			"max_dist": 16.0,
+			"tension_mult": 0.72,
+			"reel_mult": 1.30,
+			"tol": 0.16,
+			"tint": Color(0.95, 0.45, 0.25),
+			"desc": "Alcança águas fundas e ruínas (16m) • 2 slots • -28% tensão."
+		},
+		{
+			"id": "rune",
+			"name": "Vara Ancestral das Runas",
+			"short": "Runas",
+			"price": 1650,
+			"artifact_slots": 3,
+			"max_dist": 22.0,
+			"tension_mult": 0.58,
+			"reel_mult": 1.45,
+			"tol": 0.18,
+			"tint": Color(0.22, 0.98, 0.92),
+			"desc": "Relíquia de Filgaia (22m) • 3 slots • Alcança os lendários."
+		},
+	]
+
+static func get_lures() -> Array[Dictionary]:
+	return [
+		{
+			"id": "popper",
+			"name": "Popper Flutuante",
+			"short": "Popper",
+			"zone": "Superfície",
+			"price": 0,
+			"min_y": -0.55,
+			"max_y": 0.05,
+			"bonus_styles": ["TWITCHING", "PULO_DUPLO"],
+			"attract_mult": 1.08,
+			"trait": "SURFACE_SPLASH",
+			"trait_badge": "Superfície (0m - 0.6m)",
+			"tint": Color(1.0, 0.42, 0.35),
+			"desc": "Boia na superfície e espirra forte com Twitch (A/D) ou Pulo (W)."
+		},
+		{
+			"id": "minnow",
+			"name": "Minnow Meia-Água",
+			"short": "Minnow",
+			"zone": "Meia-Água",
+			"price": 0,
+			"min_y": -1.55,
+			"max_y": -0.25,
+			"bonus_styles": ["ONDA_TRIPLA", "TWITCHING"],
+			"attract_mult": 1.05,
+			"trait": "MID_SWIM",
+			"trait_badge": "Meia-Água (0.3m - 1.6m)",
+			"tint": Color(0.42, 0.92, 1.0),
+			"desc": "Mergulha em arco na meia-água; ideal p/ Onda Tripla e Twitch."
+		},
+		{
+			"id": "jigger",
+			"name": "Jigger de Fundo",
+			"short": "Jigger",
+			"zone": "Fundo",
+			"price": 320,
+			"min_y": -3.20,
+			"max_y": -0.95,
+			"bonus_styles": ["QUEDA_FUNDO", "ONDA_TRIPLA"],
+			"attract_mult": 1.12,
+			"trait": "BOTTOM_HOP",
+			"trait_badge": "Fundo (1.0m - 3.2m)",
+			"tint": Color(1.0, 0.68, 0.25),
+			"desc": "Afunda rápido até o leito p/ Bagre, Cascudo e Pirarucu."
+		},
+		{
+			"id": "rune",
+			"name": "Colher Rúnica Ancestral",
+			"short": "Rúnica",
+			"zone": "Todas",
+			"price": 950,
+			"min_y": -4.60,
+			"max_y": 0.05,
+			"bonus_styles": ["TWITCHING", "ONDA_TRIPLA", "PULO_DUPLO", "QUEDA_FUNDO"],
+			"attract_mult": 1.25,
+			"trait": "ALL_DEPTHS",
+			"trait_badge": "Todas Profundidades",
+			"tint": Color(0.25, 1.0, 0.92),
+			"desc": "Relíquia luminosa que atrai qualquer espécie em toda profundidade."
+		},
+		{
+			"id": "silk_veil",
+			"name": "Isca Sutil de Seda",
+			"short": "Seda",
+			"zone": "Meia-Água / Fundo",
+			"price": 460,
+			"min_y": -3.00,
+			"max_y": -0.50,
+			"bonus_styles": ["ONDA_TRIPLA", "QUEDA_FUNDO"],
+			"attract_mult": 1.15,
+			"trait": "CALM_CAUTIOUS",
+			"trait_badge": "Acalma Cautelosos",
+			"tint": Color(0.92, 0.90, 1.0),
+			"desc": "Fitas de seda translúcida que acalmam espécies cautelosas (-25% tensão)."
+		},
+		{
+			"id": "bright_rapids",
+			"name": "Isca Correnteza Brilhante",
+			"short": "Correnteza",
+			"zone": "Superfície / Meia-Água",
+			"price": 540,
+			"min_y": -1.50,
+			"max_y": 0.05,
+			"bonus_styles": ["TWITCHING", "PULO_DUPLO"],
+			"attract_mult": 1.20,
+			"trait": "TRIGGER_PREDATOR",
+			"trait_badge": "Ataque Rápido",
+			"tint": Color(0.42, 0.96, 1.0),
+			"desc": "Lâmina prismática giratória que provoca ataque veloz de predadores."
+		},
+		{
+			"id": "bronze_bell",
+			"name": "Isca Sino de Bronze",
+			"short": "Sino Bronze",
+			"zone": "Fundo / Abismo",
+			"price": 720,
+			"min_y": -4.60,
+			"max_y": -1.10,
+			"bonus_styles": ["QUEDA_FUNDO", "ONDA_TRIPLA"],
+			"attract_mult": 1.24,
+			"trait": "DEEP_VIBRATION",
+			"trait_badge": "Vibração Abissal",
+			"tint": Color(0.95, 0.72, 0.30),
+			"desc": "Ressonador de bronze antigo que atrai colossos e peixes abissais."
+		},
+	]
+
+static func get_artifacts() -> Array[Dictionary]:
+	return [
+		{
+			"id": "voltaic_coil",
+			"name": "Bobina Voltaica",
+			"short": "Choque",
+			"price": 180,
+			"cooldown": 14.0,
+			"stun_dur": 3.5,
+			"tension_drop": 28.0,
+			"sinc_bonus": 16.0,
+			"line_tint": Color(0.35, 0.98, 1.0),
+			"desc": "Ative com [V] na batalha (requer Vara com slot >= 1): dispara choque na linha, atordoa o peixe por 3.5s e reduz tensão em 28%."
+		}
+	]
+
+static func get_species() -> Array[Dictionary]:
+	return [
+		# 6 COMUNS
+		{
+			"id": "lambari", "name": "Lambari de Prata-Cânion", "type": "COMUM", "tier": "EASY",
+			"val": 25, "min_cm": 10, "max_cm": 20, "min_kg": 0.05, "max_kg": 0.28,
+			"tint": Color(0.85, 0.92, 1.0), "scale": 0.62, "y": -0.32, "speed": 0.85, "power": 0.85,
+			"body_shape": "sleek", "hab": "SHALLOWS", "time": "BOTH",
+			"tech_order": ["TWITCHING"], "keys": ["A", "D"],
+			"zone_hint": "Superfície • Corredeira • 1 técnica",
+			"lore": "Cardumes velozes cujas escamas espelhadas cintilam sob a correnteza solar do cânion."
+		},
+		{
+			"id": "riscafio", "name": "Riscafio Solar", "type": "COMUM", "tier": "EASY",
+			"val": 32, "min_cm": 14, "max_cm": 29, "min_kg": 0.08, "max_kg": 0.35,
+			"tint": Color(0.28, 0.88, 0.92), "scale": 0.68, "y": -0.26, "speed": 1.05, "power": 0.88,
+			"body_shape": "sleek", "hab": "SHALLOWS", "time": "DAY",
+			"tech_order": ["PULO_DUPLO"], "keys": ["W"],
+			"zone_hint": "Superfície • Dia • 1 técnica",
+			"lore": "Nadador veloz em forma de lâmina cuja crista cobre-laranja brilha ao nascer do sol."
+		},
+		{
+			"id": "trout", "name": "Truta Cobre-Íris", "type": "COMUM", "tier": "EASY",
+			"val": 45, "min_cm": 25, "max_cm": 52, "min_kg": 0.40, "max_kg": 2.10,
+			"tint": Color(0.95, 0.68, 0.75), "scale": 0.82, "y": -0.45, "speed": 0.88, "power": 1.0,
+			"body_shape": "sleek", "hab": "SHALLOWS", "time": "BOTH",
+			"tech_order": ["PULO_DUPLO"], "keys": ["W", "D"],
+			"zone_hint": "Superfície • Corredeira • 1 técnica",
+			"lore": "Ágil nadadora de águas frias com opérculos acobreados que salta contra a cascata."
+		},
+		{
+			"id": "cascudo_campanario", "name": "Cascudo Campanário", "type": "COMUM", "tier": "EASY",
+			"val": 62, "min_cm": 24, "max_cm": 47, "min_kg": 0.30, "max_kg": 1.50,
+			"tint": Color(0.72, 0.58, 0.44), "scale": 0.92, "y": -1.25, "speed": 0.62, "power": 1.08,
+			"body_shape": "chunky", "hab": "ROCKY", "time": "BOTH",
+			"tech_order": ["QUEDA_FUNDO"], "keys": ["S"],
+			"zone_hint": "Fundo Rochoso • 1 técnica",
+			"lore": "Seu nome vem do som oco de sino produzido quando suas placas dorsais de bronze raspam nas pedras."
+		},
+		{
+			"id": "tilapia", "name": "Tilápia de Arenito", "type": "COMUM", "tier": "EASY",
+			"val": 55, "min_cm": 22, "max_cm": 46, "min_kg": 0.45, "max_kg": 2.30,
+			"tint": Color(0.75, 0.82, 0.62), "scale": 0.86, "y": -0.72, "speed": 0.75, "power": 1.0,
+			"body_shape": "chunky", "hab": "SHALLOWS", "time": "DAY",
+			"tech_order": ["ONDA_TRIPLA"], "keys": ["A", "S", "D"],
+			"zone_hint": "Meia-Água • Dia • 1 técnica",
+			"lore": "De crista dorsal serrilhada e listras cor de arenito, camufla-se entre os paredões ao meio-dia."
+		},
+		{
+			"id": "bass", "name": "Robalo-Ferro do Cânion", "type": "COMUM", "tier": "EASY",
+			"val": 75, "min_cm": 30, "max_cm": 64, "min_kg": 0.75, "max_kg": 4.20,
+			"tint": Color(0.48, 0.88, 0.45), "scale": 0.98, "y": -0.92, "speed": 0.92, "power": 1.1,
+			"body_shape": "chunky", "hab": "ROCKY", "time": "DAY",
+			"tech_order": ["TWITCHING"], "keys": ["A", "D"],
+			"zone_hint": "Meia-Água • Dia • 1 técnica",
+			"lore": "Predador territorial com placas de ferro esverdeado no crânio que estala a mandíbula ao atacar."
+		},
+
+		# 5 RAROS
+		{
+			"id": "carp", "name": "Carpa de Latão Forjado", "type": "RARO", "tier": "MEDIUM",
+			"val": 110, "min_cm": 40, "max_cm": 84, "min_kg": 1.40, "max_kg": 7.80,
+			"tint": Color(1.0, 0.82, 0.28), "scale": 1.08, "y": -1.48, "speed": 0.80, "power": 1.25,
+			"body_shape": "chunky", "hab": "OPEN", "time": "BOTH",
+			"tech_order": ["TWITCHING", "ONDA_TRIPLA"], "keys": ["A", "S", "D"],
+			"zone_hint": "Meia-Água • Lagoa Central • 2 técnicas",
+			"lore": "Suas escamas em fileiras de latão polido lembram moedas antigas forjadas nas fundições de Filgaia."
+		},
+		{
+			"id": "lucio_vidralume", "name": "Lúcio de Vidralume", "type": "RARO", "tier": "MEDIUM",
+			"val": 185, "min_cm": 45, "max_cm": 88, "min_kg": 1.50, "max_kg": 6.50,
+			"tint": Color(0.72, 0.86, 1.0), "scale": 1.24, "y": -1.18, "speed": 1.18, "power": 1.45,
+			"body_shape": "sleek", "hab": "OPEN", "time": "BOTH",
+			"tech_order": ["TWITCHING", "PULO_DUPLO"], "keys": ["W", "A", "D"],
+			"zone_hint": "Meia-Água • Lagoa Central • 2 técnicas",
+			"lore": "Predador esguio de placas laterais vítreas cujos reflexos prismáticos cintilam antes mesmo de surgir."
+		},
+		{
+			"id": "catfish", "name": "Bagre-Cobre de Canal", "type": "RARO", "tier": "MEDIUM",
+			"val": 125, "min_cm": 52, "max_cm": 112, "min_kg": 2.80, "max_kg": 14.50,
+			"tint": Color(0.78, 0.62, 0.46), "scale": 1.28, "y": -2.25, "speed": 0.62, "power": 1.35,
+			"body_shape": "catfish", "hab": "ROCKY", "time": "BOTH",
+			"tech_order": ["QUEDA_FUNDO", "ONDA_TRIPLA"], "keys": ["A", "S", "D"],
+			"zone_hint": "Fundo Rochoso • 2 técnicas",
+			"lore": "Crânio largo blindado em placas de cobre escovado e quatro longos barbilhões que vasculham o leito."
+		},
+		{
+			"id": "raia_veu_cinzento", "name": "Raia do Véu Cinzento", "type": "RARO", "tier": "HARD",
+			"val": 220, "min_cm": 65, "max_cm": 125, "min_kg": 2.00, "max_kg": 11.00,
+			"tint": Color(0.78, 0.88, 0.96), "scale": 1.38, "y": -2.55, "speed": 0.78, "power": 1.62,
+			"body_shape": "ray", "hab": "ABYSS", "time": "BOTH",
+			"tech_order": ["QUEDA_FUNDO", "ONDA_TRIPLA"], "keys": ["A", "S", "D"],
+			"zone_hint": "Fundo • Abismo Oeste • 2 técnicas",
+			"lore": "Plana em silêncio com asas esfumaçadas e esporão de ferro sobre as ruínas submersas."
+		},
+		{
+			"id": "dorado", "name": "Dourado Áureo de Filgaia", "type": "RARO", "tier": "HARD",
+			"val": 240, "min_cm": 58, "max_cm": 118, "min_kg": 3.60, "max_kg": 18.50,
+			"tint": Color(1.0, 0.78, 0.18), "scale": 1.35, "y": -1.35, "speed": 1.15, "power": 1.65,
+			"body_shape": "sleek", "hab": "SHALLOWS", "time": "DAY",
+			"tech_order": ["TWITCHING", "PULO_DUPLO", "ONDA_TRIPLA"], "keys": ["W", "A", "S", "D"],
+			"zone_hint": "Meia-Água • Dia • 3 técnicas",
+			"lore": "Rei dourado das corredeiras de crista solar e mandíbula potente que golpeia sob a luz do dia."
+		},
+
+		# 7 ÚNICOS
+		{
+			"id": "sand_trout", "name": "Truta Relíquia de Arenito", "type": "ÚNICO", "tier": "MEDIUM",
+			"val": 195, "min_cm": 34, "max_cm": 68, "min_kg": 1.00, "max_kg": 4.80,
+			"tint": Color(1.0, 0.65, 0.30), "scale": 1.12, "y": -1.65, "speed": 1.05, "power": 1.45,
+			"body_shape": "chunky", "hab": "SHALLOWS", "time": "DAY",
+			"tech_order": ["TWITCHING", "QUEDA_FUNDO", "ONDA_TRIPLA"], "keys": ["A", "S", "D"],
+			"zone_hint": "Único • Dia • 3 técnicas",
+			"lore": "Esculpida em placas escalonadas de arenito e juntas de latão como uma relíquia viva do deserto."
+		},
+		{
+			"id": "coroa_de_ambar", "name": "Coroa de Âmbar", "type": "ÚNICO", "tier": "HARD",
+			"val": 410, "min_cm": 80, "max_cm": 150, "min_kg": 5.00, "max_kg": 24.00,
+			"tint": Color(1.0, 0.82, 0.35), "scale": 1.52, "y": -2.75, "speed": 1.10, "power": 1.86,
+			"body_shape": "legendary", "hab": "ABYSS", "time": "BOTH",
+			"tech_order": ["PULO_DUPLO", "ONDA_TRIPLA", "QUEDA_FUNDO"], "keys": ["W", "A", "S", "D"],
+			"zone_hint": "Único • Ruínas / Abismo • 3 técnicas",
+			"lore": "Sua coroa de cinco pontas em âmbar luminoso reflete a luz de eras antigas de Filgaia."
+		},
+		{
+			"id": "rune_eel", "name": "Enguia-Runa", "type": "ÚNICO", "tier": "HARD",
+			"val": 310, "min_cm": 84, "max_cm": 158, "min_kg": 4.20, "max_kg": 18.00,
+			"tint": Color(0.22, 0.98, 0.92), "scale": 1.42, "y": -2.45, "speed": 1.20, "power": 1.75,
+			"body_shape": "eel", "hab": "ROCKY", "time": "NIGHT",
+			"tech_order": ["PULO_DUPLO", "TWITCHING", "QUEDA_FUNDO"], "keys": ["W", "A", "S", "D"],
+			"zone_hint": "Único • Noite • 3 técnicas",
+			"lore": "Serpenteia entre as pedras à noite emitindo pulsos elétricos pelos glifos rúnicos do flanco."
+		},
+		{
+			"id": "pirarucu", "name": "Pirarucu Couraçado", "type": "ÚNICO", "tier": "HARD",
+			"val": 420, "min_cm": 105, "max_cm": 198, "min_kg": 12.00, "max_kg": 54.00,
+			"tint": Color(0.92, 0.38, 0.32), "scale": 1.65, "y": -3.20, "speed": 0.95, "power": 1.85,
+			"body_shape": "legendary", "hab": "OPEN", "time": "NIGHT",
+			"tech_order": ["QUEDA_FUNDO", "ONDA_TRIPLA", "PULO_DUPLO"], "keys": ["W", "A", "S", "D"],
+			"zone_hint": "Único • Fundo Noite • 3 técnicas",
+			"lore": "Colosso de cabeça blindada em aço rebitado e placas dorsais carmesim que guarda o canal noturno."
+		},
+		{
+			"id": "ether_manta", "name": "Arraia de Éter", "type": "ÚNICO", "tier": "HARD",
+			"val": 280, "min_cm": 74, "max_cm": 145, "min_kg": 6.50, "max_kg": 28.00,
+			"tint": Color(0.32, 0.84, 1.0), "scale": 1.42, "y": -2.15, "speed": 1.05, "power": 1.68,
+			"body_shape": "ray", "hab": "OPEN", "time": "BOTH",
+			"tech_order": ["PULO_DUPLO", "ONDA_TRIPLA", "TWITCHING"], "keys": ["W", "A", "S", "D"],
+			"zone_hint": "Único • Meia-Água • 3 técnicas",
+			"lore": "Planadora azul-celeste cujo brasão dorsal pulsa em sintonia com o fluxo mágico da água."
+		},
+		{
+			"id": "bronze_nautilus", "name": "Náutilo de Bronze", "type": "ÚNICO", "tier": "HARD",
+			"val": 340, "min_cm": 44, "max_cm": 90, "min_kg": 5.00, "max_kg": 21.50,
+			"tint": Color(0.92, 0.68, 0.32), "scale": 1.18, "y": -2.95, "speed": 0.72, "power": 1.72,
+			"body_shape": "chunky", "hab": "ROCKY", "time": "BOTH",
+			"tech_order": ["QUEDA_FUNDO", "TWITCHING", "ONDA_TRIPLA"], "keys": ["A", "S", "D"],
+			"zone_hint": "Único • Fundo Rochoso • 3 técnicas",
+			"lore": "Concha espiralada em bronze oxidado que move uma engrenagem orgânica viva sob o visor."
+		},
+		{
+			"id": "abyss_lantern", "name": "Peixe-Lanterna Abissal", "type": "ÚNICO", "tier": "HARD",
+			"val": 390, "min_cm": 65, "max_cm": 128, "min_kg": 7.20, "max_kg": 31.00,
+			"tint": Color(0.58, 0.48, 1.0), "scale": 1.36, "y": -3.45, "speed": 0.88, "power": 1.80,
+			"body_shape": "chunky", "hab": "ABYSS", "time": "NIGHT",
+			"tech_order": ["ONDA_TRIPLA", "QUEDA_FUNDO", "PULO_DUPLO"], "keys": ["W", "A", "S", "D"],
+			"zone_hint": "Único • Fundo Noite • 3 técnicas",
+			"lore": "Atrai presas com seu fanal rúnico pendente diante de uma mandíbula repleta de presas luminosas."
+		},
+
+		# 3 LENDÁRIOS DO MUNDO 1
+		{
+			"id": "leviathan", "name": "Lúcio Guardião de Meria", "type": "LENDÁRIO", "tier": "HARD",
+			"val": 560, "min_cm": 140, "max_cm": 248, "min_kg": 18.00, "max_kg": 68.00,
+			"tint": Color(1.0, 0.86, 0.28), "scale": 1.75, "y": -3.65, "speed": 1.30, "power": 2.0,
+			"body_shape": "legendary", "hab": "ABYSS", "time": "BOTH", "zone": "ruins_abyss",
+			"tech_order": ["PULO_DUPLO", "TWITCHING", "ONDA_TRIPLA", "QUEDA_FUNDO"], "keys": ["W", "A", "S", "D"],
+			"zone_hint": "Lendário • Abismo das Ruínas • 4 técnicas",
+			"lore": "Soberano solar das antigas muralhas de Meria, coroado por sete espinhos áureos e placas douradas."
+		},
+		{
+			"id": "stone_guardian", "name": "Guardião Abissal de Pedra", "type": "LENDÁRIO", "tier": "HARD",
+			"val": 720, "min_cm": 165, "max_cm": 285, "min_kg": 26.00, "max_kg": 96.00,
+			"tint": Color(0.35, 0.96, 0.88), "scale": 1.85, "y": -3.95, "speed": 1.25, "power": 2.15,
+			"body_shape": "legendary", "hab": "ABYSS", "time": "BOTH", "zone": "golem_pool", "golem_only": true,
+			"tech_order": ["QUEDA_FUNDO", "PULO_DUPLO", "TWITCHING", "ONDA_TRIPLA"], "keys": ["W", "A", "S", "D"],
+			"zone_hint": "Lendário • Golem Desperto • 4 técnicas",
+			"lore": "Peixe-Golem moldado em rocha viva e bronze com núcleo turquesa exposto junto à cachoeira."
+		},
+		{
+			"id": "soberano_sino_afogado", "name": "Soberano do Sino Afogado", "type": "LENDÁRIO", "tier": "HARD",
+			"val": 850, "min_cm": 180, "max_cm": 320, "min_kg": 40.00, "max_kg": 160.00,
+			"tint": Color(0.42, 0.82, 1.0), "scale": 2.02, "y": -4.15, "speed": 1.16, "power": 2.28,
+			"body_shape": "legendary", "hab": "ABYSS", "time": "BOTH", "zone": "ruins_abyss",
+			"tech_order": ["QUEDA_FUNDO", "ONDA_TRIPLA", "PULO_DUPLO", "TWITCHING"], "keys": ["W", "A", "S", "D"],
+			"zone_hint": "Lendário • Abismo / Sino (1.1) • 4 técnicas",
+			"lore": "Seu elmo em sino de bronze e badalos ressoam pelas profundezas como os antigos sinos afogados."
+		},
+
+		# 6 ESPÉCIES DA GRUTA CELESTIAL (MUNDO 2 — presentes no Bestiário completo das 27 espécies)
+		{
+			"id": "prisma_caverna", "name": "Prisma de Caverna", "type": "RARO", "tier": "MEDIUM",
+			"val": 260, "min_cm": 32, "max_cm": 58, "min_kg": 1.10, "max_kg": 4.60,
+			"tint": Color(0.48, 0.86, 1.0), "scale": 1.02, "y": -1.62, "speed": 0.96, "power": 1.42,
+			"body_shape": "sleek", "hab": "SHALLOWS", "time": "BOTH", "biome_only": "celestial_grotto",
+			"tech_order": ["ONDA_TRIPLA", "TWITCHING"], "keys": ["A", "S", "D"],
+			"zone_hint": "Raro • Gruta Celestial (Área 2.0)",
+			"lore": "Corpo facetado em quartzo ciano-violeta cujo núcleo luminoso refrata os cristais da gruta."
+		},
+		{
+			"id": "automato_escamado", "name": "Autômato Escamado", "type": "ÚNICO", "tier": "HARD",
+			"val": 460, "min_cm": 62, "max_cm": 98, "min_kg": 7.50, "max_kg": 24.50,
+			"tint": Color(0.84, 0.62, 0.34), "scale": 1.34, "y": -2.95, "speed": 0.86, "power": 1.78,
+			"body_shape": "legendary", "hab": "ROCKY", "time": "BOTH", "biome_only": "celestial_grotto",
+			"tech_order": ["QUEDA_FUNDO", "TWITCHING", "ONDA_TRIPLA"], "keys": ["A", "S", "D"],
+			"zone_hint": "Único • Gruta Celestial (Área 2.0)",
+			"lore": "Chassi mecânico de bronze rebitado com pistões laterais e visor ciano da fábrica submersa."
+		},
+		{
+			"id": "rebitado_usina", "name": "Rebitado da Usina", "type": "COMUM", "tier": "EASY",
+			"val": 95, "min_cm": 19, "max_cm": 39, "min_kg": 0.32, "max_kg": 1.95,
+			"tint": Color(0.62, 0.68, 0.58), "scale": 0.92, "y": -1.05, "speed": 0.82, "power": 1.08,
+			"body_shape": "chunky", "hab": "ROCKY", "time": "BOTH", "biome_only": "celestial_grotto",
+			"tech_order": ["TWITCHING"], "keys": ["A", "D"],
+			"zone_hint": "Comum • Gruta Celestial (Área 2.0)",
+			"lore": "Peixe encouraçado de chapas oliva rebitadas em costelas que patrulha os dutos da usina."
+		},
+		{
+			"id": "lascazul", "name": "Lascazul", "type": "COMUM", "tier": "EASY",
+			"val": 105, "min_cm": 16, "max_cm": 33, "min_kg": 0.18, "max_kg": 1.15,
+			"tint": Color(0.24, 0.88, 1.0), "scale": 0.88, "y": -0.82, "speed": 1.14, "power": 1.05,
+			"body_shape": "sleek", "hab": "SHALLOWS", "time": "BOTH", "biome_only": "celestial_grotto",
+			"tech_order": ["TWITCHING"], "keys": ["A", "D"],
+			"zone_hint": "Comum • Gruta Celestial (Área 2.0)",
+			"lore": "Corpo esguio facetado com cristais ciano brotando do dorso que tilintam ao vibrar."
+		},
+		{
+			"id": "carapaca_valvula", "name": "Carapaça-Válvula", "type": "RARO", "tier": "MEDIUM",
+			"val": 295, "min_cm": 40, "max_cm": 74, "min_kg": 2.30, "max_kg": 10.80,
+			"tint": Color(0.44, 0.68, 0.58), "scale": 1.18, "y": -1.95, "speed": 0.78, "power": 1.54,
+			"body_shape": "chunky", "hab": "ROCKY", "time": "BOTH", "biome_only": "celestial_grotto",
+			"tech_order": ["QUEDA_FUNDO", "ONDA_TRIPLA"], "keys": ["A", "S", "D"],
+			"zone_hint": "Raro • Gruta Celestial (Área 2.0)",
+			"lore": "Carapaça pesada de liga metálica com três válvulas dorsais que sibilam vapor sob a ponte."
+		},
+		{
+			"id": "leviata_fenda", "name": "Leviatã da Fenda", "type": "LENDÁRIO", "tier": "HARD",
+			"val": 980, "min_cm": 198, "max_cm": 348, "min_kg": 52.00, "max_kg": 195.00,
+			"tint": Color(0.30, 0.92, 0.96), "scale": 2.08, "y": -4.35, "speed": 1.22, "power": 2.36,
+			"body_shape": "legendary", "hab": "ABYSS", "time": "BOTH", "biome_only": "celestial_grotto",
+			"tech_order": ["QUEDA_FUNDO", "ONDA_TRIPLA", "PULO_DUPLO", "TWITCHING"], "keys": ["W", "A", "S", "D"],
+			"zone_hint": "Lendário • Gruta Celestial (Área 2.0)",
+			"lore": "Titã de aço oxidado, turbinas dorsais giratórias e veios de éter ciano que guarda o redemoinho."
+		},
+	]
+
+static func find_by_id(list: Array[Dictionary], id: String) -> Dictionary:
+	for item in list:
+		if str(item.get("id", "")) == id:
+			return item
+	return list[0] if not list.is_empty() else {}
