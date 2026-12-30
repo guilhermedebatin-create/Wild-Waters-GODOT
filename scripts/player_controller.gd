@@ -5,8 +5,11 @@ signal step_sfx_requested(on_wood: bool)
 
 var pos: Vector3 = Vector3(4.3, 1.32, 3.5)
 var yaw: float = -PI * 0.5
-var walk_speed: float = 5.4
-var sprint_speed: float = 8.0
+@export var walk_speed: float = 5.4
+@export var sprint_speed: float = 8.0
+@export var acceleration: float = 28.0
+@export var braking: float = 38.0
+@export var turn_response: float = 12.0
 
 var is_on_boat: bool = false
 var is_fishing_equipped: bool = false
@@ -29,12 +32,22 @@ var _coat_flap_l: Node3D
 var _coat_flap_r: Node3D
 var _coat_flap_back: Node3D
 var _hat_pivot: Node3D
+var _left_knee: Node3D
+var _right_knee: Node3D
+var _left_ankle: Node3D
+var _right_ankle: Node3D
+var _left_elbow: Node3D
+var _right_elbow: Node3D
+var _head_pivot: Node3D
 var _eye_l: MeshInstance3D
 var _eye_r: MeshInstance3D
 var _blink_timer: float = 2.6
 
 var _stride_phase: float = 0.0
-var _step_cooldown: float = 0.0
+var _velocity: Vector3 = Vector3.ZERO
+var _gait_weight: float = 0.0
+var _step_distance: float = 0.0
+var _breath_phase: float = 0.0
 var _terrain_fn: Callable
 var _pier_node: Node3D
 var _colliders: Array = [] # Array of Dictionaries {type: "circle"/"box"/"obb", ...}
@@ -82,6 +95,32 @@ func _add_part(parent: Node3D, mesh: Mesh, mat: Material, p: Vector3, rot: Vecto
 	parent.add_child(mi)
 	return mi
 
+func _joint(parent: Node3D, p: Vector3) -> Node3D:
+	var joint := Node3D.new()
+	joint.position = p
+	parent.add_child(joint)
+	return joint
+
+func _oval(parent: Node3D, mat: Material, p: Vector3, radii: Vector3, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var mesh := SphereMesh.new()
+	mesh.radius = 1.0
+	mesh.height = 2.0
+	mesh.radial_segments = 12
+	mesh.rings = 8
+	var part := _add_part(parent, mesh, mat, p, rot)
+	part.scale = radii
+	return part
+
+func _taper(parent: Node3D, mat: Material, p: Vector3, top: float, bottom: float, height: float, depth: float = 1.0) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = top
+	mesh.bottom_radius = bottom
+	mesh.height = height
+	mesh.radial_segments = 12
+	var part := _add_part(parent, mesh, mat, p)
+	part.scale.z = depth
+	return part
+
 func _build_rig(toon_shader: Shader) -> void:
 	body_root = Node3D.new()
 	add_child(body_root)
@@ -108,53 +147,27 @@ func _build_rig(toon_shader: Shader) -> void:
 	var mat_gold: ShaderMaterial = _make_mat(toon_shader, Color(0.95, 0.77, 0.12), 0.06)
 	var mat_rod_wood: ShaderMaterial = _make_mat(toon_shader, Color(0.62, 0.38, 0.18), 0.12)
 
-	# Pernas (calça denim + botas de fronteira com solado escuro, dobra no cano e espora/fivela dourada)
-	var leg_mesh: BoxMesh = BoxMesh.new()
-	leg_mesh.size = Vector3(0.15, 0.38, 0.16)
-	var cuff_mesh: BoxMesh = BoxMesh.new()
-	cuff_mesh.size = Vector3(0.175, 0.07, 0.19)
-	var boot_mesh: BoxMesh = BoxMesh.new()
-	boot_mesh.size = Vector3(0.17, 0.22, 0.21)
-	var toe_mesh: BoxMesh = BoxMesh.new()
-	toe_mesh.size = Vector3(0.155, 0.10, 0.10)
-	var sole_mesh: BoxMesh = BoxMesh.new()
-	sole_mesh.size = Vector3(0.18, 0.05, 0.26)
-	var spur_mesh: BoxMesh = BoxMesh.new()
-	spur_mesh.size = Vector3(0.03, 0.05, 0.06)
-
-	left_leg = Node3D.new()
-	left_leg.position = Vector3(-0.115, 0.64, 0.0)
-	body_root.add_child(left_leg)
-	_add_part(left_leg, leg_mesh, mat_pants, Vector3(0.0, -0.18, 0.0))
-	_add_part(left_leg, cuff_mesh, mat_boot_cuff, Vector3(0.0, -0.37, 0.0))
-	_add_part(left_leg, boot_mesh, mat_boot, Vector3(0.0, -0.49, 0.01))
-	_add_part(left_leg, toe_mesh, mat_boot, Vector3(0.0, -0.55, 0.10))
-	_add_part(left_leg, sole_mesh, mat_sole, Vector3(0.0, -0.615, 0.03))
-	_add_part(left_leg, spur_mesh, mat_gold, Vector3(-0.09, -0.53, -0.02))
-
-	right_leg = Node3D.new()
-	right_leg.position = Vector3(0.115, 0.64, 0.0)
-	body_root.add_child(right_leg)
-	_add_part(right_leg, leg_mesh, mat_pants, Vector3(0.0, -0.18, 0.0))
-	_add_part(right_leg, cuff_mesh, mat_boot_cuff, Vector3(0.0, -0.37, 0.0))
-	_add_part(right_leg, boot_mesh, mat_boot, Vector3(0.0, -0.49, 0.01))
-	_add_part(right_leg, toe_mesh, mat_boot, Vector3(0.0, -0.55, 0.10))
-	_add_part(right_leg, sole_mesh, mat_sole, Vector3(0.0, -0.615, 0.03))
-	_add_part(right_leg, spur_mesh, mat_gold, Vector3(0.09, -0.53, -0.02))
+	# Quadris, joelhos e tornozelos independentes.
+	left_leg = _joint(body_root, Vector3(-0.105, 0.64, 0.0))
+	right_leg = _joint(body_root, Vector3(0.105, 0.64, 0.0))
+	_left_knee = _joint(left_leg, Vector3(0.0, -0.31, 0.0))
+	_right_knee = _joint(right_leg, Vector3(0.0, -0.31, 0.0))
+	_left_ankle = _joint(_left_knee, Vector3(0.0, -0.25, 0.0))
+	_right_ankle = _joint(_right_knee, Vector3(0.0, -0.25, 0.0))
+	for hip in [left_leg, right_leg]:
+		_taper(hip, mat_pants, Vector3(0.0, -0.15, 0.0), 0.083, 0.062, 0.30, 1.08)
+	for knee in [_left_knee, _right_knee]:
+		_oval(knee, mat_pants, Vector3.ZERO, Vector3(0.062, 0.064, 0.064))
+		_taper(knee, mat_boot, Vector3(0.0, -0.13, 0.0), 0.073, 0.056, 0.24, 1.10)
+		_taper(knee, mat_boot_cuff, Vector3(0.0, -0.035, 0.0), 0.081, 0.080, 0.065, 1.10)
+	for ankle in [_left_ankle, _right_ankle]:
+		_oval(ankle, mat_boot, Vector3(0.0, 0.0, 0.055), Vector3(0.073, 0.060, 0.145))
+		_oval(ankle, mat_sole, Vector3(0.0, -0.046, 0.055), Vector3(0.075, 0.020, 0.145))
+		_oval(ankle, mat_gold, Vector3(0.0, 0.005, -0.065), Vector3(0.074, 0.022, 0.035))
 
 	# Tronco: camisa creme interna + colete/sobretudo azul-royal aberto + alça diagonal + cinto com fivela dourada
-	var torso_mesh: BoxMesh = BoxMesh.new()
-	torso_mesh.size = Vector3(0.38, 0.54, 0.22)
-	_add_part(body_root, torso_mesh, mat_shirt, Vector3(0.0, 0.94, 0.01))
-
-	var vest_panel_m: BoxMesh = BoxMesh.new()
-	vest_panel_m.size = Vector3(0.145, 0.50, 0.26)
-	_add_part(body_root, vest_panel_m, mat_coat_mid, Vector3(-0.145, 0.93, 0.0))
-	_add_part(body_root, vest_panel_m, mat_coat_mid, Vector3( 0.145, 0.93, 0.0))
-
-	var coat_back_m: BoxMesh = BoxMesh.new()
-	coat_back_m.size = Vector3(0.45, 0.52, 0.12)
-	_add_part(body_root, coat_back_m, mat_coat_dark, Vector3(0.0, 0.93, -0.085))
+	_taper(body_root, mat_coat_mid, Vector3(0.0, 0.94, 0.0), 0.235, 0.168, 0.50, 0.62)
+	_oval(body_root, mat_shirt, Vector3(0.0, 0.98, 0.095), Vector3(0.078, 0.235, 0.058))
 
 	# Alça diagonal de couro no peito/costas com fivela dourada
 	var strap_front_m: BoxMesh = BoxMesh.new()
@@ -228,12 +241,14 @@ func _build_rig(toon_shader: Shader) -> void:
 	_add_part(_scarf_tail_2, tail2_m, mat_scarf_hi, Vector3(0.0, -0.02, -0.16), Vector3(0.12, 0.0, 0.0))
 
 	# Cabeça, Olhos Expressivos Anime & Cabelo Ruivo-Cobre Wild Arms
+	_head_pivot = _joint(body_root, Vector3(0.0, 1.23, 0.0))
+	var head_space := _joint(_head_pivot, Vector3(0.0, -1.23, 0.0))
 	var head_mesh: SphereMesh = SphereMesh.new()
 	head_mesh.radius = 0.17
 	head_mesh.height = 0.34
 	head_mesh.radial_segments = 14
 	head_mesh.rings = 8
-	_add_part(body_root, head_mesh, mat_skin, Vector3(0.0, 1.39, 0.0))
+	_add_part(head_space, head_mesh, mat_skin, Vector3(0.0, 1.39, 0.0))
 
 	# Olhos (+Z é frente do rosto)
 	var eye_scl_m: BoxMesh = BoxMesh.new()
@@ -244,36 +259,27 @@ func _build_rig(toon_shader: Shader) -> void:
 	eye_hi_m.size = Vector3(0.015, 0.016, 0.028)
 	for side_e in [-1.0, 1.0]:
 		var ex: float = side_e * 0.062
-		_add_part(body_root, eye_scl_m, mat_white, Vector3(ex, 1.385, 0.156))
-		var iris_mi: MeshInstance3D = _add_part(body_root, eye_iris_m, mat_eye, Vector3(ex, 1.385, 0.158))
-		_add_part(body_root, eye_hi_m, mat_white, Vector3(ex - 0.006, 1.396, 0.160))
+		_add_part(head_space, eye_scl_m, mat_white, Vector3(ex, 1.385, 0.156))
+		var iris_mi: MeshInstance3D = _add_part(head_space, eye_iris_m, mat_eye, Vector3(ex, 1.385, 0.158))
+		_add_part(head_space, eye_hi_m, mat_white, Vector3(ex - 0.006, 1.396, 0.160))
 		if side_e < 0.0:
 			_eye_l = iris_mi
 		else:
 			_eye_r = iris_mi
 
 	# Cabelo Ruivo-Cobre: franja frontal, costeletas e nuca volumosa
-	var hair_top_m: BoxMesh = BoxMesh.new()
-	hair_top_m.size = Vector3(0.36, 0.10, 0.34)
-	_add_part(body_root, hair_top_m, mat_hair, Vector3(0.0, 1.49, -0.01))
-	var bang_m: BoxMesh = BoxMesh.new()
-	bang_m.size = Vector3(0.11, 0.09, 0.06)
-	_add_part(body_root, bang_m, mat_hair, Vector3(-0.08, 1.44, 0.155), Vector3(0.0, 0.0, 0.18))
-	_add_part(body_root, bang_m, mat_hair, Vector3( 0.08, 1.44, 0.155), Vector3(0.0, 0.0, -0.18))
-	_add_part(body_root, bang_m, mat_hair_dark, Vector3(0.0, 1.45, 0.16))
-	var side_lock_m: BoxMesh = BoxMesh.new()
-	side_lock_m.size = Vector3(0.065, 0.16, 0.10)
-	_add_part(body_root, side_lock_m, mat_hair_dark, Vector3(-0.165, 1.37, 0.03))
-	_add_part(body_root, side_lock_m, mat_hair_dark, Vector3( 0.165, 1.37, 0.03))
-	var nape_m: BoxMesh = BoxMesh.new()
-	nape_m.size = Vector3(0.32, 0.22, 0.11)
-	_add_part(body_root, nape_m, mat_hair_dark, Vector3(0.0, 1.36, -0.135))
+	_oval(head_space, mat_hair, Vector3(0.0, 1.49, -0.015), Vector3(0.175, 0.075, 0.17))
+	_oval(head_space, mat_hair, Vector3(-0.08, 1.44, 0.15), Vector3(0.058, 0.072, 0.035), Vector3(0.0, 0.0, 0.30))
+	_oval(head_space, mat_hair, Vector3(0.08, 1.44, 0.15), Vector3(0.058, 0.072, 0.035), Vector3(0.0, 0.0, -0.30))
+	for side in [-1.0, 1.0]:
+		_oval(head_space, mat_hair_dark, Vector3(side * 0.155, 1.37, 0.02), Vector3(0.04, 0.09, 0.065))
+	_oval(head_space, mat_hair_dark, Vector3(0.0, 1.36, -0.135), Vector3(0.16, 0.12, 0.07))
 
 	# Chapéu Cowboy Wild Arms (aba larga castanha, copa escura, faixa vermelha carmesim + fivela dourada)
 	_hat_pivot = Node3D.new()
 	_hat_pivot.position = Vector3(0.0, 1.52, -0.01)
 	_hat_pivot.rotation = Vector3(-0.08, 0.0, 0.0)
-	body_root.add_child(_hat_pivot)
+	head_space.add_child(_hat_pivot)
 
 	var brim_mesh: CylinderMesh = CylinderMesh.new()
 	brim_mesh.top_radius = 0.37
@@ -320,32 +326,24 @@ func _build_rig(toon_shader: Shader) -> void:
 	brod_shaft.top_radius = 0.009; brod_shaft.bottom_radius = 0.022; brod_shaft.height = 1.25
 	_add_part(_back_rod_pivot, brod_shaft, mat_rod_wood, Vector3(0.0, 0.42, 0.0))
 
-	# Braços em azul cobalto + luvas marrons com punho dourado + mãos
-	var arm_mesh: BoxMesh = BoxMesh.new()
-	arm_mesh.size = Vector3(0.13, 0.34, 0.135)
-	var cuff_g_m: BoxMesh = BoxMesh.new()
-	cuff_g_m.size = Vector3(0.138, 0.045, 0.142)
-	var hand_mesh: BoxMesh = BoxMesh.new()
-	hand_mesh.size = Vector3(0.115, 0.11, 0.115)
-
-	left_arm = Node3D.new()
-	left_arm.position = Vector3(-0.295, 1.15, 0.0)
-	body_root.add_child(left_arm)
-	_add_part(left_arm, arm_mesh, mat_coat_mid, Vector3(0.0, -0.16, 0.0))
-	_add_part(left_arm, cuff_g_m, mat_gold, Vector3(0.0, -0.34, 0.0))
-	_add_part(left_arm, hand_mesh, mat_glove, Vector3(0.0, -0.41, 0.01))
-
-	right_arm = Node3D.new()
-	right_arm.position = Vector3(0.295, 1.15, 0.0)
-	body_root.add_child(right_arm)
-	_add_part(right_arm, arm_mesh, mat_coat_mid, Vector3(0.0, -0.16, 0.0))
-	_add_part(right_arm, cuff_g_m, mat_gold, Vector3(0.0, -0.34, 0.0))
-	_add_part(right_arm, hand_mesh, mat_glove, Vector3(0.0, -0.41, 0.01))
+	# Ombros e cotovelos articulados.
+	left_arm = _joint(body_root, Vector3(-0.245, 1.14, 0.0))
+	right_arm = _joint(body_root, Vector3(0.245, 1.14, 0.0))
+	_left_elbow = _joint(left_arm, Vector3(0.0, -0.25, 0.0))
+	_right_elbow = _joint(right_arm, Vector3(0.0, -0.25, 0.0))
+	for arm in [left_arm, right_arm]:
+		_oval(arm, mat_coat_mid, Vector3.ZERO, Vector3(0.078, 0.082, 0.082))
+		_taper(arm, mat_coat_mid, Vector3(0.0, -0.125, 0.0), 0.073, 0.055, 0.24)
+	for elbow in [_left_elbow, _right_elbow]:
+		_oval(elbow, mat_coat_mid, Vector3.ZERO, Vector3(0.057, 0.057, 0.057))
+		_taper(elbow, mat_coat_mid, Vector3(0.0, -0.09, 0.0), 0.057, 0.049, 0.18)
+		_taper(elbow, mat_gold, Vector3(0.0, -0.17, 0.0), 0.056, 0.056, 0.035)
+		_oval(elbow, mat_glove, Vector3(0.0, -0.225, 0.01), Vector3(0.052, 0.070, 0.054))
 
 	# Vara equipada na mão direita
 	rod_pivot = Node3D.new()
-	rod_pivot.position = Vector3(0.0, -0.41, 0.07)
-	right_arm.add_child(rod_pivot)
+	rod_pivot.position = Vector3(0.0, -0.16, 0.07)
+	_right_elbow.add_child(rod_pivot)
 	rod_pivot.visible = false
 
 	var rod_handle: CylinderMesh = CylinderMesh.new()
@@ -371,12 +369,16 @@ func _build_rig(toon_shader: Shader) -> void:
 
 func _animate_secondary(delta: float, move_energy: float, sitting: bool) -> void:
 	var t: float = Time.get_ticks_msec() * 0.001
-	var wave: float = sin(t * (5.2 + move_energy * 6.5))
+	_breath_phase = fmod(_breath_phase + delta * (5.2 + move_energy * 6.5), TAU)
+	var wave: float = sin(_breath_phase)
+	if _head_pivot != null:
+		_head_pivot.rotation.y = sin(t * 1.7) * 0.035 * (1.0 - move_energy)
+		_head_pivot.rotation.x = wave * 0.025 * move_energy
 	if _scarf_tail_1 != null:
 		_scarf_tail_1.rotation.x = 0.18 + move_energy * 0.36 + wave * (0.08 + move_energy * 0.12)
 		_scarf_tail_1.rotation.y = cos(t * 3.4) * (0.10 + move_energy * 0.14)
 	if _scarf_tail_2 != null:
-		_scarf_tail_2.rotation.x = sin(t * (6.2 + move_energy * 7.0) - 0.8) * (0.14 + move_energy * 0.18)
+		_scarf_tail_2.rotation.x = sin(_breath_phase - 0.8) * (0.14 + move_energy * 0.18)
 	if _coat_flap_back != null:
 		_coat_flap_back.rotation.x = 0.28 if sitting else (move_energy * 0.22 + sin(_stride_phase) * 0.07 * move_energy)
 	if _coat_flap_l != null and _coat_flap_r != null:
@@ -432,77 +434,103 @@ func _surface_height_at(x: float, z: float) -> float:
 func update_on_foot(delta: float, move_dir: Vector3, sprinting: bool, lock_movement: bool) -> void:
 	if is_on_boat:
 		return
+	var direction := Vector3(move_dir.x, 0.0, move_dir.z).limit_length(1.0)
+	var desired := direction * (sprint_speed if sprinting else walk_speed)
+	if lock_movement:
+		_velocity = Vector3.ZERO
+	else:
+		var rate := braking if desired.length_squared() < 0.001 else acceleration
+		_velocity = _velocity.move_toward(desired, rate * delta)
 
-	var moved: bool = false
-	if not lock_movement and move_dir.length_squared() > 0.001:
-		var spd: float = sprint_speed if sprinting else walk_speed
-		var step: Vector3 = move_dir.normalized() * spd * delta
-		var cand: Vector3 = pos + step
-
-		# Try full step, then axis-sliding
-		if _can_stand_at(cand.x, cand.z):
-			pos.x = cand.x
-			pos.z = cand.z
-			moved = true
+	# Pequenos passos evitam atravessar obstáculos em frames lentos.
+	var old_pos := pos
+	var motion := _velocity * delta
+	var steps := maxi(1, ceili(motion.length() / 0.15))
+	var step := motion / float(steps)
+	for i in range(steps):
+		var candidate := pos + step
+		if _can_stand_at(candidate.x, candidate.z):
+			pos.x = candidate.x
+			pos.z = candidate.z
 		else:
-			if _can_stand_at(cand.x, pos.z):
-				pos.x = cand.x
-				moved = true
-			elif _can_stand_at(pos.x, cand.z):
-				pos.z = cand.z
-				moved = true
+			# Desliza pela parede, preservando a componente livre.
+			if _can_stand_at(pos.x + step.x, pos.z):
+				pos.x += step.x
+			else:
+				_velocity.x = 0.0
+			if _can_stand_at(pos.x, pos.z + step.z):
+				pos.z += step.z
+			else:
+				_velocity.z = 0.0
 
-		# Smoothly face move direction
-		var target_yaw: float = atan2(move_dir.x, move_dir.z)
-		yaw = lerp_angle(yaw, target_yaw, minf(1.0, delta * 12.0))
+	var displacement := Vector3(pos.x - old_pos.x, 0.0, pos.z - old_pos.z)
+	var distance := displacement.length()
+	var actual_speed := distance / maxf(delta, 0.00001)
+	if distance > 0.0001:
+		var target_yaw := atan2(displacement.x, displacement.z)
+		yaw = rotate_toward(yaw, target_yaw, turn_response * delta)
 
-	var target_y: float = _surface_height_at(pos.x, pos.z)
-	pos.y = lerpf(pos.y, target_y, minf(1.0, delta * 18.0))
+	var blend := 1.0 - exp(-12.0 * delta)
+	var target_y := _surface_height_at(pos.x, pos.z)
+	pos.y = lerpf(pos.y, target_y, 1.0 - exp(-18.0 * delta))
 	position = pos
 	rotation.y = yaw
-
-	# Procedural limb animation
-	if moved:
-		var speed_mult: float = 11.5 if sprinting else 8.2
-		_stride_phase += delta * speed_mult
-		var s: float = sin(_stride_phase)
-		left_leg.rotation.x = s * 0.58
-		right_leg.rotation.x = -s * 0.58
-		left_arm.rotation.x = -s * 0.45
-		right_arm.rotation.x = (s * 0.25) if not is_fishing_equipped else -0.65
-		body_root.position.y = absf(cos(_stride_phase)) * 0.045
-		_step_cooldown -= delta
-		if _step_cooldown <= 0.0:
-			_step_cooldown = 0.28 if sprinting else 0.38
-			emit_signal("step_sfx_requested", _is_on_pier(pos.x, pos.z))
-	else:
-		left_leg.rotation.x = lerpf(left_leg.rotation.x, 0.0, minf(1.0, delta * 12.0))
-		right_leg.rotation.x = lerpf(right_leg.rotation.x, 0.0, minf(1.0, delta * 12.0))
-		left_arm.rotation.x = lerpf(left_arm.rotation.x, 0.0, minf(1.0, delta * 12.0))
-		body_root.position.y = lerpf(body_root.position.y, 0.0, minf(1.0, delta * 12.0))
-		var target_r_arm: float = 0.0
-		if is_fishing_equipped:
-			target_r_arm = -0.82 - sin(Time.get_ticks_msec() * 0.008) * (0.28 if is_reeling_anim else 0.03)
-			if rod_cast_anim > 0.0:
-				target_r_arm += sin(rod_cast_anim * PI) * 0.95
-		right_arm.rotation.x = lerpf(right_arm.rotation.x, target_r_arm, minf(1.0, delta * 14.0))
-		var target_tilt_arm: float = (-rod_tilt * 0.42) if is_fishing_equipped else 0.0
-		right_arm.rotation.z = lerpf(right_arm.rotation.z, target_tilt_arm, minf(1.0, delta * 14.0))
-		if rod_pivot != null:
-			rod_pivot.rotation.z = lerpf(rod_pivot.rotation.z, (-rod_tilt * 0.35) if is_fishing_equipped else 0.0, minf(1.0, delta * 14.0))
-
+	var target_weight := clampf(actual_speed / walk_speed, 0.0, 1.0)
+	_gait_weight = lerpf(_gait_weight, target_weight, blend)
+	_stride_phase = fmod(_stride_phase + distance * TAU / (2.0 if sprinting else 1.8), TAU)
+	var swing := sin(_stride_phase)
+	var cycle := cos(_stride_phase)
+	var weight := _gait_weight
+	var stride := (0.72 if sprinting else 0.58) * weight
+	left_leg.rotation.x = lerpf(left_leg.rotation.x, swing * stride, blend)
+	right_leg.rotation.x = lerpf(right_leg.rotation.x, -swing * stride, blend)
+	_left_knee.rotation.x = lerpf(_left_knee.rotation.x, maxf(-cycle, 0.0) * 0.78 * weight, blend)
+	_right_knee.rotation.x = lerpf(_right_knee.rotation.x, maxf(cycle, 0.0) * 0.78 * weight, blend)
+	_left_ankle.rotation.x = lerpf(_left_ankle.rotation.x, -(left_leg.rotation.x + _left_knee.rotation.x) * 0.65, blend)
+	_right_ankle.rotation.x = lerpf(_right_ankle.rotation.x, -(right_leg.rotation.x + _right_knee.rotation.x) * 0.65, blend)
+	left_arm.rotation.x = lerpf(left_arm.rotation.x, -swing * stride * 0.78, blend)
+	_left_elbow.rotation.x = lerpf(_left_elbow.rotation.x, -0.15 - weight * 0.16, blend)
+	_right_elbow.rotation.x = lerpf(_right_elbow.rotation.x, -0.12 if not is_fishing_equipped else 0.0, blend)
+	var right_pose := swing * stride * 0.72
+	if is_fishing_equipped:
+		right_pose = -0.82 - sin(Time.get_ticks_msec() * 0.008) * (0.28 if is_reeling_anim else 0.03)
+		if rod_cast_anim > 0.0:
+			right_pose += sin(rod_cast_anim * PI) * 0.95
+	right_arm.rotation.x = lerpf(right_arm.rotation.x, right_pose, blend)
+	right_arm.rotation.z = lerpf(right_arm.rotation.z, (-rod_tilt * 0.42) if is_fishing_equipped else 0.0, blend)
+	rod_pivot.rotation.z = lerpf(rod_pivot.rotation.z, (-rod_tilt * 0.35) if is_fishing_equipped else 0.0, blend)
+	var breath := sin(_breath_phase) * 0.006 * (1.0 - weight)
+	body_root.position.y = lerpf(body_root.position.y, absf(cycle) * 0.026 * weight + breath, blend)
+	body_root.rotation.x = lerpf(body_root.rotation.x, weight * (0.13 if sprinting else 0.055), blend)
+	body_root.rotation.y = lerpf(body_root.rotation.y, swing * 0.07 * weight, blend)
+	body_root.rotation.z = lerpf(body_root.rotation.z, -swing * 0.045 * weight, blend)
+	_step_distance += distance
+	var step_length := 1.0 if sprinting else 0.9
+	if _step_distance >= step_length:
+		_step_distance = fmod(_step_distance, step_length)
+		emit_signal("step_sfx_requested", _is_on_pier(pos.x, pos.z))
 	if rod_cast_anim > 0.0:
 		rod_cast_anim = maxf(0.0, rod_cast_anim - delta * 3.0)
-	_animate_secondary(delta, (1.0 if sprinting else 0.65) if moved else 0.12, false)
+	_animate_secondary(delta, 0.12 + weight * 0.88, false)
 
 func update_on_boat(delta: float, seat_world_pos: Vector3, boat_yaw: float) -> void:
+	_velocity = Vector3.ZERO
+	_gait_weight = 0.0
+	_step_distance = 0.0
 	pos = seat_world_pos
 	yaw = boat_yaw
 	global_position = seat_world_pos
 	rotation.y = boat_yaw
 	# Sitting posture
-	left_leg.rotation.x = -0.85
-	right_leg.rotation.x = -0.85
+	var blend := 1.0 - exp(-12.0 * delta)
+	left_leg.rotation.x = lerpf(left_leg.rotation.x, -0.95, blend)
+	right_leg.rotation.x = lerpf(right_leg.rotation.x, -0.95, blend)
+	_left_knee.rotation.x = lerpf(_left_knee.rotation.x, 1.20, blend)
+	_right_knee.rotation.x = lerpf(_right_knee.rotation.x, 1.20, blend)
+	_left_ankle.rotation.x = lerpf(_left_ankle.rotation.x, -0.22, blend)
+	_right_ankle.rotation.x = lerpf(_right_ankle.rotation.x, -0.22, blend)
+	_left_elbow.rotation.x = lerpf(_left_elbow.rotation.x, -0.20, blend)
+	_right_elbow.rotation.x = lerpf(_right_elbow.rotation.x, 0.0 if is_fishing_equipped else -0.12, blend)
 	left_arm.rotation.x = lerpf(left_arm.rotation.x, -0.25, minf(1.0, delta * 10.0))
 	var target_r_arm: float = -0.85 if is_fishing_equipped else -0.25
 	if is_fishing_equipped and is_reeling_anim:
@@ -514,6 +542,9 @@ func update_on_boat(delta: float, seat_world_pos: Vector3, boat_yaw: float) -> v
 	if rod_pivot != null:
 		rod_pivot.rotation.z = lerpf(rod_pivot.rotation.z, (-rod_tilt * 0.35) if is_fishing_equipped else 0.0, minf(1.0, delta * 14.0))
 	body_root.position.y = -0.22
+	body_root.rotation.x = lerpf(body_root.rotation.x, 0.04, blend)
+	body_root.rotation.y = lerpf(body_root.rotation.y, 0.0, blend)
+	body_root.rotation.z = lerpf(body_root.rotation.z, 0.0, blend)
 	if rod_cast_anim > 0.0:
 		rod_cast_anim = maxf(0.0, rod_cast_anim - delta * 3.0)
 	_animate_secondary(delta, 0.55 if is_reeling_anim else 0.40, true)

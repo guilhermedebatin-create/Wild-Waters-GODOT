@@ -2122,8 +2122,8 @@ func _setup_hud() -> void:
 	var vp_cam := Camera3D.new()
 	vp_cam.position = Vector3(0.0, 0.16, 1.42)
 	vp_cam.fov = 38.0
-	vp_cam.look_at(Vector3.ZERO, Vector3.UP)
 	_catch_viewport.add_child(vp_cam)
+	vp_cam.look_at(Vector3.ZERO, Vector3.UP)
 
 	_catch_3d_holder = Node3D.new()
 	_catch_viewport.add_child(_catch_3d_holder)
