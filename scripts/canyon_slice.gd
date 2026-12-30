@@ -19,7 +19,7 @@ var _water_mat: ShaderMaterial
 var _outline_mat: ShaderMaterial
 
 var _boat_pivot: Node3D
-var _boat_base_pos := Vector3(-1.35, 0.08, 5.15)
+var _boat_base_pos := Vector3(-1.35, 0.15, 5.15)
 var _boat_base_yaw := deg_to_rad(72.0)
 
 var _campfire_light: OmniLight3D
@@ -57,6 +57,7 @@ func _ready() -> void:
 	_build_water_surface()
 	_build_canyon_cliffs_and_ruins()
 	_build_pier()
+	_build_pier_angler()
 	_build_frontier_shop()
 	_build_campfire_spot()
 	_build_starter_boat()
@@ -71,40 +72,42 @@ func _setup_environment_and_sun() -> void:
 	var env := Environment.new()
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.28, 0.52, 0.84)
-	sky_mat.sky_horizon_color = Color(0.95, 0.78, 0.58)
-	sky_mat.ground_bottom_color = Color(0.45, 0.30, 0.26)
-	sky_mat.ground_horizon_color = Color(0.84, 0.62, 0.44)
+	sky_mat.sky_top_color = Color(0.24, 0.48, 0.80)
+	sky_mat.sky_horizon_color = Color(0.92, 0.74, 0.54)
+	sky_mat.ground_bottom_color = Color(0.42, 0.28, 0.24)
+	sky_mat.ground_horizon_color = Color(0.78, 0.58, 0.40)
 	sky_mat.sun_curve = 0.08
 	sky.sky_material = sky_mat
 
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.55, 0.48, 0.76)
-	env.ambient_light_energy = 0.48
+	env.ambient_light_color = Color(0.46, 0.40, 0.68)
+	env.ambient_light_energy = 0.34
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.06
-	env.ssao_enabled = true
-	env.ssao_radius = 1.15
-	env.ssao_intensity = 1.15
+	env.tonemap_exposure = 0.92
+	env.ssao_enabled = false
 	env.glow_enabled = true
-	env.glow_intensity = 0.42
-	env.glow_bloom = 0.14
+	env.glow_intensity = 0.26
+	env.glow_bloom = 0.0
+	env.glow_hdr_threshold = 1.45
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.92, 0.76, 0.60)
-	env.fog_density = 0.0075
-	env.fog_aerial_perspective = 0.35
+	env.fog_light_color = Color(0.86, 0.70, 0.54)
+	env.fog_density = 0.0055
+	env.fog_aerial_perspective = 0.30
 	_world_env.environment = env
 	add_child(_world_env)
 
 	_sun = DirectionalLight3D.new()
 	_sun.shadow_enabled = true
-	_sun.shadow_blur = 1.8
+	_sun.shadow_blur = 1.4
+	_sun.shadow_bias = 0.04
+	_sun.shadow_normal_bias = 2.4
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	_sun.directional_shadow_max_distance = 75.0
-	_sun.light_energy = 1.45
-	_sun.light_color = Color(1.0, 0.92, 0.76)
+	_sun.directional_shadow_blend_splits = true
+	_sun.directional_shadow_max_distance = 58.0
+	_sun.light_energy = 1.05
+	_sun.light_color = Color(1.0, 0.92, 0.78)
 	_sun.rotation_degrees = Vector3(-42.0, 132.0, 0.0)
 	add_child(_sun)
 
@@ -164,12 +167,12 @@ func _build_terrain_and_lakebed() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	var nx := 96
-	var nz := 96
-	var min_x := -24.0
-	var max_x := 22.0
-	var min_z := -20.0
-	var max_z := 20.0
+	var nx := 112
+	var nz := 112
+	var min_x := -34.0
+	var max_x := 30.0
+	var min_z := -28.0
+	var max_z := 28.0
 
 	for iz in range(nz + 1):
 		var vz := float(iz) / float(nz)
@@ -179,24 +182,23 @@ func _build_terrain_and_lakebed() -> void:
 			var x := lerpf(min_x, max_x, ux)
 			var y := _terrain_height(x, z)
 
-			# Cores pintadas no vértice estilo aquarela de Filgaia
-			var col := Color(0.84, 0.64, 0.43) # Terra seca arenosa da fronteira
+			# Cores quentes e ricas (sem estourar claro!) estilo Wild Arms 2/3
+			var col := Color(0.66, 0.45, 0.29) # Terra ocre quente da fronteira
 			if y < 0.15:
 				var deep_k := clampf((0.15 - y) / 3.4, 0.0, 1.0)
-				col = Color(0.86, 0.78, 0.58).lerp(Color(0.28, 0.42, 0.44), deep_k)
+				col = Color(0.68, 0.59, 0.40).lerp(Color(0.20, 0.34, 0.38), deep_k)
 			elif y < 0.75:
 				var wet_k := clampf((0.75 - y) / 0.60, 0.0, 1.0)
-				col = col.lerp(Color(0.68, 0.52, 0.36), wet_k)
+				col = col.lerp(Color(0.50, 0.36, 0.24), wet_k)
 			else:
-				# Trilha pisada ligando o píer (x=3.5, z=3.5) até a barraca (x=9.8, z=-3.2)
 				var path_z := lerpf(3.5, -2.1, clampf((x - 3.5) / 6.5, 0.0, 1.0))
 				var d_path := absf(z - path_z)
 				if x >= 3.2 and x <= 14.0 and d_path < 1.85:
 					var p_k := 1.0 - smoothstep(0.45, 1.85, d_path)
-					col = col.lerp(Color(0.75, 0.56, 0.38), p_k * 0.75)
+					col = col.lerp(Color(0.56, 0.38, 0.24), p_k * 0.78)
 
 			st.set_color(col)
-			st.set_uv(Vector2(ux * 12.0, vz * 12.0))
+			st.set_uv(Vector2(ux * 14.0, vz * 14.0))
 			st.add_vertex(Vector3(x, y, z))
 
 	var stride := nx + 1
@@ -217,14 +219,14 @@ func _build_terrain_and_lakebed() -> void:
 	var mi := MeshInstance3D.new()
 	mi.name = "FilgaiaTerrain"
 	mi.mesh = st.commit()
-	mi.material_override = _make_toon_mat(Color.WHITE, Color(0.38, 0.31, 0.54), 0.13)
+	mi.material_override = _make_toon_mat(Color.WHITE, Color(0.36, 0.29, 0.52), 0.14)
 	add_child(mi)
 
 func _build_water_surface() -> void:
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(46.0, 42.0)
-	pm.subdivide_width = 140
-	pm.subdivide_depth = 140
+	pm.size = Vector2(64.0, 56.0)
+	pm.subdivide_width = 160
+	pm.subdivide_depth = 160
 
 	_water_mat = ShaderMaterial.new()
 	_water_mat.shader = _water_shader
@@ -232,7 +234,7 @@ func _build_water_surface() -> void:
 	var water := MeshInstance3D.new()
 	water.name = "LagoonWater"
 	water.mesh = pm
-	water.position = Vector3(-4.0, 0.08, 0.0)
+	water.position = Vector3(-6.0, 0.08, 0.0)
 	water.material_override = _water_mat
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water)
@@ -267,28 +269,70 @@ func _add_tapered_prism(st: SurfaceTool, center: Vector3, bot_r: float, top_r: f
 		st.set_color(top_col); st.add_vertex(t0)
 		st.set_color(top_col); st.add_vertex(t1)
 
+func _add_sculpted_butte(st: SurfaceTool, base_center: Vector3, bot_r: float, top_r: float, height: float, seed_v: float) -> void:
+	var sides := 14
+	var tiers := 4
+	var rings: Array[Array] = []
+	for t_i in range(tiers + 1):
+		var v := float(t_i) / float(tiers)
+		var y := base_center.y + v * height
+		# Degraus de erosão típicos de cânion do velho oeste
+		var shelf := v * 0.75 + sin(v * PI * 2.5) * 0.08
+		var ring_r := lerpf(bot_r, top_r, clampf(shelf, 0.0, 1.0))
+		var pts: Array[Vector3] = []
+		for i in range(sides):
+			var ang := (TAU * float(i)) / float(sides) + seed_v
+			var crag := 1.0 + sin(ang * 3.0 + seed_v * 2.1 + v * 1.4) * 0.16 + cos(ang * 5.0 - seed_v) * 0.10
+			var r := ring_r * crag
+			pts.append(Vector3(base_center.x + cos(ang) * r, y, base_center.z + sin(ang) * r))
+		rings.append(pts)
+
+	for t_i in range(tiers):
+		var r0: Array = rings[t_i]
+		var r1: Array = rings[t_i + 1]
+		var c0 := Color(0.70, 0.56, 0.50).lerp(Color(0.88, 0.74, 0.64), float(t_i) / float(tiers))
+		var c1 := Color(0.70, 0.56, 0.50).lerp(Color(0.92, 0.80, 0.70), float(t_i + 1) / float(tiers))
+		for i in range(sides):
+			var ni := (i + 1) % sides
+			st.set_color(c0); st.add_vertex(r0[i])
+			st.set_color(c0); st.add_vertex(r0[ni])
+			st.set_color(c1); st.add_vertex(r1[i])
+
+			st.set_color(c0); st.add_vertex(r0[ni])
+			st.set_color(c1); st.add_vertex(r1[ni])
+			st.set_color(c1); st.add_vertex(r1[i])
+
+	var top_ring: Array = rings[tiers]
+	var top_center := Vector3(base_center.x, base_center.y + height + 0.35, base_center.z)
+	var top_c := Color(0.90, 0.78, 0.66)
+	for i in range(sides):
+		var ni := (i + 1) % sides
+		st.set_color(top_c); st.add_vertex(top_center)
+		st.set_color(top_c); st.add_vertex(top_ring[i])
+		st.set_color(top_c); st.add_vertex(top_ring[ni])
+
 func _build_canyon_cliffs_and_ruins() -> void:
-	# Paredões escalonados de arenito (estilo Wild Arms) emoldurando o horizonte do lago
+	# Paredões esculpidos de arenito emoldurando todo o cânion sem buracos no horizonte
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 	var buttes := [
-		{ "pos": Vector3(-16.5, 4.2, -16.5), "br": 7.4, "tr": 4.2, "h": 11.2, "s": 7, "yaw": 0.4 },
-		{ "pos": Vector3(-4.5, 3.6, -18.2),  "br": 8.0, "tr": 4.9, "h": 9.8,  "s": 8, "yaw": 0.1 },
-		{ "pos": Vector3(9.5, 3.8, -17.8),   "br": 7.2, "tr": 4.5, "h": 10.2, "s": 7, "yaw": 0.7 },
-		{ "pos": Vector3(20.5, 4.5, -10.5),  "br": 6.4, "tr": 3.8, "h": 10.5, "s": 7, "yaw": 0.2 },
-		{ "pos": Vector3(21.0, 4.2, 7.5),    "br": 6.8, "tr": 4.0, "h": 9.8,  "s": 7, "yaw": 0.6 },
-		{ "pos": Vector3(-21.5, 3.5, -4.0),  "br": 6.8, "tr": 3.9, "h": 9.4,  "s": 7, "yaw": 0.3 },
-		{ "pos": Vector3(-20.0, 3.2, 12.5),  "br": 7.5, "tr": 4.4, "h": 8.6,  "s": 8, "yaw": 0.5 },
+		{ "pos": Vector3(-25.0, -2.5, -22.0), "br": 10.5, "tr": 5.2, "h": 15.5, "s": 0.4 },
+		{ "pos": Vector3(-8.5, -2.5, -24.5),  "br": 11.2, "tr": 5.8, "h": 14.0, "s": 1.3 },
+		{ "pos": Vector3(10.0, -1.0, -24.0),  "br": 10.8, "tr": 5.6, "h": 13.8, "s": 2.2 },
+		{ "pos": Vector3(24.5, -0.5, -14.5),  "br": 9.8,  "tr": 4.9, "h": 13.5, "s": 0.9 },
+		{ "pos": Vector3(26.5, -0.5, 8.5),    "br": 10.2, "tr": 5.1, "h": 12.2, "s": 1.9 },
+		{ "pos": Vector3(-28.5, -2.5, -4.5),  "br": 9.6,  "tr": 4.6, "h": 13.2, "s": 2.7 },
+		{ "pos": Vector3(-26.0, -2.5, 16.5),  "br": 10.8, "tr": 5.4, "h": 11.8, "s": 3.5 },
 	]
 	for b in buttes:
-		_add_tapered_prism(st, b.pos, b.br, b.tr, b.h, b.s, Color(0.84, 0.76, 0.72), Color(1.0, 0.96, 0.90), b.yaw)
+		_add_sculpted_butte(st, b.pos, b.br, b.tr, b.h, b.s)
 
 	st.generate_normals()
 	var cliffs := MeshInstance3D.new()
 	cliffs.name = "CanyonButtes"
 	cliffs.mesh = st.commit()
-	cliffs.material_override = _make_toon_mat(Color.WHITE, Color(0.36, 0.28, 0.52), 0.14, 0.0, true)
+	cliffs.material_override = _make_toon_mat(Color.WHITE, Color(0.34, 0.27, 0.50), 0.14, 0.0, true)
 	add_child(cliffs)
 
 	# Pilar ancestral parcialmente submerso com runa turquesa (espuma + profundidade ao redor!)
@@ -406,6 +450,92 @@ func _build_pier() -> void:
 	_pier_lantern_light.light_energy = 1.6
 	_pier_lantern_light.omni_range = 6.5
 	pier.add_child(_pier_lantern_light)
+
+func _add_capsule_part(parent: Node3D, pos: Vector3, r: float, h: float, col: Color, rot_deg := Vector3.ZERO) -> void:
+	var cm := CapsuleMesh.new()
+	cm.radius = r
+	cm.height = h
+	cm.radial_segments = 12
+	cm.rings = 6
+	var mi := MeshInstance3D.new()
+	mi.mesh = cm
+	mi.position = pos
+	mi.rotation_degrees = rot_deg
+	mi.material_override = _make_toon_mat(col, Color(0.35, 0.28, 0.54), 0.08)
+	parent.add_child(mi)
+
+func _build_pier_angler() -> void:
+	# Silhueta estilizada Wild Arms (chapéu de fronteira, cachecol escarlate, túnica azul, vara de madeira)
+	var hero := Node3D.new()
+	hero.name = "FrontierAnglerPreview"
+	hero.position = Vector3(1.15, 0.60, 3.45)
+	hero.rotation_degrees.y = 108.0
+	add_child(hero)
+
+	# Botas e pernas estilizadas
+	_add_capsule_part(hero, Vector3(-0.11, 0.28, 0.0), 0.085, 0.56, Color(0.34, 0.21, 0.14))
+	_add_capsule_part(hero, Vector3( 0.11, 0.28, 0.0), 0.085, 0.56, Color(0.34, 0.21, 0.14))
+	# Túnica / casaco azul cobalto WA3
+	_add_capsule_part(hero, Vector3(0.0, 0.86, 0.0), 0.21, 0.68, Color(0.18, 0.34, 0.60))
+	# Braços
+	_add_capsule_part(hero, Vector3(-0.25, 0.86, 0.03), 0.07, 0.48, Color(0.20, 0.38, 0.66), Vector3(12.0, 0.0, 14.0))
+	_add_capsule_part(hero, Vector3( 0.25, 0.88, -0.08), 0.07, 0.48, Color(0.20, 0.38, 0.66), Vector3(-28.0, 0.0, -14.0))
+	# Lenço escarlate / poncho curto nos ombros
+	var scarf_m := CylinderMesh.new()
+	scarf_m.top_radius = 0.20
+	scarf_m.bottom_radius = 0.30
+	scarf_m.height = 0.24
+	scarf_m.radial_segments = 14
+	var scarf := MeshInstance3D.new()
+	scarf.mesh = scarf_m
+	scarf.position = Vector3(0.0, 1.12, 0.0)
+	scarf.material_override = _make_toon_mat(Color(0.78, 0.20, 0.20), Color(0.36, 0.22, 0.48), 0.08)
+	hero.add_child(scarf)
+	# Cabeça
+	var head_m := SphereMesh.new()
+	head_m.radius = 0.18
+	head_m.height = 0.36
+	head_m.radial_segments = 14
+	head_m.rings = 10
+	var head := MeshInstance3D.new()
+	head.mesh = head_m
+	head.position = Vector3(0.0, 1.38, 0.0)
+	head.material_override = _make_toon_mat(Color(0.92, 0.74, 0.58), Color(0.46, 0.34, 0.56), 0.06)
+	hero.add_child(head)
+	# Chapéu de explorador Western (aba larga + copa cônica)
+	var brim_m := CylinderMesh.new()
+	brim_m.top_radius = 0.36
+	brim_m.bottom_radius = 0.38
+	brim_m.height = 0.035
+	brim_m.radial_segments = 16
+	var brim := MeshInstance3D.new()
+	brim.mesh = brim_m
+	brim.position = Vector3(0.0, 1.50, 0.0)
+	brim.rotation_degrees = Vector3(-4.0, 0.0, 0.0)
+	brim.material_override = _make_toon_mat(Color(0.48, 0.28, 0.18), Color(0.32, 0.24, 0.46), 0.10)
+	hero.add_child(brim)
+	var crown_m := CylinderMesh.new()
+	crown_m.top_radius = 0.14
+	crown_m.bottom_radius = 0.20
+	crown_m.height = 0.22
+	crown_m.radial_segments = 14
+	var crown := MeshInstance3D.new()
+	crown.mesh = crown_m
+	crown.position = Vector3(0.0, 1.61, 0.0)
+	crown.material_override = _make_toon_mat(Color(0.54, 0.32, 0.20), Color(0.32, 0.24, 0.46), 0.10)
+	hero.add_child(crown)
+	# Vara de pesca apoiada na mão
+	var rod_m := CylinderMesh.new()
+	rod_m.top_radius = 0.012
+	rod_m.bottom_radius = 0.025
+	rod_m.height = 2.05
+	rod_m.radial_segments = 8
+	var rod := MeshInstance3D.new()
+	rod.mesh = rod_m
+	rod.position = Vector3(0.28, 1.48, -0.68)
+	rod.rotation_degrees = Vector3(-56.0, 0.0, 0.0)
+	rod.material_override = _make_toon_mat(Color(0.58, 0.36, 0.20), Color(0.34, 0.26, 0.48), 0.08)
+	hero.add_child(rod)
 
 func _build_frontier_shop() -> void:
 	var shop := Node3D.new()
@@ -701,36 +831,36 @@ func _apply_time_phase(idx: int) -> void:
 	var env := _world_env.environment
 	var sky_mat := env.sky.sky_material as ProceduralSkyMaterial
 	if _phase_idx == 0:
-		_sun.light_color = Color(1.0, 0.92, 0.76)
-		_sun.light_energy = 1.48
+		_sun.light_color = Color(1.0, 0.92, 0.78)
+		_sun.light_energy = 1.05
 		_sun.rotation_degrees = Vector3(-42.0, 132.0, 0.0)
-		env.ambient_light_color = Color(0.55, 0.48, 0.78)
-		env.ambient_light_energy = 0.48
-		env.fog_light_color = Color(0.92, 0.76, 0.60)
-		sky_mat.sky_top_color = Color(0.26, 0.52, 0.85)
-		sky_mat.sky_horizon_color = Color(0.96, 0.80, 0.60)
+		env.ambient_light_color = Color(0.46, 0.40, 0.68)
+		env.ambient_light_energy = 0.34
+		env.fog_light_color = Color(0.86, 0.70, 0.54)
+		sky_mat.sky_top_color = Color(0.24, 0.48, 0.80)
+		sky_mat.sky_horizon_color = Color(0.92, 0.74, 0.54)
 	elif _phase_idx == 1:
-		_sun.light_color = Color(1.0, 0.64, 0.36)
-		_sun.light_energy = 1.35
+		_sun.light_color = Color(1.0, 0.62, 0.34)
+		_sun.light_energy = 0.92
 		_sun.rotation_degrees = Vector3(-19.0, 108.0, 0.0)
-		env.ambient_light_color = Color(0.54, 0.36, 0.66)
-		env.ambient_light_energy = 0.46
-		env.fog_light_color = Color(0.94, 0.58, 0.42)
-		sky_mat.sky_top_color = Color(0.28, 0.24, 0.52)
-		sky_mat.sky_horizon_color = Color(0.98, 0.56, 0.34)
+		env.ambient_light_color = Color(0.48, 0.32, 0.60)
+		env.ambient_light_energy = 0.32
+		env.fog_light_color = Color(0.88, 0.52, 0.38)
+		sky_mat.sky_top_color = Color(0.24, 0.20, 0.46)
+		sky_mat.sky_horizon_color = Color(0.92, 0.52, 0.32)
 	else:
 		_sun.light_color = Color(0.55, 0.68, 0.98)
-		_sun.light_energy = 0.42
+		_sun.light_energy = 0.32
 		_sun.rotation_degrees = Vector3(-48.0, -52.0, 0.0)
-		env.ambient_light_color = Color(0.24, 0.28, 0.52)
-		env.ambient_light_energy = 0.42
-		env.fog_light_color = Color(0.14, 0.18, 0.32)
+		env.ambient_light_color = Color(0.22, 0.26, 0.48)
+		env.ambient_light_energy = 0.30
+		env.fog_light_color = Color(0.12, 0.16, 0.28)
 		sky_mat.sky_top_color = Color(0.05, 0.08, 0.18)
 		sky_mat.sky_horizon_color = Color(0.14, 0.20, 0.36)
-	var night_mult := 2.2 if _phase_idx == 2 else 1.2
-	if _pier_lantern_light: _pier_lantern_light.light_energy = 1.6 * night_mult
-	if _shop_lantern_light: _shop_lantern_light.light_energy = 1.4 * night_mult
-	if _campfire_light: _campfire_light.light_energy = 2.0 * night_mult
+	var lantern_k := 1.65 if _phase_idx == 2 else (0.85 if _phase_idx == 1 else 0.32)
+	if _pier_lantern_light: _pier_lantern_light.light_energy = lantern_k
+	if _shop_lantern_light: _shop_lantern_light.light_energy = lantern_k
+	if _campfire_light: _campfire_light.light_energy = lantern_k * 1.25
 
 func _apply_camera_preset(idx: int) -> void:
 	if idx < 0 or idx >= CAMERA_PRESETS.size():
@@ -746,7 +876,7 @@ func _sample_wave_height(wx: float, wz: float, t: float) -> float:
 	var d1 := Vector2(0.85, 0.52).normalized()
 	var d2 := Vector2(-0.62, 0.78).normalized()
 	var d3 := Vector2(0.20, -0.98).normalized()
-	var amp := 0.055
+	var amp := 0.048
 	var p1 := wx * d1.x * 0.72 + wz * d1.y * 0.72 + wt * 1.4
 	var p2 := wx * d2.x * 1.15 + wz * d2.y * 1.15 - wt * 1.8
 	var p3 := wx * d3.x * 1.85 + wz * d3.y * 1.85 + wt * 2.3
@@ -814,9 +944,9 @@ func _process(delta: float) -> void:
 
 	# Cintilação suave de fogueira e runas ancestrais
 	if _campfire_light != null:
-		var base_e := 2.0 * (2.2 if _phase_idx == 2 else 1.2)
-		_campfire_light.light_energy = base_e + sin(_time_elapsed * 9.5) * 0.25 + cos(_time_elapsed * 15.2) * 0.14
+		var base_e := 2.0 if _phase_idx == 2 else (1.05 if _phase_idx == 1 else 0.40)
+		_campfire_light.light_energy = base_e + sin(_time_elapsed * 9.5) * 0.14 + cos(_time_elapsed * 15.2) * 0.08
 	for rm in _rune_glow_mats:
-		rm.emission_energy_multiplier = 1.85 + sin(_time_elapsed * 2.6) * 0.35
+		rm.emission_energy_multiplier = 1.25 + sin(_time_elapsed * 2.6) * 0.22
 
 	_refresh_hud()
