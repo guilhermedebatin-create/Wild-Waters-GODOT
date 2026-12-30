@@ -2,7 +2,7 @@ extends Node3D
 class_name CampLandmarks
 
 const ARK_POS: Vector3 = Vector3(14.5, 1.32, -1.8)
-const VESPER_POS: Vector3 = Vector3(6.6, 1.32, -0.4)
+const VESPER_POS: Vector3 = Vector3(6.0, 1.32, 0.45)
 const BESTIARY_POS: Vector3 = Vector3(6.8, 1.32, 7.2)
 const WINDMILL_POS: Vector3 = Vector3(14.8, 1.32, 9.8)
 const SHIPYARD_POS: Vector3 = Vector3(5.6, 1.32, -5.6)

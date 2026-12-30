@@ -164,7 +164,7 @@ func _build_shop() -> void:
 	_add_box(vis, Vector3(0.0, 2.66, 0.70), Vector3(2.08, 0.38, 0.06), m_dark)
 	var sign_lbl: Label3D = Label3D.new()
 	sign_lbl.text = "ISCAS • FILGAIA"
-	sign_lbl.position = Vector3(0.0, 2.66, 0.745)
+	sign_lbl.position = Vector3(0.0, 2.66, 0.755)
 	sign_lbl.pixel_size = 0.0065
 	sign_lbl.font_size = 42
 	sign_lbl.outline_size = 6
@@ -173,8 +173,8 @@ func _build_shop() -> void:
 	vis.add_child(sign_lbl)
 	_add_box(vis, Vector3(0.0, 3.16, 0.68), Vector3(0.36, 0.16, 0.06), m_brass)
 
-	# Telhado inclinado
-	_add_box(vis, Vector3(0.0, 2.40, -0.42), Vector3(3.82, 0.15, 2.38), m_roof, Vector3(-10.0, 0.0, 0.0))
+	# Telhado inclinado encaixado atrás da platibanda frontal
+	_add_box(vis, Vector3(0.0, 2.38, -0.58), Vector3(3.82, 0.15, 1.98), m_roof, Vector3(-10.0, 0.0, 0.0))
 
 	# Toldo de lona listrada apoiado em braços de madeira com leve brisa
 	_awning_pivot = Node3D.new()

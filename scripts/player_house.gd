@@ -163,9 +163,11 @@ func _build_architecture() -> void:
 		for bz in [-1.58, 1.08]:
 			_add_box(mesh_root, Vector3(bx, 1.50, bz), Vector3(0.20, 2.34, 0.20), m_beam)
 	_add_box(mesh_root, Vector3(0.0, 2.64, -0.25), Vector3(4.24, 0.14, 2.88), m_beam)
-	# Travessa western escalonada na testa da empena
+	# Travessa western escalonada + janela em losango no oitão
 	_add_box(mesh_root, Vector3(0.0, 2.98, 1.15), Vector3(2.80, 0.14, 0.12), m_beam)
-	_add_box(mesh_root, Vector3(0.0, 3.30, 1.16), Vector3(1.10, 0.34, 0.08), m_brass)
+	_add_box(mesh_root, Vector3(0.0, 3.34, 1.15), Vector3(0.14, 0.68, 0.10), m_beam)
+	_add_box(mesh_root, Vector3(0.0, 3.30, 1.17), Vector3(0.42, 0.42, 0.08), m_beam, Vector3(0.0, 0.0, 45.0))
+	_add_box(mesh_root, Vector3(0.0, 3.30, 1.19), Vector3(0.28, 0.28, 0.06), m_brass, Vector3(0.0, 0.0, 45.0))
 
 	# 4. Telhado duas águas com irregularidade artesanal e caibros aparentes
 	_add_box(mesh_root, Vector3(-1.28, 3.26, -0.25), Vector3(2.90, 0.15, 3.40), m_roof, Vector3(0.0, 0.0, 30.0))

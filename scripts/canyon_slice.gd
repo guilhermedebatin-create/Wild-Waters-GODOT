@@ -188,7 +188,7 @@ func _setup_environment_and_sun() -> void:
 	_sun.directional_shadow_max_distance = 58.0
 	_sun.light_energy = 1.05
 	_sun.light_color = Color(1.0, 0.92, 0.78)
-	_sun.rotation_degrees = Vector3(-42.0, 132.0, 0.0)
+	_sun.rotation_degrees = Vector3(-58.0, 144.0, 0.0)
 	add_child(_sun)
 
 func _setup_camera_and_outline() -> void:
@@ -663,23 +663,43 @@ func _build_campfire_spot() -> void:
 	ring_st.generate_normals()
 	var stones := MeshInstance3D.new()
 	stones.mesh = ring_st.commit()
-	stones.material_override = _make_toon_mat(Color.WHITE, Color(0.35, 0.30, 0.52), 0.14)
+	stones.material_override = _make_toon_mat(Color(0.56, 0.50, 0.48), Color(0.32, 0.28, 0.48), 0.18, 0.0, false, 3)
 	camp.add_child(stones)
 
+	# Toras cruzadas de lenha queimada
+	for i in range(3):
+		var ang_l: float = float(i) * 58.0 + 15.0
+		_add_box_beveled(camp, Vector3(0.0, 0.11, 0.0), Vector3(0.76, 0.10, 0.12), Color(0.34, 0.21, 0.14), Vector3(12.0, ang_l, 0.0), Color(0.28, 0.22, 0.36), 1)
+
 	var fire_mat := StandardMaterial3D.new()
-	fire_mat.albedo_color = Color(1.0, 0.65, 0.18)
+	fire_mat.albedo_color = Color(1.0, 0.52, 0.14)
 	fire_mat.emission_enabled = true
-	fire_mat.emission = Color(1.0, 0.48, 0.10)
-	fire_mat.emission_energy_multiplier = 2.8
+	fire_mat.emission = Color(1.0, 0.44, 0.08)
+	fire_mat.emission_energy_multiplier = 2.6
 	var cone := CylinderMesh.new()
 	cone.top_radius = 0.02
-	cone.bottom_radius = 0.26
-	cone.height = 0.52
+	cone.bottom_radius = 0.28
+	cone.height = 0.56
 	var flame := MeshInstance3D.new()
 	flame.mesh = cone
-	flame.position = Vector3(0.0, 0.32, 0.0)
+	flame.position = Vector3(0.0, 0.34, 0.0)
 	flame.material_override = fire_mat
 	camp.add_child(flame)
+
+	var core_mat := StandardMaterial3D.new()
+	core_mat.albedo_color = Color(1.0, 0.88, 0.40)
+	core_mat.emission_enabled = true
+	core_mat.emission = Color(1.0, 0.84, 0.34)
+	core_mat.emission_energy_multiplier = 3.1
+	var core_cone := CylinderMesh.new()
+	core_cone.top_radius = 0.01
+	core_cone.bottom_radius = 0.14
+	core_cone.height = 0.34
+	var core := MeshInstance3D.new()
+	core.mesh = core_cone
+	core.position = Vector3(0.0, 0.26, 0.0)
+	core.material_override = core_mat
+	camp.add_child(core)
 
 	_campfire_light = OmniLight3D.new()
 	_campfire_light.position = Vector3(0.0, 0.65, 0.0)
@@ -756,20 +776,28 @@ func _build_starter_boat() -> void:
 	_add_box_beveled(_boat_pivot, Vector3(0.0, 0.28, 1.05), Vector3(1.18, 0.08, 0.36), Color(0.66, 0.42, 0.24), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
 	_add_box_beveled(_boat_pivot, Vector3(0.0, 0.05, 1.62), Vector3(0.08, 0.42, 0.32), Color(0.50, 0.30, 0.18), Vector3(-12.0, 0.0, 0.0), Color(0.38, 0.32, 0.56), 1)
 
-func _apply_toon_recursive(node: Node, _wind_amp: float) -> void:
+func _apply_toon_recursive(node: Node, _wind_amp: float, fallback_foliage: bool = false) -> void:
 	if node is MeshInstance3D and node.mesh != null:
 		var m: MeshInstance3D = node
 		for s in range(m.mesh.get_surface_count()):
 			var src_mat := m.get_active_material(s)
 			var mat := ShaderMaterial.new()
 			mat.shader = _toon_shader
+			var is_grass_tint: bool = fallback_foliage and _wind_amp >= 0.06
 			if src_mat is BaseMaterial3D:
 				var bm: BaseMaterial3D = src_mat
-				mat.set_shader_parameter("base_color", bm.albedo_color)
-				if bm.albedo_texture != null:
+				var bc: Color = bm.albedo_color
+				if is_grass_tint:
+					bc = Color(0.46, 0.60, 0.32)
+				elif fallback_foliage and bc.get_luminance() < 0.22:
+					bc = Color(0.42, 0.56, 0.28)
+				mat.set_shader_parameter("base_color", bc)
+				if bm.albedo_texture != null and not is_grass_tint:
 					mat.set_shader_parameter("albedo_tex", bm.albedo_texture)
 					mat.set_shader_parameter("use_texture", true)
 					mat.set_shader_parameter("use_triplanar", false)
+			elif fallback_foliage:
+				mat.set_shader_parameter("base_color", Color(0.44, 0.58, 0.30))
 			mat.set_shader_parameter("shadow_tint", Color(0.32, 0.30, 0.56))
 			mat.set_shader_parameter("hatch_strength", hatch_strength)
 			mat.set_shader_parameter("watercolor_wash_strength", watercolor_wash_strength)
@@ -781,7 +809,7 @@ func _apply_toon_recursive(node: Node, _wind_amp: float) -> void:
 				mat.set_shader_parameter("use_wc_maps", true)
 			m.set_surface_override_material(s, mat)
 	for child in node.get_children():
-		_apply_toon_recursive(child, _wind_amp)
+		_apply_toon_recursive(child, _wind_amp, fallback_foliage)
 
 func _spawn_glb_item(file_name: String, pos: Vector3, scale_v: float, yaw_deg: float, wind_amp := 0.0, sink_offset := -0.06) -> void:
 	var path := "res://assets/models/%s" % file_name
@@ -797,7 +825,8 @@ func _spawn_glb_item(file_name: String, pos: Vector3, scale_v: float, yaw_deg: f
 		inst.scale = Vector3.ONE * scale_v
 		inst.rotation_degrees.y = yaw_deg
 		add_child(inst)
-		_apply_toon_recursive(inst, wind_amp)
+		var is_foliage: bool = ("Grass" in file_name) or ("Bush" in file_name) or ("Plant" in file_name) or ("Cactus" in file_name)
+		_apply_toon_recursive(inst, wind_amp, is_foliage)
 
 func _spawn_glb_nature() -> void:
 	# Rochas reais (.glb) nas margens, bases dos paredões E submersas sob a água cristalina
@@ -820,17 +849,17 @@ func _spawn_glb_nature() -> void:
 	for r in rocks:
 		_spawn_glb_item(r.f, Vector3(r.x, _terrain_height(r.x, r.z), r.z), r.s, r.y, 0.0, -0.10)
 
-	# Cactos, suculentas e arbustos com vento estilizado no planalto
+	# Cactos, suculentas e arbustos com espaçamento limpo ao redor dos pontos de interesse
 	var plants := [
 		{ "f": "Cactus_1.glb", "x": 3.8,  "z": -6.4, "s": 1.10, "y": 18.0, "w": 0.0 },
 		{ "f": "Cactus_3.glb", "x": 16.5, "z": 1.8,  "s": 1.15, "y": 95.0, "w": 0.0 },
-		{ "f": "CactusFlowers_5.glb", "x": 4.9, "z": 7.9, "s": 0.95, "y": 40.0, "w": 0.02 },
-		{ "f": "Bush_1.glb",   "x": 4.6,  "z": -2.6, "s": 1.05, "y": 35.0, "w": 0.045 },
+		{ "f": "CactusFlowers_5.glb", "x": 4.1, "z": 9.1, "s": 0.95, "y": 40.0, "w": 0.02 },
+		{ "f": "Bush_1.glb",   "x": 4.4,  "z": -2.8, "s": 1.05, "y": 35.0, "w": 0.045 },
 		{ "f": "Bush_2.glb",   "x": 15.2, "z": 3.6,  "s": 1.15, "y": 130.0,"w": 0.045 },
-		{ "f": "Grass.glb",    "x": 4.9,  "z": 1.6,  "s": 1.15, "y": 10.0, "w": 0.065 },
-		{ "f": "Grass.glb",    "x": 8.6,  "z": 0.4,  "s": 1.05, "y": 75.0, "w": 0.065 },
+		{ "f": "Grass.glb",    "x": 4.6,  "z": 1.0,  "s": 1.10, "y": 10.0, "w": 0.065 },
+		{ "f": "Grass.glb",    "x": 15.6, "z": 0.6,  "s": 1.05, "y": 75.0, "w": 0.065 },
 		{ "f": "Plant_2.glb",  "x": 8.4,  "z": -5.6, "s": 1.00, "y": 50.0, "w": 0.04 },
-		{ "f": "Plant_4.glb",  "x": 10.2, "z": 1.8,  "s": 0.95, "y": 25.0, "w": 0.04 },
+		{ "f": "Plant_4.glb",  "x": 10.4, "z": 1.6,  "s": 0.95, "y": 25.0, "w": 0.04 },
 	]
 	for p in plants:
 		_spawn_glb_item(p.f, Vector3(p.x, _terrain_height(p.x, p.z), p.z), p.s, p.y, p.w, -0.03)
@@ -1301,7 +1330,7 @@ func _apply_time_phase(idx: int) -> void:
 	if _phase_idx == 0:
 		_sun.light_color = Color(1.0, 0.96, 0.88)
 		_sun.light_energy = 0.98
-		_sun.rotation_degrees = Vector3(-42.0, 132.0, 0.0)
+		_sun.rotation_degrees = Vector3(-58.0, 144.0, 0.0)
 		env.ambient_light_color = Color(0.40, 0.44, 0.74)
 		env.ambient_light_energy = 0.36
 		env.fog_light_color = Color(0.76, 0.82, 0.88)

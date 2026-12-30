@@ -133,13 +133,13 @@ func _build_bestiary() -> void:
 	_add_box(vis, Vector3(-0.92, 1.05, 0.0), Vector3(0.16, 2.02, 0.16), m_beam)
 	_add_box(vis, Vector3( 0.92, 1.05, 0.0), Vector3(0.16, 2.02, 0.16), m_beam)
 	_add_box(vis, Vector3(0.0, 1.18, 0.0), Vector3(1.72, 1.18, 0.12), m_wood)
-	_add_box(vis, Vector3(0.0, 2.12, 0.0), Vector3(2.34, 0.16, 0.78), m_roof, Vector3(12.0, 0.0, 0.0))
+	_add_box(vis, Vector3(0.0, 2.22, -0.05), Vector3(2.34, 0.16, 0.74), m_roof, Vector3(8.0, 0.0, 0.0))
 
 	# Cabeçalho de latão + letreiro legível
-	_add_box(vis, Vector3(0.0, 1.82, 0.08), Vector3(1.38, 0.24, 0.06), m_brass)
+	_add_box(vis, Vector3(0.0, 1.76, 0.08), Vector3(1.38, 0.24, 0.06), m_brass)
 	var title_lbl: Label3D = Label3D.new()
 	title_lbl.text = "BESTIÁRIO"
-	title_lbl.position = Vector3(0.0, 1.82, 0.125)
+	title_lbl.position = Vector3(0.0, 1.76, 0.13)
 	title_lbl.pixel_size = 0.0052
 	title_lbl.font_size = 34
 	title_lbl.outline_size = 5
