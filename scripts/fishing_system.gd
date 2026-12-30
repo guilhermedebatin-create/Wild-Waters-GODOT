@@ -4,6 +4,9 @@ class_name FishingSystem
 signal fish_caught(species_name: String, length_cm: int, coins_earned: int, is_record: bool)
 signal state_changed(state_name: String)
 signal battle_feedback(message: String)
+signal rank_up(new_lv: int, rank_name: String, bonus_coins: int)
+signal order_completed(order_title: String, is_story: bool)
+signal ether_rain_requested()
 
 const Catalog := preload("res://scripts/filgaia_catalog.gd")
 
@@ -29,15 +32,41 @@ var battle_combo_streak: int = 0
 var hooked_species: Dictionary = {}
 
 var coins: int = 120
-var caught_bag: Array = [] # Array of {id, name, type, length_cm, weight_kg, value}
+var xp: int = 0
+var rank_lv: int = 1
+var story_step: int = 0
+var order_id: String = "c1_canal"
+var order_prog: int = 0
+var order_done: bool = false
+var campaign_flags: Dictionary = {
+	"c7_riscafio": false,
+	"c7_cascudo": false,
+	"vesper_met": false,
+	"c9_amber": false,
+	"golem_awake": false,
+}
+var materials: Dictionary = {
+	"coffee_beans": 0,
+	"frontier_herbs": 0,
+	"ether_salt": 0,
+}
+var pantry: Dictionary = {}
+var camp_buff: String = ""
+
+var caught_bag: Array = [] # Array of {id, name, type, grade, length_cm, weight_kg, value}
 var records: Dictionary = {} # species name -> int length_cm
 var record_cm: Dictionary = {} # species name -> int length_cm
 
-# Equipamentos, Melhorias (6) & Artefato
+# Equipamentos, Melhorias (6), Progressão & Culinária
 var rods_catalog: Array[Dictionary] = []
 var lures_catalog: Array[Dictionary] = []
 var artifacts_catalog: Array[Dictionary] = []
 var upgrades_catalog: Array[Dictionary] = []
+var ranks_catalog: Array[Dictionary] = []
+var story_contracts: Array[Dictionary] = []
+var order_pool: Array[Dictionary] = []
+var materials_catalog: Array[Dictionary] = []
+var recipes_catalog: Array[Dictionary] = []
 var _all_species: Array[Dictionary] = []
 
 var owned_rods: Array[String] = ["bamboo"]
@@ -143,6 +172,11 @@ func setup(
 	lures_catalog = Catalog.get_lures()
 	artifacts_catalog = Catalog.get_artifacts()
 	upgrades_catalog = Catalog.get_upgrades()
+	ranks_catalog = Catalog.get_ranks()
+	story_contracts = Catalog.get_story_contracts()
+	order_pool = Catalog.get_order_pool()
+	materials_catalog = Catalog.get_ark_materials()
+	recipes_catalog = Catalog.get_campfire_recipes()
 	_all_species = Catalog.get_species()
 
 	_sfx_small_splash = _make_sfx(small_splash, -8.0)
@@ -178,6 +212,50 @@ func get_equipped_artifact() -> Dictionary:
 		return {}
 	return Catalog.find_by_id(artifacts_catalog, equipped_artifact_id)
 
+func get_rank_info() -> Dictionary:
+	var cur: Dictionary = ranks_catalog[0] if not ranks_catalog.is_empty() else {"lv": 1, "xp": 0, "name": "Aprendiz", "short": "Aprendiz", "coins": 0, "perk": ""}
+	var next_rk: Dictionary = {}
+	for r in ranks_catalog:
+		if xp >= int(r.get("xp", 0)):
+			cur = r
+		elif next_rk.is_empty():
+			next_rk = r
+	var prog: float = 1.0
+	if not next_rk.is_empty():
+		var cur_xp: int = int(cur.get("xp", 0))
+		var nxt_xp: int = int(next_rk.get("xp", 1))
+		prog = clampf(float(xp - cur_xp) / maxf(1.0, float(nxt_xp - cur_xp)), 0.0, 1.0)
+	return {"cur": cur, "next": next_rk, "prog": prog}
+
+func grant_xp(amount: int) -> Dictionary:
+	if amount <= 0:
+		return {"gained": 0, "leveled_up": false}
+	var prev_lv: int = rank_lv
+	xp += amount
+	var info: Dictionary = get_rank_info()
+	var cur: Dictionary = info["cur"]
+	var new_lv: int = int(cur.get("lv", 1))
+	rank_lv = new_lv
+	var bonus_coins: int = 0
+	if new_lv > prev_lv:
+		for r in ranks_catalog:
+			var rlv: int = int(r.get("lv", 1))
+			if rlv > prev_lv and rlv <= new_lv:
+				bonus_coins += int(r.get("coins", 0))
+		if bonus_coins > 0:
+			coins += bonus_coins
+		if new_lv >= 2:
+			sonar_enabled = true
+		if _sfx_chime_hi != null:
+			_sfx_chime_hi.pitch_scale = 1.25
+			_sfx_chime_hi.play()
+		emit_signal("rank_up", new_lv, str(cur.get("name", "")), bonus_coins)
+	return {"gained": amount, "leveled_up": new_lv > prev_lv, "new_lv": new_lv, "bonus_coins": bonus_coins}
+
+func get_shop_price(base_price: int) -> int:
+	var disc: float = 0.85 if rank_lv >= 6 else (0.90 if rank_lv >= 3 else 1.0)
+	return maxi(10, roundi(float(base_price) * disc))
+
 func get_bucket_max() -> int:
 	var caps: Array[int] = [5, 8, 12, 16, 20]
 	var lv: int = clampi(int(upgrades.get("bucket", 0)), 0, 4)
@@ -185,20 +263,26 @@ func get_bucket_max() -> int:
 
 func get_reel_mult() -> float:
 	var base: float = float(get_equipped_rod().get("reel_mult", 1.0))
-	return base * (1.0 + float(upgrades.get("reel", 0)) * 0.15)
+	var rank_b: float = 1.25 if rank_lv >= 6 else (1.15 if rank_lv >= 4 else 1.0)
+	return base * (1.0 + float(upgrades.get("reel", 0)) * 0.15) * rank_b
 
 func get_tension_mult() -> float:
 	var base: float = float(get_equipped_rod().get("tension_mult", 1.0))
-	return base * pow(0.88, float(upgrades.get("line", 0)))
+	var buff_m: float = 0.80 if camp_buff == "frontier_stew" else 1.0
+	return base * pow(0.88, float(upgrades.get("line", 0))) * buff_m
 
 func get_reaction_bonus() -> float:
-	return float(upgrades.get("line", 0)) * 0.15
+	var rank_b: float = 0.08 if rank_lv >= 4 else 0.0
+	var camp_b: float = 0.35 if camp_buff == "canyon_roast" else 0.0
+	return float(upgrades.get("line", 0)) * 0.15 + rank_b + camp_b
 
 func get_attract_mult() -> float:
-	return 1.0 + float(upgrades.get("lure", 0)) * 0.32
+	var rank_b: float = 1.10 if rank_lv >= 2 else 1.0
+	return (1.0 + float(upgrades.get("lure", 0)) * 0.32) * rank_b
 
 func get_value_mult() -> float:
-	return 1.0 + float(upgrades.get("value", 0)) * 0.20
+	var rank_b: float = 0.20 if rank_lv >= 6 else (0.10 if rank_lv >= 3 else 0.0)
+	return 1.0 + float(upgrades.get("value", 0)) * 0.20 + rank_b
 
 func get_sonar_range() -> float:
 	return 34.0 if int(upgrades.get("sonar", 0)) >= 1 else 22.0
@@ -216,7 +300,8 @@ func buy_upgrade(upg_key: String) -> Dictionary:
 	if cur_lv >= max_lv:
 		return {"ok": false, "msg": "%s já está no nível máximo!" % str(cfg["name"])}
 	var prices: Array = cfg.get("prices", [])
-	var price: int = int(prices[cur_lv]) if cur_lv < prices.size() else 9999
+	var raw_price: int = int(prices[cur_lv]) if cur_lv < prices.size() else 9999
+	var price: int = raw_price if upg_key == "sonar" else get_shop_price(raw_price)
 	if coins < price:
 		return {"ok": false, "msg": "Gella insuficiente! Precisa de %d Gella." % price}
 	coins -= price
@@ -237,7 +322,7 @@ func buy_or_equip_rod(rod_id: String) -> Dictionary:
 		if int(r.get("artifact_slots", 0)) > 0 and "voltaic_coil" in owned_artifacts and equipped_artifact_id == "":
 			equipped_artifact_id = "voltaic_coil"
 		return {"ok": true, "msg": "Equipou: %s (Alcance %.0fm)" % [str(r["name"]), float(r["max_dist"])]}
-	var price: int = int(r.get("price", 0))
+	var price: int = get_shop_price(int(r.get("price", 0)))
 	if coins < price:
 		return {"ok": false, "msg": "Gella insuficiente! Precisa de %d Gella." % price}
 	coins -= price
@@ -255,7 +340,7 @@ func buy_or_equip_lure(lure_id: String) -> Dictionary:
 		equipped_lure_id = lure_id
 		_refresh_bobber_tint()
 		return {"ok": true, "msg": "Isca equipada: %s (%s)" % [str(l["name"]), str(l["zone"])]}
-	var price: int = int(l.get("price", 0))
+	var price: int = get_shop_price(int(l.get("price", 0)))
 	if coins < price:
 		return {"ok": false, "msg": "Gella insuficiente! Precisa de %d Gella." % price}
 	coins -= price
@@ -266,7 +351,7 @@ func buy_or_equip_lure(lure_id: String) -> Dictionary:
 
 func buy_or_toggle_voltaic() -> Dictionary:
 	var art: Dictionary = artifacts_catalog[0]
-	var price: int = int(art.get("price", 180))
+	var price: int = get_shop_price(int(art.get("price", 180)))
 	var rod_slots: int = int(get_equipped_rod().get("artifact_slots", 0))
 	if not ("voltaic_coil" in owned_artifacts):
 		if coins < price:
@@ -281,6 +366,191 @@ func buy_or_toggle_voltaic() -> Dictionary:
 		return {"ok": false, "msg": "Vara de Bambu não possui slots! Equipe Filgaia, Vapor ou Runas."}
 	equipped_artifact_id = "" if equipped_artifact_id == "voltaic_coil" else "voltaic_coil"
 	return {"ok": true, "msg": ("Bobina Voltaica ATIVA [V]!" if equipped_artifact_id != "" else "Bobina Voltaica desativada.")}
+
+func buy_material(mat_id: String) -> Dictionary:
+	var cfg: Dictionary = Catalog.find_by_id(materials_catalog, mat_id)
+	if cfg.is_empty():
+		return {"ok": false, "msg": "Suprimento inválido."}
+	var price: int = get_shop_price(int(cfg.get("price", 60)))
+	if coins < price:
+		return {"ok": false, "msg": "Gella insuficiente! Precisa de %d Gella." % price}
+	coins -= price
+	materials[mat_id] = int(materials.get(mat_id, 0)) + 1
+	if _sfx_chime != null:
+		_sfx_chime.pitch_scale = 1.05
+		_sfx_chime.play()
+	return {"ok": true, "msg": "Comprou %s (x%d)!" % [str(cfg["name"]), int(materials[mat_id])]}
+
+func get_available_fish_qty(fish_id: String) -> int:
+	var qty: int = int(pantry.get(fish_id, 0))
+	for item in caught_bag:
+		if str((item as Dictionary).get("id", "")) == fish_id:
+			qty += 1
+	return qty
+
+func clear_camp_buff() -> void:
+	camp_buff = ""
+
+func get_camp_buff_name() -> String:
+	if camp_buff == "":
+		return ""
+	var r: Dictionary = Catalog.find_by_id(recipes_catalog, camp_buff)
+	return str(r.get("name", "")) if str(r.get("id", "")) == camp_buff else ""
+
+func cook_campfire_recipe(recipe_id: String) -> Dictionary:
+	var rec: Dictionary = Catalog.find_by_id(recipes_catalog, recipe_id)
+	if rec.is_empty() or str(rec.get("id", "")) != recipe_id:
+		return {"ok": false, "msg": "Receita inválida."}
+	var fid: String = str(rec["fish_id"])
+	var mid: String = str(rec["mat_id"])
+	if get_available_fish_qty(fid) <= 0 or int(materials.get(mid, 0)) <= 0:
+		return {"ok": false, "msg": "Requer 1x %s e 1x %s!" % [str(rec["fish_name"]), str(rec["mat_name"])]}
+	if int(pantry.get(fid, 0)) > 0:
+		pantry[fid] = int(pantry[fid]) - 1
+	else:
+		for i in range(caught_bag.size()):
+			if str((caught_bag[i] as Dictionary).get("id", "")) == fid:
+				caught_bag.remove_at(i)
+				break
+	materials[mid] = maxi(0, int(materials.get(mid, 0)) - 1)
+	camp_buff = recipe_id
+	if _sfx_chime_hi != null:
+		_sfx_chime_hi.pitch_scale = 1.18
+		_sfx_chime_hi.play()
+	if recipe_id == "ether_broth":
+		emit_signal("ether_rain_requested")
+	return {"ok": true, "msg": "%s preparado! %s" % [str(rec["name"]), str(rec["desc"])]}
+
+func get_current_order_def() -> Dictionary:
+	for c in story_contracts:
+		if str(c.get("id", "")) == order_id:
+			return c
+	for o in order_pool:
+		if str(o.get("id", "")) == order_id:
+			return o
+	return story_contracts[0] if not story_contracts.is_empty() else {}
+
+func _sync_special_contract() -> void:
+	var def: Dictionary = get_current_order_def()
+	if def.is_empty():
+		return
+	var oid: String = str(def.get("id", ""))
+	var was_done: bool = order_done
+	if oid == "c5_golem":
+		if bool(campaign_flags.get("golem_awake", false)):
+			order_prog = 1
+			order_done = true
+	elif oid == "c7_sonar":
+		order_prog = (1 if bool(campaign_flags.get("c7_riscafio", false)) else 0) + (1 if bool(campaign_flags.get("c7_cascudo", false)) else 0)
+		order_done = order_prog >= 2
+	elif oid == "c9_ambar":
+		order_prog = (1 if bool(campaign_flags.get("vesper_met", false)) else 0) + (1 if bool(campaign_flags.get("c9_amber", false)) else 0)
+		order_done = order_prog >= 2
+	if not was_done and order_done:
+		emit_signal("order_completed", str(def.get("title", "")), def.has("cap"))
+
+func notify_golem_awakened() -> void:
+	campaign_flags["golem_awake"] = true
+	_sync_special_contract()
+
+func notify_vesper_met() -> bool:
+	var first: bool = not bool(campaign_flags.get("vesper_met", false))
+	campaign_flags["vesper_met"] = true
+	if first:
+		grant_xp(50)
+	_sync_special_contract()
+	return first
+
+func _advance_order_on_catch(sid: String, stype: String, grade: String) -> void:
+	var def: Dictionary = get_current_order_def()
+	if def.is_empty():
+		return
+	var oid: String = str(def.get("id", ""))
+	if oid == "c7_sonar":
+		if sid == "riscafio":
+			campaign_flags["c7_riscafio"] = true
+		elif sid == "cascudo_campanario":
+			campaign_flags["c7_cascudo"] = true
+		_sync_special_contract()
+		return
+	if oid == "c9_ambar":
+		if sid == "coroa_de_ambar":
+			campaign_flags["c9_amber"] = true
+		_sync_special_contract()
+		return
+	if oid == "c5_golem":
+		return
+	if order_done:
+		return
+
+	var hit: bool = false
+	var is_night: bool = (_phase_idx == 3)
+	var is_big: bool = (grade == "Grande ★" or grade == "Troféu 👑")
+	var is_rare_type: bool = (stype == "ÚNICO" or stype == "LENDÁRIO")
+	match oid:
+		"c1_canal", "any_3":
+			hit = true
+		"c2_tecnica":
+			hit = (sid == "carp" or sid == "catfish")
+		"c3_noite", "night_2":
+			hit = is_night
+		"c4_grande", "grade_big":
+			hit = is_big
+		"c6_guardiao", "imag_1":
+			hit = is_rare_type
+		"c8_vidralume":
+			hit = (sid == "lucio_vidralume")
+		"catfish_1":
+			hit = (sid == "catfish")
+		"carp_1":
+			hit = (sid == "carp")
+		"bass_2":
+			hit = (sid == "bass" or sid == "dorado")
+
+	if hit:
+		var tgt: int = int(def.get("target", 1))
+		order_prog = mini(tgt, order_prog + 1)
+		if order_prog >= tgt:
+			order_done = true
+			emit_signal("order_completed", str(def.get("title", "")), def.has("cap"))
+
+func claim_order_reward() -> Dictionary:
+	var def: Dictionary = get_current_order_def()
+	if def.is_empty() or not order_done:
+		return {"ok": false, "msg": "Contrato ainda em andamento."}
+	var rew_coins: int = int(def.get("reward", 80))
+	var rew_xp: int = int(def.get("xp", 60))
+	coins += rew_coins
+	var was_story: bool = def.has("cap")
+	var title: String = str(def.get("title", ""))
+
+	if was_story and story_step < story_contracts.size():
+		story_step = maxi(story_step + 1, int(def.get("cap", story_step + 1)))
+		if story_step < story_contracts.size():
+			var next_c: Dictionary = story_contracts[story_step]
+			order_id = str(next_c["id"])
+			order_prog = 0
+			order_done = false
+			_sync_special_contract()
+		else:
+			order_id = str(order_pool[0]["id"])
+			order_prog = 0
+			order_done = false
+	else:
+		var candidates: Array[Dictionary] = []
+		for o in order_pool:
+			if str(o.get("id", "")) != order_id:
+				candidates.append(o)
+		var picked: Dictionary = candidates[randi() % candidates.size()] if not candidates.is_empty() else order_pool[0]
+		order_id = str(picked["id"])
+		order_prog = 0
+		order_done = false
+
+	grant_xp(rew_xp)
+	if _sfx_chime_hi != null:
+		_sfx_chime_hi.pitch_scale = 1.2
+		_sfx_chime_hi.play()
+	return {"ok": true, "msg": "Contrato '%s' resgatado! +%d Gella  •  +%d XP" % [title, rew_coins, rew_xp]}
 
 func _refresh_bobber_tint() -> void:
 	if _bobber_mat != null:
@@ -1070,6 +1340,8 @@ func _find_best_fish_for_cast(target: Vector3) -> int:
 			sc += 2.2
 		if _weather_idx == 2 and str(sp.get("type", "")) in ["ÚNICO", "LENDÁRIO"]:
 			sc += 3.2
+		if camp_buff == "ether_broth" and str(sp.get("type", "")) in ["ÚNICO", "LENDÁRIO"]:
+			sc += 5.5
 		if trait_kind == "DEEP_VIBRATION" and str(sp.get("type", "")) in ["ÚNICO", "LENDÁRIO"]:
 			sc += 2.6
 		elif trait_kind == "TRIGGER_PREDATOR" and str(sp.get("type", "")) == "COMUM":
@@ -1107,15 +1379,20 @@ func _finish_catch() -> void:
 	var stype: String = str(sp.get("type", "COMUM"))
 	var min_c: int = int(sp.get("min_cm", 25))
 	var max_c: int = int(sp.get("max_cm", 52))
-	var len_cm: int = randi_range(min_c, max_c)
+	var base_ratio: float = randf()
+	if rank_lv >= 5 and randf() < 0.25:
+		base_ratio = minf(1.0, base_ratio + 0.18)
+	var len_cm: int = clampi(roundi(lerpf(float(min_c), float(max_c), base_ratio)), min_c, max_c)
 	var ratio: float = float(len_cm - min_c) / maxf(1.0, float(max_c - min_c))
 	var wt_kg: float = snappedf(lerpf(float(sp.get("min_kg", 0.4)), float(sp.get("max_kg", 2.1)), ratio), 0.01)
+	var grade: String = "Troféu 👑" if ratio >= 0.88 else ("Grande ★" if ratio >= 0.64 else "Normal")
 	var base_val: float = float(sp.get("val", 45)) + ratio * float(sp.get("val", 45)) * 0.45
 	var val: int = roundi(base_val * get_value_mult())
 
+	var is_new_sp: bool = not records.has(sname)
 	var prev_rec: int = int(record_cm.get(sname, 0))
-	var is_rec: bool = len_cm > prev_rec
-	if is_rec:
+	var is_rec: bool = not is_new_sp and len_cm > prev_rec
+	if is_new_sp or len_cm > prev_rec:
 		record_cm[sname] = len_cm
 		records[sname] = len_cm
 	if caught_bag.size() < get_bucket_max():
@@ -1123,12 +1400,22 @@ func _finish_catch() -> void:
 			"id": sid,
 			"name": sname,
 			"type": stype,
+			"grade": grade,
 			"length_cm": len_cm,
 			"weight_kg": wt_kg,
 			"value": val
 		})
+
+	var grade_xp: int = 24 if grade == "Troféu 👑" else (10 if grade == "Grande ★" else 0)
+	var type_xp: int = 65 if stype == "LENDÁRIO" else (28 if stype == "ÚNICO" else (12 if stype == "RARO" else 0))
+	var xp_gain: int = 22 + grade_xp + type_xp + (40 if is_new_sp else 0) + (15 if is_rec else 0)
+	if wait_tech_level > 0 or battle_combo_streak >= 3:
+		xp_gain = roundi(float(xp_gain) * 1.20)
+	grant_xp(xp_gain)
+	_advance_order_on_catch(sid, stype, grade)
+
 	if _sfx_chime != null:
-		_sfx_chime.pitch_scale = 1.12 if is_rec else 1.0
+		_sfx_chime.pitch_scale = 1.12 if (is_rec or is_new_sp) else 1.0
 		_sfx_chime.play()
 	var b_snd: AudioStreamPlayer = _sfx_bucket_alt if (randi() % 2 == 1 and _sfx_bucket_alt != null) else _sfx_bucket
 	if b_snd != null:
@@ -1142,6 +1429,9 @@ func sell_all_bag() -> Dictionary:
 	for item in caught_bag:
 		var it: Dictionary = item
 		total += int(it.get("value", 0))
+		var fid: String = str(it.get("id", ""))
+		if fid != "":
+			pantry[fid] = int(pantry.get(fid, 0)) + 1
 	coins += total
 	caught_bag.clear()
 	if count > 0 and _sfx_bucket != null:

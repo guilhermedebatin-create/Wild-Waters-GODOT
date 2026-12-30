@@ -137,6 +137,7 @@ var _shop_gear_box: VBoxContainer
 var _info_panel: PanelContainer
 var _info_title_label: Label
 var _info_body_label: Label
+var _info_actions_box: VBoxContainer
 var _shipyard_action_btn: Button
 
 const CAMERA_PRESETS := [
@@ -1091,6 +1092,9 @@ func _setup_gameplay_systems() -> void:
 	)
 	_fishing.fish_caught.connect(_on_fish_caught)
 	_fishing.battle_feedback.connect(_on_battle_feedback)
+	_fishing.rank_up.connect(_on_rank_up)
+	_fishing.order_completed.connect(_on_order_completed)
+	_fishing.ether_rain_requested.connect(_on_ether_rain_requested)
 
 func _make_weather_particles(amt: int, col: Color, drop_size: Vector3, box_ext: Vector3, grav: Vector3, life: float, vel_min: float, vel_max: float) -> CPUParticles3D:
 	var em := CPUParticles3D.new()
@@ -1153,8 +1157,24 @@ func _on_fish_caught(species_name: String, length_cm: int, coins_earned: int, is
 func _on_golem_awakened() -> void:
 	if _fishing != null:
 		_fishing.set_world_conditions(_phase_idx, true, _weather_idx)
+		_fishing.notify_golem_awakened()
 	_toast_text = "O Golem Ancestral despertou! Guardião Abissal liberado no lago."
 	_toast_timer = 4.5
+
+func _on_rank_up(new_lv: int, rank_name: String, bonus_coins: int) -> void:
+	var coin_txt: String = " (+%d Gella)" % bonus_coins if bonus_coins > 0 else ""
+	_toast_text = "NOVA PATENTE Nv.%d: %s!%s" % [new_lv, rank_name, coin_txt]
+	_toast_timer = 4.4
+
+func _on_order_completed(order_title: String, is_story: bool) -> void:
+	var prefix: String = "CONTRATO CONCLUÍDO" if is_story else "ENCOMENDA PRONTA"
+	_toast_text = "%s: '%s'! Fale com o ARK para resgatar." % [prefix, order_title]
+	_toast_timer = 4.2
+
+func _on_ether_rain_requested() -> void:
+	_apply_weather(2)
+	_toast_text = "Chuva de Éter invocada pelo Caldo Real de Éter!"
+	_toast_timer = 3.8
 
 func _on_cinematic_focus(target_pos: Vector3, active: bool) -> void:
 	_cinematic_active = active
@@ -1390,12 +1410,22 @@ func _setup_hud() -> void:
 	i_scroll.custom_minimum_size = Vector2(600, 320)
 	i_vb.add_child(i_scroll)
 
+	var i_content_vb: VBoxContainer = VBoxContainer.new()
+	i_content_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	i_content_vb.add_theme_constant_override("separation", 10)
+	i_scroll.add_child(i_content_vb)
+
 	_info_body_label = Label.new()
 	_info_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_info_body_label.custom_minimum_size = Vector2(580, 0)
 	_info_body_label.add_theme_color_override("font_color", Color(0.95, 0.93, 0.86))
 	_info_body_label.add_theme_font_size_override("font_size", 14)
-	i_scroll.add_child(_info_body_label)
+	i_content_vb.add_child(_info_body_label)
+
+	_info_actions_box = VBoxContainer.new()
+	_info_actions_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_info_actions_box.add_theme_constant_override("separation", 6)
+	i_content_vb.add_child(_info_actions_box)
 
 	var i_hb: HBoxContainer = HBoxContainer.new()
 	i_hb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1423,8 +1453,12 @@ func _refresh_shop_text() -> void:
 	var art: Dictionary = _fishing.get_equipped_artifact()
 	var art_str: String = str(art.get("name", "Nenhum")) if not art.is_empty() else "Nenhum"
 	var bag_max: int = _fishing.get_bucket_max()
-	var txt: String = "Saldo: %d Gella   |   Balde: %d/%d peixe(s)   |   Vara: %s   |   Isca: %s   |   Artefato: %s\n" % [
-		_fishing.coins, _fishing.caught_bag.size(), bag_max, str(rod.get("short", "Bambu")), str(lure.get("short", "Popper")), art_str
+	var rk_info: Dictionary = _fishing.get_rank_info()
+	var rk_cur: Dictionary = rk_info["cur"]
+	var disc_txt: String = " (-15% Loja!)" if _fishing.rank_lv >= 6 else (" (-10% Loja!)" if _fishing.rank_lv >= 3 else "")
+	var txt: String = "Saldo: %d Gella   |   Patente Nv.%d (%s%s)   |   Balde: %d/%d   |   Vara: %s   |   Isca: %s   |   Artefato: %s\n" % [
+		_fishing.coins, _fishing.rank_lv, str(rk_cur.get("short", "Aprendiz")), disc_txt,
+		_fishing.caught_bag.size(), bag_max, str(rod.get("short", "Bambu")), str(lure.get("short", "Popper")), art_str
 	]
 	if not _fishing.caught_bag.is_empty():
 		var total_v: int = 0
@@ -1433,7 +1467,7 @@ func _refresh_shop_text() -> void:
 		var full_note: String = "  (BALDE CHEIO!)" if _fishing.caught_bag.size() >= bag_max else ""
 		txt += "Balde pronto para venda: +%d Gella%s" % [total_v, full_note]
 	else:
-		txt += "Pesque com [Q] + Mouse para encher o balde e comprar varas/iscas/melhorias!"
+		txt += "Pesque com [Q] + Mouse para encher o balde e comprar varas, iscas, melhorias e suprimentos!"
 	_shop_info_label.text = txt
 
 	if _shop_gear_box == null:
@@ -1450,13 +1484,31 @@ func _refresh_shop_text() -> void:
 		var cur_lv: int = int(_fishing.upgrades.get(ukey, 0))
 		var max_lv: int = int(u["max"])
 		var prices: Array = u.get("prices", [])
-		var tag_u: String = "[MÁXIMO %d/%d]" % [cur_lv, max_lv] if cur_lv >= max_lv else "[Nv.%d/%d • %d Gella]" % [cur_lv, max_lv, int(prices[cur_lv])]
+		var next_p: int = 0
+		if cur_lv < max_lv and cur_lv < prices.size():
+			var raw_p: int = int(prices[cur_lv])
+			next_p = raw_p if ukey == "sonar" else _fishing.get_shop_price(raw_p)
+		var tag_u: String = "[MÁXIMO %d/%d]" % [cur_lv, max_lv] if cur_lv >= max_lv else "[Nv.%d/%d • %d Gella]" % [cur_lv, max_lv, next_p]
 		var btn_u: Button = Button.new()
 		btn_u.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		btn_u.disabled = (cur_lv >= max_lv)
 		btn_u.text = "%s  %s — %s" % [tag_u, str(u["name"]), str(u["desc"])]
 		btn_u.pressed.connect(func() -> void: _on_shop_buy_upgrade(ukey))
 		_shop_gear_box.add_child(btn_u)
+
+	var sec_mats: Label = Label.new()
+	sec_mats.text = "-- SUPRIMENTOS DA FOGUEIRA (3) --"
+	sec_mats.add_theme_color_override("font_color", Color(1.0, 0.72, 0.42))
+	_shop_gear_box.add_child(sec_mats)
+	for m in _fishing.materials_catalog:
+		var mid: String = str(m["id"])
+		var qty: int = int(_fishing.materials.get(mid, 0))
+		var m_price: int = _fishing.get_shop_price(int(m["price"]))
+		var btn_m: Button = Button.new()
+		btn_m.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn_m.text = "[Comprar %d Gella | Tem: %d]  %s — %s" % [m_price, qty, str(m["name"]), str(m["desc"])]
+		btn_m.pressed.connect(func() -> void: _on_shop_buy_material(mid))
+		_shop_gear_box.add_child(btn_m)
 
 	var sec_rods: Label = Label.new()
 	sec_rods.text = "-- VARAS DE PESCA (4) --"
@@ -1468,7 +1520,8 @@ func _refresh_shop_text() -> void:
 		var eq: bool = rid == _fishing.equipped_rod_id
 		var btn: Button = Button.new()
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		var tag: String = "[EQUIPADA]" if eq else ("[Equipar]" if owned else "[Comprar %d Gella]" % int(r["price"]))
+		var r_price: int = _fishing.get_shop_price(int(r["price"]))
+		var tag: String = "[EQUIPADA]" if eq else ("[Equipar]" if owned else "[Comprar %d Gella]" % r_price)
 		btn.text = "%s  %s — %s" % [tag, str(r["name"]), str(r["desc"])]
 		btn.pressed.connect(func() -> void: _on_shop_buy_rod(rid))
 		_shop_gear_box.add_child(btn)
@@ -1483,7 +1536,8 @@ func _refresh_shop_text() -> void:
 		var eq_l: bool = lid == _fishing.equipped_lure_id
 		var btn_l: Button = Button.new()
 		btn_l.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		var tag_l: String = "[EQUIPADA]" if eq_l else ("[Equipar]" if owned_l else "[Comprar %d Gella]" % int(l["price"]))
+		var l_price: int = _fishing.get_shop_price(int(l["price"]))
+		var tag_l: String = "[EQUIPADA]" if eq_l else ("[Equipar]" if owned_l else "[Comprar %d Gella]" % l_price)
 		btn_l.text = "%s  %s (%s) — %s" % [tag_l, str(l["name"]), str(l["trait_badge"]), str(l["desc"])]
 		btn_l.pressed.connect(func() -> void: _on_shop_buy_lure(lid))
 		_shop_gear_box.add_child(btn_l)
@@ -1497,13 +1551,21 @@ func _refresh_shop_text() -> void:
 	var art_eq: bool = _fishing.equipped_artifact_id == "voltaic_coil"
 	var btn_a: Button = Button.new()
 	btn_a.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	var tag_a: String = "[ATIVA]" if art_eq else ("[Equipar]" if art_owned else "[Comprar %d Gella]" % int(art_d["price"]))
+	var a_price: int = _fishing.get_shop_price(int(art_d["price"]))
+	var tag_a: String = "[ATIVA]" if art_eq else ("[Equipar]" if art_owned else "[Comprar %d Gella]" % a_price)
 	btn_a.text = "%s  %s — %s" % [tag_a, str(art_d["name"]), str(art_d["desc"])]
 	btn_a.pressed.connect(_on_shop_toggle_voltaic)
 	_shop_gear_box.add_child(btn_a)
 
 func _on_shop_buy_upgrade(upg_key: String) -> void:
 	var res: Dictionary = _fishing.buy_upgrade(upg_key)
+	_toast_text = str(res.get("msg", ""))
+	_toast_timer = 3.2
+	_refresh_shop_text()
+	_refresh_hud()
+
+func _on_shop_buy_material(mat_id: String) -> void:
+	var res: Dictionary = _fishing.buy_material(mat_id)
 	_toast_text = str(res.get("msg", ""))
 	_toast_timer = 3.2
 	_refresh_shop_text()
@@ -1534,10 +1596,10 @@ func _on_sell_bag_pressed() -> void:
 	var cnt: int = int(res.get("count", 0))
 	var tot: int = int(res.get("total", 0))
 	if cnt > 0:
-		_toast_text = "Vendeu %d peixe(s) por +%d Gella!" % [cnt, tot]
-		_toast_timer = 3.5
+		_toast_text = "Vendeu %d peixe(s) por +%d Gella (guardados na despensa da fogueira)!" % [cnt, tot]
+		_toast_timer = 3.6
 	else:
-		_toast_text = "Nenhum peixe na sacola para vender."
+		_toast_text = "Nenhum peixe no balde para vender."
 		_toast_timer = 2.5
 	_refresh_shop_text()
 
@@ -1552,6 +1614,9 @@ func _open_info_modal(title: String, body: String, show_shipyard: bool = false) 
 		_info_title_label.text = title
 	if _info_body_label != null:
 		_info_body_label.text = body
+	if _info_actions_box != null:
+		for ch in _info_actions_box.get_children():
+			ch.queue_free()
 	if _shipyard_action_btn != null:
 		_shipyard_action_btn.visible = show_shipyard
 		if show_shipyard and _boat_ctrl != null:
@@ -1599,16 +1664,20 @@ func _get_context_action() -> Dictionary:
 		return {"action": "BOARD", "label": "[E] Embarcar no Barco   |   [Q] Pescar do Píer"}
 	var shop_p: Vector3 = _bait_shop.get_interact_world_pos() if _bait_shop != null else Vector3(9.4, 1.3, -2.6)
 	if Vector2(_player.pos.x - shop_p.x, _player.pos.z - shop_p.z).length() < 3.2:
-		return {"action": "SHOP", "label": "[E] Loja de Iscas (Vender Peixes & Recordes)"}
+		return {"action": "SHOP", "label": "[E] Loja de Iscas (Vender Peixes & Equipamentos)"}
+	var cf_p: Vector3 = _campfire_node.global_position if (_campfire_node != null and _campfire_node.is_inside_tree()) else Vector3(5.4659, 1.32, 5.8466)
+	if Vector2(_player.pos.x - cf_p.x, _player.pos.z - cf_p.z).length() < 2.55:
+		return {"action": "CAMPFIRE", "label": "[E] Fogueira do Acampamento (Descansar & Culinária)"}
 	var house_p: Vector3 = _player_house.get_interact_world_pos() if _player_house != null else Vector3(9.8, 1.3, 6.2)
 	if Vector2(_player.pos.x - house_p.x, _player.pos.z - house_p.z).length() < 3.1:
 		return {"action": "REST", "label": "[E] Descansar na Casa (Mudar Dia / Tarde / Noite)"}
 	var ark_p: Vector3 = _ark_node.get_interact_world_pos() if _ark_node != null else CampLandmarks.ARK_POS
 	if Vector2(_player.pos.x - ark_p.x, _player.pos.z - ark_p.z).length() < 2.8:
-		return {"action": "ARK", "label": "[E] Falar com ARK (Golem de Missões)"}
+		var ark_lbl: String = "[E] Falar com ARK (Resgatar Recompensa!)" if (_fishing != null and _fishing.order_done) else "[E] Falar com ARK (Patente & Contratos)"
+		return {"action": "ARK", "label": ark_lbl}
 	var vesp_p: Vector3 = _vesper_node.get_interact_world_pos() if _vesper_node != null else CampLandmarks.VESPER_POS
 	if Vector2(_player.pos.x - vesp_p.x, _player.pos.z - vesp_p.z).length() < 2.7:
-		return {"action": "VESPER", "label": "[E] Falar com Vesper (Cartógrafo)"}
+		return {"action": "VESPER", "label": "[E] Falar com Vesper (Cartógrafo & Pistas)"}
 	var best_p: Vector3 = _bestiary_node.get_interact_world_pos() if _bestiary_node != null else CampLandmarks.BESTIARY_POS
 	if Vector2(_player.pos.x - best_p.x, _player.pos.z - best_p.z).length() < 2.6:
 		return {"action": "BESTIARY", "label": "[E] Consultar Estante do Bestiário"}
@@ -1631,12 +1700,21 @@ func _refresh_hud() -> void:
 	var lure_s: String = str(_fishing.get_equipped_lure().get("short", "Popper"))
 	var total_sp: int = _fishing.get_species_catalog().size()
 	var bag_max: int = _fishing.get_bucket_max()
+	var rk_cur: Dictionary = _fishing.get_rank_info()["cur"]
+	var odef: Dictionary = _fishing.get_current_order_def()
+	var ord_txt: String = ""
+	if not odef.is_empty():
+		var otgt: int = int(odef.get("target", 1))
+		ord_txt = "  |  Contrato: [ARK!]" if _fishing.order_done else "  |  %s (%d/%d)" % [str(odef.get("title", "Contrato")), _fishing.order_prog, otgt]
+	var buff_name: String = _fishing.get_camp_buff_name()
+	var buff_txt: String = "  |  Buff: %s" % buff_name if buff_name != "" else ""
 	_hud_label.text = (
-		"WILD WATERS • FILGAIA  |  %d Gella  |  Balde: %d/%d  |  Bestiário: %d/%d  |  Tábuas: %d/6  |  Frag: %d/10  |  FPS: %d\n"
-		+ "Vara: %s  |  Isca: %s  |  Modo: %s  |  [Q] Vara  |  [G] Equipamento  |  [X] Sonar  |  [T] %s  |  [K] %s  |  [C] %s"
+		"WILD WATERS • FILGAIA  |  Nv.%d %s (%d XP)  |  %d Gella  |  Balde: %d/%d  |  Bestiário: %d/%d  |  Tábuas: %d/6  |  Frag: %d/10\n"
+		+ "Vara: %s  |  Isca: %s  |  Modo: %s%s%s  |  [Q] Vara  [G] Loja  [X] Sonar  [T] %s  [K] %s  [C] %s  (%d FPS)"
 	) % [
-		_fishing.coins, _fishing.caught_bag.size(), bag_max, _fishing.records.size(), total_sp,
-		pl_cnt, fr_cnt, Engine.get_frames_per_second(), rod_s, lure_s, mode_str, phases[_phase_idx], weathers[_weather_idx], cam_str
+		_fishing.rank_lv, str(rk_cur.get("short", "Aprendiz")), _fishing.xp, _fishing.coins,
+		_fishing.caught_bag.size(), bag_max, _fishing.records.size(), total_sp, pl_cnt, fr_cnt,
+		rod_s, lure_s, mode_str, ord_txt, buff_txt, phases[_phase_idx], weathers[_weather_idx], cam_str, Engine.get_frames_per_second()
 	]
 
 	# Depth Sonar Panel
@@ -1888,33 +1966,18 @@ func _handle_interact_key() -> void:
 		if _shop_panel != null:
 			_shop_panel.visible = true
 	elif act == "REST":
+		if _fishing != null:
+			_fishing.clear_camp_buff()
 		_apply_time_phase(_phase_idx + 1)
 		var phases := ["Amanhecer", "Dia Dourado", "Entardecer WA3", "Noite na Fronteira"]
 		_toast_text = "Descansou na casa — Horário: %s" % phases[_phase_idx]
 		_toast_timer = 2.8
+	elif act == "CAMPFIRE":
+		_open_campfire_modal()
 	elif act == "ARK":
-		var disc: int = _fishing.records.size()
-		var tot_sp: int = _fishing.get_species_catalog().size()
-		var pl_cnt: int = _lake_props.planks_collected if _lake_props != null else 0
-		var fr_cnt: int = _lake_props.fragments_collected if _lake_props != null else 0
-		var body_ark: String = (
-			"ARK: \"Sistemas ancestrais operantes! Detectei vida marinha e relíquias antigas nesta bacia.\"\n\n"
-			+ "Missões do Cânion:\n"
-			+ "  1. Bestiário: %d/%d espécies registradas\n"
-			+ "  2. Tábuas Flutuantes: %d/6 coletadas de barco\n"
-			+ "  3. Fragmentos do Passado: %d/10 recuperados\n"
-			+ "  4. Acione a Alavanca no canal noroeste para liberar o Guardião Abissal!"
-		) % [disc, tot_sp, pl_cnt, fr_cnt]
-		_open_info_modal("ARK • Golem Guardião das Missões", body_ark)
+		_open_ark_modal()
 	elif act == "VESPER":
-		var body_vesper: String = (
-			"Vesper: \"O lago foi mapeado em toda sua extensão!\"\n\n"
-			+ "- Norte: Cachoeira Ancestral (requer Barco Turbo com 2 turbinas).\n"
-			+ "- Noroeste: Plataforma da Alavanca e o Golem adormecido nas profundezas.\n"
-			+ "- Sul: Os dois Pilares do Portal para o Santuário do Sino.\n"
-			+ "- Lagoa: 6 Tábuas flutuantes e 10 Cristais Fragmentos espalhados!"
-		)
-		_open_info_modal("Vesper • Posto de Cartografia", body_vesper)
+		_open_vesper_modal()
 	elif act == "BESTIARY":
 		var cat: Array = _fishing.get_species_catalog()
 		var btxt: String = "Espécies catalogadas em Filgaia (%d/%d):\n\n" % [_fishing.records.size(), cat.size()]
@@ -1942,6 +2005,161 @@ func _handle_interact_key() -> void:
 			+ "Use o botão abaixo (ou a tecla [B] a qualquer momento) para alternar entre o Barco Artesanal e o Barco Turbo!"
 		) % [pl_cnt, fr_cnt, st_str]
 		_open_info_modal("ESTALEIRO DO CÂNION", sbody, true)
+
+func _open_ark_modal() -> void:
+	if _fishing == null:
+		return
+	var rk_info: Dictionary = _fishing.get_rank_info()
+	var rk_cur: Dictionary = rk_info["cur"]
+	var rk_next: Dictionary = rk_info["next"]
+	var next_xp_txt: String = "MÁXIMO!" if rk_next.is_empty() else "%d/%d XP (próx: Nv.%d %s)" % [_fishing.xp, int(rk_next.get("xp", 0)), int(rk_next.get("lv", 6)), str(rk_next.get("short", ""))]
+	var odef: Dictionary = _fishing.get_current_order_def()
+	var o_tag: String = "Contrato Cap.%d/9" % int(odef.get("cap", 1)) if odef.has("cap") else "Encomenda Repetível"
+	var o_prog_txt: String = "%d/%d" % [_fishing.order_prog, int(odef.get("target", 1))]
+	if _fishing.order_done:
+		o_prog_txt += "  ✓ PRONTO P/ RESGATE!"
+	var disc: int = _fishing.records.size()
+	var tot_sp: int = _fishing.get_species_catalog().size()
+	var pl_cnt: int = _lake_props.planks_collected if _lake_props != null else 0
+	var fr_cnt: int = _lake_props.fragments_collected if _lake_props != null else 0
+	var intro_line: String = str(odef.get("ark_intro", "Sistemas ancestrais operantes! Traga novas capturas do cânion."))
+	var body_ark: String = (
+		"ARK: \"%s\"\n\n"
+		+ "-- PATENTE DO PESCADOR --\n"
+		+ "  Nv.%d %s  |  %s\n"
+		+ "  Vantagem: %s\n\n"
+		+ "-- %s: %s --\n"
+		+ "  %s\n"
+		+ "  Progresso: %s  |  Recompensa: +%d Gella  •  +%d XP\n\n"
+		+ "-- EXPLORAÇÃO DA ÁREA 1.0 --\n"
+		+ "  • Bestiário: %d/%d espécies   |   Tábuas: %d/6   |   Fragmentos: %d/10"
+	) % [
+		intro_line,
+		_fishing.rank_lv, str(rk_cur.get("name", "")), next_xp_txt, str(rk_cur.get("perk", "")),
+		o_tag.to_upper(), str(odef.get("title", "")), str(odef.get("desc", "")),
+		o_prog_txt, int(odef.get("reward", 80)), int(odef.get("xp", 60)),
+		disc, tot_sp, pl_cnt, fr_cnt
+	]
+	_open_info_modal("ARK • Golem Guardião das Missões", body_ark)
+	if _info_actions_box != null and _fishing.order_done:
+		var claim_btn := Button.new()
+		claim_btn.text = "🎁 Resgatar Recompensa (+%d Gella • +%d XP)" % [int(odef.get("reward", 80)), int(odef.get("xp", 60))]
+		claim_btn.pressed.connect(func() -> void:
+			var res: Dictionary = _fishing.claim_order_reward()
+			_toast_text = str(res.get("msg", ""))
+			_toast_timer = 3.8
+			_refresh_hud()
+			_open_ark_modal()
+		)
+		_info_actions_box.add_child(claim_btn)
+
+func _open_vesper_modal() -> void:
+	if _fishing == null:
+		return
+	var first_met: bool = _fishing.notify_vesper_met()
+	var met_note: String = "  (✓ Pista registrada! +50 XP de exploração)" if first_met else "  (✓ Pista já anotada no contrato)"
+	var body_vesper: String = (
+		"Vesper: \"Boas águas, viajante! Mapeamos toda a Bacia do Cânion 1.0 e suas correntes ocultas.\"%s\n\n"
+		+ "-- PISTAS DE CARTOGRAFIA & FAUNA --\n"
+		+ "• Coroa de Âmbar (ÚNICO): surge no Abismo Oeste ao Entardecer (Golden Hour) ou sob Chuva de Éter.\n"
+		+ "• Amanhecer: Riscafio Solar, Lambari & Truta Cobre-Íris ficam mais ativos na corredeira.\n"
+		+ "• Noite: Enguia-Runa, Pirarucu Couraçado & Peixe-Lanterna Abissal emergem das profundezas.\n\n"
+		+ "-- ROTAS DO LAGO --\n"
+		+ "• Norte: Cachoeira Ancestral (requer Barco Turbo com 2 turbinas).\n"
+		+ "• Noroeste: Plataforma da Alavanca para despertar o Golem e liberar o Guardião Abissal.\n"
+		+ "• Sul: Os dois Pilares do Portal para o Santuário do Sino (Área 1.1).\n"
+		+ "• Bacia: 6 Tábuas Flutuantes & 10 Cristais Fragmentos do Passado."
+	) % met_note
+	_open_info_modal("Vesper • Posto de Cartografia", body_vesper)
+	if _info_actions_box != null and _phase_idx != 2:
+		var dusk_btn := Button.new()
+		dusk_btn.text = "🌇 Aguardar Entardecer (Ativar Golden Hour p/ Coroa de Âmbar)"
+		dusk_btn.pressed.connect(func() -> void:
+			_fishing.clear_camp_buff()
+			_apply_time_phase(2)
+			_toast_text = "Entardecer Dourado WA3! Coroa de Âmbar & Lúcio ativos."
+			_toast_timer = 3.2
+			_close_info_modal()
+		)
+		_info_actions_box.add_child(dusk_btn)
+
+func _open_campfire_modal() -> void:
+	if _fishing == null:
+		return
+	var phases := ["Amanhecer", "Dia Dourado", "Entardecer WA3", "Noite na Fronteira"]
+	var fauna_hints := [
+		"Riscafio Solar, Lambari, Truta & Lúcio de Vidralume ficam mais ativos ao nascer do sol!",
+		"Dourado Áureo & Tilápia dominam as corredeiras sob o sol forte do cânion.",
+		"Golden Hour! Coroa de Âmbar, Lúcio de Vidralume & Robalo atacam com força!",
+		"Sob o luar emergem Enguia-Runa, Pirarucu Couraçado, Bagre & Peixe-Lanterna Abissal!"
+	]
+	var buff_str: String = _fishing.get_camp_buff_name()
+	var buff_line: String = buff_str if buff_str != "" else "Nenhum (escolha 1 receita abaixo — dura até o próximo descanso)"
+	var body_cf: String = (
+		"Horário Atual: %s\n"
+		+ "Dica da Fauna: %s\n"
+		+ "Bônus Culinário Ativo: %s\n\n"
+		+ "Descanse abaixo para escolher o turno ou prepare uma receita usando peixes (balde/despensa) + suprimentos da Loja:"
+	) % [phases[_phase_idx], fauna_hints[_phase_idx], buff_line]
+	_open_info_modal("🔥 Fogueira do Acampamento • Descanso & Culinária", body_cf)
+	if _info_actions_box == null:
+		return
+
+	var lbl_ph := Label.new()
+	lbl_ph.text = "-- ESCOLHER HORÁRIO DO CÂNION (limpa bônus ativo) --"
+	lbl_ph.add_theme_color_override("font_color", Color(0.98, 0.84, 0.42))
+	_info_actions_box.add_child(lbl_ph)
+
+	var ph_row := HBoxContainer.new()
+	ph_row.add_theme_constant_override("separation", 8)
+	_info_actions_box.add_child(ph_row)
+	for i in range(phases.size()):
+		var idx: int = i
+		var pb := Button.new()
+		pb.text = ("✓ " + phases[idx]) if idx == _phase_idx else phases[idx]
+		pb.disabled = (idx == _phase_idx)
+		pb.pressed.connect(func() -> void:
+			_fishing.clear_camp_buff()
+			_apply_time_phase(idx)
+			_toast_text = "Descansou na fogueira — Horário: %s" % phases[idx]
+			_toast_timer = 2.8
+			_open_campfire_modal()
+		)
+		ph_row.add_child(pb)
+
+	var lbl_cook := Label.new()
+	lbl_cook.text = "-- CULINÁRIA DE ACAMPAMENTO (3 RECEITAS) --"
+	lbl_cook.add_theme_color_override("font_color", Color(0.58, 0.96, 0.72))
+	_info_actions_box.add_child(lbl_cook)
+
+	for rec in _fishing.recipes_catalog:
+		var rid: String = str(rec["id"])
+		var fqty: int = _fishing.get_available_fish_qty(str(rec["fish_id"]))
+		var mqty: int = int(_fishing.materials.get(str(rec["mat_id"]), 0))
+		var is_active: bool = (_fishing.camp_buff == rid)
+		var can_cook: bool = (fqty > 0 and mqty > 0)
+		var rbtn := Button.new()
+		rbtn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		rbtn.disabled = is_active
+		var status_tag: String = "[ATIVO]" if is_active else ("[Cozinhar]" if can_cook else "[Falta item]")
+		rbtn.text = "%s  %s — %s (%s: %d/1 • %s: %d/1)" % [
+			status_tag, str(rec["name"]), str(rec["desc"]),
+			str(rec["fish_name"]), fqty, str(rec["mat_name"]), mqty
+		]
+		rbtn.pressed.connect(func() -> void:
+			var res: Dictionary = _fishing.cook_campfire_recipe(rid)
+			_toast_text = str(res.get("msg", ""))
+			_toast_timer = 3.6
+			_refresh_hud()
+			_open_campfire_modal()
+		)
+		_info_actions_box.add_child(rbtn)
+
+	if _phase_idx == 2 or _phase_idx == 3:
+		var vbtn := Button.new()
+		vbtn.text = "🧭 Falar com Vesper (Pistas do Cartógrafo)"
+		vbtn.pressed.connect(func() -> void: _open_vesper_modal())
+		_info_actions_box.add_child(vbtn)
 
 func _face_player_to_aim() -> void:
 	if _player == null or _fishing == null or not _fishing.is_aim_valid():

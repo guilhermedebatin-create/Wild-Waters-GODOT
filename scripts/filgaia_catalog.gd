@@ -232,6 +232,114 @@ static func get_upgrades() -> Array[Dictionary]:
 		},
 	]
 
+static func get_ranks() -> Array[Dictionary]:
+	return [
+		{"lv": 1, "xp": 0,    "name": "Aprendiz do Cânion",   "short": "Aprendiz",    "coins": 0,   "perk": "Explore o cânion e acumule XP a cada captura."},
+		{"lv": 2, "xp": 250,  "name": "Rastreador do Rio",    "short": "Rastreador",  "coins": 50,  "perk": "Sonar liberado + 10% raio de atração."},
+		{"lv": 3, "xp": 700,  "name": "Caçador de Fronteira", "short": "Caçador",     "coins": 80,  "perk": "+10% valor de venda & -10% desconto na loja."},
+		{"lv": 4, "xp": 1500, "name": "Mestre das Técnicas",  "short": "Tático",      "coins": 120, "perk": "+15% recolhimento & janela verde de ritmo +0.08s."},
+		{"lv": 5, "xp": 2800, "name": "Guardião de Filgaia",  "short": "Guardião",    "coins": 180, "perk": "+20% chance de Troféu 👑 & Grande ★."},
+		{"lv": 6, "xp": 4500, "name": "Lenda ARMS das Águas", "short": "Mestre ARMS", "coins": 300, "perk": "Patente Máxima: +25% recolhimento, +20% venda & -15% loja!"},
+	]
+
+static func get_story_contracts() -> Array[Dictionary]:
+	return [
+		{
+			"id": "c1_canal", "cap": 1, "title": "Batismo no Cânion",
+			"desc": "Capture 5 peixes quaisquer para calibrar o radar do ARK.",
+			"target": 5, "reward": 110, "xp": 80,
+			"ark_intro": "Sistemas calibrando! Traga 5 capturas desta bacia para calibrar meus sensores de cardume."
+		},
+		{
+			"id": "c2_tecnica", "cap": 2, "title": "O Ritmo das Águas",
+			"desc": "Pesque 4 Carpas de Latão Forjado ou Bagres-Cobre de Canal.",
+			"target": 4, "reward": 180, "xp": 120,
+			"ark_intro": "O canal central e o fundo rochoso guardam Carpas de Latão e Bagres-Cobre. Use iscas médias ou de fundo!"
+		},
+		{
+			"id": "c3_noite", "cap": 3, "title": "Turno Noturno",
+			"desc": "Descanse na Fogueira/Casa até a Noite e capture 4 peixes à Noite.",
+			"target": 4, "reward": 220, "xp": 150,
+			"ark_intro": "Mude o turno para Noite na Fogueira ou Casa ([T] também ajusta o relógio) e registre 4 capturas noturnas!"
+		},
+		{
+			"id": "c4_grande", "cap": 4, "title": "Escamas de Campeão",
+			"desc": "Capture 2 espécimes Grande ★ ou Troféu 👑.",
+			"target": 2, "reward": 280, "xp": 190,
+			"ark_intro": "Agora busque exemplares grandes (Grande ★ ou Troféu 👑)! Use as técnicas W/A/S/D no SINC verde."
+		},
+		{
+			"id": "c5_golem", "cap": 5, "title": "Segredo da Cachoeira",
+			"desc": "Navegue até a plataforma noroeste e acione a alavanca do Golem.",
+			"target": 1, "reward": 360, "xp": 240,
+			"ark_intro": "Há uma alavanca ancestral perto do canal noroeste. Acione-a de barco para despertar o Golem adormecido!"
+		},
+		{
+			"id": "c6_guardiao", "cap": 6, "title": "Desafio das Profundezas",
+			"desc": "Capture 2 espécies ÚNICAS ou LENDÁRIAS (ex.: Guardião Abissal, Lúcio de Meria).",
+			"target": 2, "reward": 650, "xp": 400,
+			"ark_intro": "Com o Golem desperto e iscas profundas, desafie 2 espécies ÚNICAS ou LENDÁRIAS do cânion!"
+		},
+		{
+			"id": "c7_sonar", "cap": 7, "title": "Ressonância do Cânion",
+			"desc": "Capture 1 Riscafio Solar (Amanhecer/Corredeira) e 1 Cascudo Campanário (Fundo).",
+			"target": 2, "reward": 420, "xp": 280,
+			"ark_intro": "Meu sonar detectou ecos antigos! Traga 1 Riscafio Solar e 1 Cascudo Campanário para calibrar o ressonador."
+		},
+		{
+			"id": "c8_vidralume", "cap": 8, "title": "Reflexos da Cachoeira",
+			"desc": "Capture 1 Lúcio de Vidralume nas águas centrais.",
+			"target": 1, "reward": 520, "xp": 340,
+			"ark_intro": "Sonar calibrado! Reflexos prismáticos brilham na bacia — capture 1 Lúcio de Vidralume!"
+		},
+		{
+			"id": "c9_ambar", "cap": 9, "title": "Pistas do Cartógrafo",
+			"desc": "Fale com Vesper no acampamento e capture 1 Coroa de Âmbar (Entardecer / Éter).",
+			"target": 2, "reward": 680, "xp": 450,
+			"ark_intro": "Converse com o cartógrafo Vesper no acampamento e capture a lendária Coroa de Âmbar no Entardecer ou Chuva de Éter!"
+		},
+	]
+
+static func get_order_pool() -> Array[Dictionary]:
+	return [
+		{"id": "any_3",     "title": "Abastecer a Forja",      "desc": "Capture 3 peixes quaisquer",                         "target": 3, "reward": 65,  "xp": 55},
+		{"id": "grade_big", "title": "Espécime de Qualidade",  "desc": "Capture 1 peixe Grande ★ ou Troféu 👑",              "target": 1, "reward": 95,  "xp": 70},
+		{"id": "catfish_1", "title": "Peixe de Fundo",         "desc": "Capture 1 Bagre-Cobre de Canal",                     "target": 1, "reward": 110, "xp": 75},
+		{"id": "carp_1",    "title": "Escamas de Latão",       "desc": "Capture 1 Carpa de Latão Forjado",                   "target": 1, "reward": 105, "xp": 70},
+		{"id": "night_2",   "title": "Pesca Noturna",          "desc": "Capture 2 peixes durante a Noite",                   "target": 2, "reward": 130, "xp": 85},
+		{"id": "imag_1",    "title": "Criatura de Filgaia",    "desc": "Capture 1 espécie ÚNICA ou LENDÁRIA",                "target": 1, "reward": 165, "xp": 100},
+		{"id": "bass_2",    "title": "Predadores do Canal",    "desc": "Capture 2 Robalos-Ferro ou Dourados Áureos",         "target": 2, "reward": 120, "xp": 75},
+	]
+
+static func get_ark_materials() -> Array[Dictionary]:
+	return [
+		{"id": "coffee_beans",   "name": "Grãos Torrados de Filgaia", "price": 60,  "desc": "Grãos aromáticos. Cozinhe na Fogueira com Truta Cobre-Íris."},
+		{"id": "frontier_herbs", "name": "Ervas da Fronteira",        "price": 110, "desc": "Temperos do deserto. Cozinhe na Fogueira com Bagre-Cobre de Canal."},
+		{"id": "ether_salt",     "name": "Sal Cristalino de Éter",    "price": 220, "desc": "Cristal das ruínas. Cozinhe na Fogueira com Carpa de Latão Forjado."},
+	]
+
+static func get_campfire_recipes() -> Array[Dictionary]:
+	return [
+		{
+			"id": "canyon_roast", "name": "Assado Aromático do Cânion",
+			"fish_id": "trout", "fish_name": "Truta Cobre-Íris",
+			"mat_id": "coffee_beans", "mat_name": "Grãos Torrados de Filgaia",
+			"desc": "Amplia a janela de reação/SINC (+0.35s) até o próximo descanso."
+		},
+		{
+			"id": "frontier_stew", "name": "Ensopado de Fronteira",
+			"fish_id": "catfish", "fish_name": "Bagre-Cobre de Canal",
+			"mat_id": "frontier_herbs", "mat_name": "Ervas da Fronteira",
+			"desc": "-20% tensão da linha na batalha até o próximo descanso."
+		},
+		{
+			"id": "ether_broth", "name": "Caldo Real de Éter",
+			"fish_id": "carp", "fish_name": "Carpa de Latão Forjado",
+			"mat_id": "ether_salt", "mat_name": "Sal Cristalino de Éter",
+			"desc": "Atrai Únicos/Lendários com força máxima e invoca Chuva de Éter!"
+		},
+	]
+
 static func get_techniques() -> Array[Dictionary]:
 	return [
 		{"key": "TWITCHING", "name": "Twitching", "combo": "A -> D (ou D -> A)", "desc": "Toques laterais rápidos"},
