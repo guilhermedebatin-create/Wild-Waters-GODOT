@@ -1,6 +1,6 @@
-[gd_scene load_steps=27 format=3]
+[gd_scene format=3 uid="uid://cwsnseey5rpx0"]
 
-[ext_resource type="Script" path="res://scripts/canyon_slice.gd" id="1_res"]
+[ext_resource type="Script" uid="uid://df88wv15dtvxw" path="res://scripts/canyon_slice.gd" id="1_res"]
 [ext_resource type="PackedScene" path="res://scenes/props/Pier.tscn" id="2_res"]
 [ext_resource type="PackedScene" path="res://scenes/props/BaitShop.tscn" id="3_res"]
 [ext_resource type="PackedScene" path="res://scenes/props/PlayerHouse.tscn" id="4_res"]
@@ -11,100 +11,136 @@
 [ext_resource type="PackedScene" path="res://scenes/props/Shipyard.tscn" id="9_res"]
 [ext_resource type="PackedScene" path="res://scenes/props/Campfire.tscn" id="10_res"]
 [ext_resource type="PackedScene" path="res://scenes/props/PathLantern.tscn" id="11_res"]
-[ext_resource type="PackedScene" path="res://assets/models/Rock_1.glb" id="12_res"]
-[ext_resource type="PackedScene" path="res://assets/models/Rock_3.glb" id="13_res"]
-[ext_resource type="PackedScene" path="res://assets/models/Rock_5.glb" id="14_res"]
-[ext_resource type="PackedScene" path="res://assets/models/Rock_4.glb" id="15_res"]
-[ext_resource type="PackedScene" path="res://assets/models/Rock_6.glb" id="16_res"]
-[ext_resource type="PackedScene" path="res://assets/models/Rock_2.glb" id="17_res"]
-[ext_resource type="PackedScene" path="res://assets/models/Rock_7.glb" id="18_res"]
-[ext_resource type="PackedScene" path="res://assets/models/Cactus_1.glb" id="19_res"]
-[ext_resource type="PackedScene" path="res://assets/models/Cactus_3.glb" id="20_res"]
-[ext_resource type="PackedScene" path="res://assets/models/CactusFlowers_5.glb" id="21_res"]
-[ext_resource type="PackedScene" path="res://assets/models/Bush_1.glb" id="22_res"]
-[ext_resource type="PackedScene" path="res://assets/models/Bush_2.glb" id="23_res"]
-[ext_resource type="PackedScene" path="res://assets/models/Grass.glb" id="24_res"]
-[ext_resource type="PackedScene" path="res://assets/models/Plant_2.glb" id="25_res"]
-[ext_resource type="PackedScene" path="res://assets/models/Plant_4.glb" id="26_res"]
+[ext_resource type="PackedScene" uid="uid://bxcgd7cnksm7f" path="res://assets/models/Rock_1.glb" id="12_res"]
+[ext_resource type="PackedScene" uid="uid://dv6f71a36ncwm" path="res://assets/models/Rock_3.glb" id="13_res"]
+[ext_resource type="PackedScene" uid="uid://1kob8piugdxv" path="res://assets/models/Rock_5.glb" id="14_res"]
+[ext_resource type="PackedScene" uid="uid://douxqx54kkacg" path="res://assets/models/Rock_4.glb" id="15_res"]
+[ext_resource type="PackedScene" uid="uid://528sst2j7yto" path="res://assets/models/Rock_6.glb" id="16_res"]
+[ext_resource type="PackedScene" uid="uid://cmp1naaalxuwr" path="res://assets/models/Rock_2.glb" id="17_res"]
+[ext_resource type="PackedScene" uid="uid://bebejhdy1qi15" path="res://assets/models/Rock_7.glb" id="18_res"]
+[ext_resource type="PackedScene" uid="uid://cqcd3bet6s28b" path="res://assets/models/Cactus_1.glb" id="19_res"]
+[ext_resource type="PackedScene" uid="uid://b1dstg0wong76" path="res://assets/models/Cactus_3.glb" id="20_res"]
+[ext_resource type="PackedScene" uid="uid://chhinkne6u70g" path="res://assets/models/CactusFlowers_5.glb" id="21_res"]
+[ext_resource type="PackedScene" uid="uid://bqi4an010pccq" path="res://assets/models/Bush_1.glb" id="22_res"]
+[ext_resource type="PackedScene" uid="uid://iuf58fpagnah" path="res://assets/models/Bush_2.glb" id="23_res"]
+[ext_resource type="PackedScene" uid="uid://dpgt5jhx4v5p7" path="res://assets/models/Grass.glb" id="24_res"]
+[ext_resource type="PackedScene" uid="uid://cdn1iadcuksri" path="res://assets/models/Plant_2.glb" id="25_res"]
+[ext_resource type="PackedScene" uid="uid://l6sabxhqspfn" path="res://assets/models/Plant_4.glb" id="26_res"]
 
-[node name="CanyonSlice" type="Node3D"]
+[node name="CanyonSlice" type="Node3D" unique_id=1537414265]
 script = ExtResource("1_res")
 
-[node name="CampBuildings" type="Node3D" parent="."]
-[node name="Pier" parent="CampBuildings" instance=ExtResource("2_res")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 3.5)
-[node name="BaitShop" parent="CampBuildings" instance=ExtResource("3_res")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.8, 1.3599, -3.2)
-[node name="PlayerHouse" parent="CampBuildings" instance=ExtResource("4_res")]
-transform = Transform3D(0.4695, 0, -0.8829, 0, 1, 0, 0.8829, 0, 0.4695, 11.6, 1.2807, 5.4)
-[node name="Ark" parent="CampBuildings" instance=ExtResource("5_res")]
-transform = Transform3D(0.2588, 0, -0.9659, 0, 1, 0, 0.9659, 0, 0.2588, 14.5, 1.3223, -1.8)
-[node name="Vesper" parent="CampBuildings" instance=ExtResource("6_res")]
-transform = Transform3D(0.9511, 0, -0.309, 0, 1, 0, 0.309, 0, 0.9511, 6, 1.3599, 0.45)
-[node name="Bestiary" parent="CampBuildings" instance=ExtResource("7_res")]
-transform = Transform3D(0.848, 0, 0.5299, 0, 1, 0, -0.5299, 0, 0.848, 6.8, 1.2937, 7.2)
-[node name="Windmill" parent="CampBuildings" instance=ExtResource("8_res")]
-transform = Transform3D(0.6691, 0, -0.7431, 0, 1, 0, 0.7431, 0, 0.6691, 14.8, 1.334, 9.8)
-[node name="Shipyard" parent="CampBuildings" instance=ExtResource("9_res")]
-transform = Transform3D(0.5299, 0, 0.848, 0, 1, 0, -0.848, 0, 0.5299, 5.6, 1.3089, -5.6)
+[node name="CampBuildings" type="Node3D" parent="." unique_id=563375137]
 
-[node name="CampAssets" type="Node3D" parent="."]
-[node name="Campfire" parent="CampAssets" instance=ExtResource("10_res")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.8, 1.3173, 4.2)
-[node name="PathLantern_0" parent="CampAssets" instance=ExtResource("11_res")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.2, 1.3528, 2.1)
-[node name="PathLantern_1" parent="CampAssets" instance=ExtResource("11_res")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.8, 1.357, -0.8)
-[node name="PathLantern_2" parent="CampAssets" instance=ExtResource("11_res")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.6, 1.2943, 4.8)
-[node name="PathLantern_3" parent="CampAssets" instance=ExtResource("11_res")]
+[node name="Pier" parent="CampBuildings" unique_id=900886594 instance=ExtResource("2_res")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 3.5)
+
+[node name="BaitShop" parent="CampBuildings" unique_id=929458566 instance=ExtResource("3_res")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.606996, 1.3599, -6.167636)
+
+[node name="PlayerHouse" parent="CampBuildings" unique_id=973182804 instance=ExtResource("4_res")]
+transform = Transform3D(-0.46864465, 0, -0.8833543, 0, 1, 0, 0.8833543, 0, -0.46864465, 14.182314, 1.2807, 5.7028203)
+
+[node name="Ark" parent="CampBuildings" unique_id=1105256846 instance=ExtResource("5_res")]
+transform = Transform3D(0.3199096, 0, 0.94741654, 0, 1, 0, -0.94741654, 0, 0.3199096, 6.7551584, 1.3223, -1.8)
+
+[node name="Vesper" parent="CampBuildings" unique_id=953220584 instance=ExtResource("6_res")]
+transform = Transform3D(0.030150443, 0, -0.9995814, 0, 1, 0, 0.9995814, 0, 0.030150443, 6.9649496, 1.3599, -6.0827246)
+
+[node name="Bestiary" parent="CampBuildings" unique_id=974657327 instance=ExtResource("7_res")]
+transform = Transform3D(-0.99746174, 0, 0.070486344, 0, 1, 0, -0.070486344, 0, -0.99746174, 6.8, 1.2937, 11.512187)
+
+[node name="Windmill" parent="CampBuildings" unique_id=841241810 instance=ExtResource("8_res")]
+transform = Transform3D(-0.75833154, 0, -0.65178657, 0, 1, 0, 0.65178657, 0, -0.75833154, 11.723335, 1.334, 12.533769)
+
+[node name="Shipyard" parent="CampBuildings" unique_id=237875224 instance=ExtResource("9_res")]
+transform = Transform3D(-0.99987936, 0, -0.011797726, 0, 1, 0, 0.011797726, 0, -0.99987936, 16.083902, 1.3089, -5.9040117)
+
+[node name="CampAssets" type="Node3D" parent="." unique_id=202791247]
+
+[node name="Campfire" parent="CampAssets" unique_id=1838846175 instance=ExtResource("10_res")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.4659424, 1.3173, 5.8465943)
+
+[node name="PathLantern_0" parent="CampAssets" unique_id=1703502977 instance=ExtResource("11_res")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.8773746, 1.3528, 1.2990601)
+
+[node name="PathLantern_1" parent="CampAssets" unique_id=1602871019 instance=ExtResource("11_res")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.7828393, 1.357, -4.156417)
+
+[node name="PathLantern_2" parent="CampAssets" unique_id=1877452635 instance=ExtResource("11_res")]
+transform = Transform3D(0.14510785, 0, 0.9894158, 0, 1, 0, -0.9894158, 0, 0.14510785, 9.174188, 1.2943, 11.261063)
+
+[node name="PathLantern_3" parent="CampAssets" unique_id=561076380 instance=ExtResource("11_res")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 1.2943, 1.8)
 
-[node name="NatureAssets" type="Node3D" parent="."]
-[node name="Rocks" type="Node3D" parent="NatureAssets"]
-[node name="Rock_ShoreNorth_1" parent="NatureAssets/Rocks" instance=ExtResource("12_res")]
+[node name="NatureAssets" type="Node3D" parent="." unique_id=1580944309]
+
+[node name="Rocks" type="Node3D" parent="NatureAssets" unique_id=930114246]
+
+[node name="Rock_ShoreNorth_1" parent="NatureAssets/Rocks" unique_id=793702156 instance=ExtResource("12_res")]
 transform = Transform3D(0.8679, 0, 0.3864, 0, 0.95, 0, -0.3864, 0, 0.8679, 3.4, -0.2618, -1.8)
-[node name="Rock_ShoreSouth_3" parent="NatureAssets/Rocks" instance=ExtResource("13_res")]
+
+[node name="Rock_ShoreSouth_3" parent="NatureAssets/Rocks" unique_id=1102153160 instance=ExtResource("13_res")]
 transform = Transform3D(-0.3762, 0, 1.0337, 0, 1.1, 0, -1.0337, 0, -0.3762, 2.9, -1.0673, 6.4)
-[node name="Rock_CampEast_5" parent="NatureAssets/Rocks" instance=ExtResource("14_res")]
+
+[node name="Rock_CampEast_5" parent="NatureAssets/Rocks" unique_id=1505718194 instance=ExtResource("14_res")]
 transform = Transform3D(0.5283, 0, 1.1329, 0, 1.25, 0, -1.1329, 0, 0.5283, 12.6, 1.1991, 1.8)
-[node name="Rock_LagoonNorth_4" parent="NatureAssets/Rocks" instance=ExtResource("15_res")]
+
+[node name="Rock_LagoonNorth_4" parent="NatureAssets/Rocks" unique_id=1538454562 instance=ExtResource("15_res")]
 transform = Transform3D(0.6317, 0, 0.5688, 0, 0.85, 0, -0.5688, 0, 0.6317, -1.8, -2.0103, -1.2)
-[node name="Rock_LagoonWest_6" parent="NatureAssets/Rocks" instance=ExtResource("16_res")]
+
+[node name="Rock_LagoonWest_6" parent="NatureAssets/Rocks" unique_id=1392271105 instance=ExtResource("16_res")]
 transform = Transform3D(1.1108, 0, 0.2976, 0, 1.15, 0, -0.2976, 0, 1.1108, -5.6, -2.0858, 2.8)
-[node name="Rock_YardNorth_2" parent="NatureAssets/Rocks" instance=ExtResource("17_res")]
+
+[node name="Rock_YardNorth_2" parent="NatureAssets/Rocks" unique_id=126989848 instance=ExtResource("17_res")]
 transform = Transform3D(0.2344, 0, 1.3295, 0, 1.35, 0, -1.3295, 0, 0.2344, 7.6, 1.203, -7.8)
-[node name="Rock_ShopEast_7" parent="NatureAssets/Rocks" instance=ExtResource("18_res")]
+
+[node name="Rock_ShopEast_7" parent="NatureAssets/Rocks" unique_id=1968227850 instance=ExtResource("18_res")]
 transform = Transform3D(-0.9193, 0, 0.7713, 0, 1.2, 0, -0.7713, 0, -0.9193, 13.8, 1.2599, -6)
-[node name="Rock_CliffNE_2" parent="NatureAssets/Rocks" instance=ExtResource("17_res")]
+
+[node name="Rock_CliffNE_2" parent="NatureAssets/Rocks" unique_id=1770609351 instance=ExtResource("17_res")]
 transform = Transform3D(1.8233, 0, 1.1393, 0, 2.15, 0, -1.1393, 0, 1.8233, 17.5, 1.2361, -13.2)
-[node name="Rock_CliffNE_5" parent="NatureAssets/Rocks" instance=ExtResource("14_res")]
+
+[node name="Rock_CliffNE_5" parent="NatureAssets/Rocks" unique_id=2128425464 instance=ExtResource("14_res")]
 transform = Transform3D(-0.875, 0, 1.5155, 0, 1.75, 0, -1.5155, 0, -0.875, 18.8, 1.26, -10.4)
-[node name="Rock_CliffSE_3" parent="NatureAssets/Rocks" instance=ExtResource("13_res")]
+
+[node name="Rock_CliffSE_3" parent="NatureAssets/Rocks" unique_id=1986025847 instance=ExtResource("13_res")]
 transform = Transform3D(0.5435, 0, 2.0284, 0, 2.1, 0, -2.0284, 0, 0.5435, 18.4, 1.2599, 10.6)
-[node name="Rock_CliffSE_7" parent="NatureAssets/Rocks" instance=ExtResource("18_res")]
-transform = Transform3D(-1.8219, 0, -0.3212, 0, 1.85, 0, 0.3212, 0, -1.8219, 19.8, 1.2494, 7.2)
-[node name="Rock_CliffN_6" parent="NatureAssets/Rocks" instance=ExtResource("16_res")]
+
+[node name="Rock_CliffSE_7" parent="NatureAssets/Rocks" unique_id=1971244020 instance=ExtResource("18_res")]
+transform = Transform3D(-1.8219, 0, -0.3212, 0.06436544, 1.8124747, -0.36509147, 0.31468484, -0.3707225, -1.7849448, 18.235327, 1.2494, 6.551363)
+
+[node name="Rock_CliffN_6" parent="NatureAssets/Rocks" unique_id=433211664 instance=ExtResource("16_res")]
 transform = Transform3D(1.5055, 0, 1.6721, 0, 2.25, 0, -1.6721, 0, 1.5055, 6.2, 1.2503, -18.5)
-[node name="Rock_CliffN_1" parent="NatureAssets/Rocks" instance=ExtResource("12_res")]
+
+[node name="Rock_CliffN_1" parent="NatureAssets/Rocks" unique_id=1972915260 instance=ExtResource("12_res")]
 transform = Transform3D(-1.5564, 0, 1.0898, 0, 1.9, 0, -1.0898, 0, -1.5564, 11.4, 1.1957, -17.8)
 
-[node name="Plants" type="Node3D" parent="NatureAssets"]
-[node name="Cactus_1" parent="NatureAssets/Plants" instance=ExtResource("19_res")]
+[node name="Plants" type="Node3D" parent="NatureAssets" unique_id=1532776954]
+
+[node name="Cactus_1" parent="NatureAssets/Plants" unique_id=1132568400 instance=ExtResource("19_res")]
 transform = Transform3D(1.0462, 0, 0.3399, 0, 1.1, 0, -0.3399, 0, 1.0462, 3.8, 0.4107, -6.4)
-[node name="Cactus_3" parent="NatureAssets/Plants" instance=ExtResource("20_res")]
+
+[node name="Cactus_3" parent="NatureAssets/Plants" unique_id=855401827 instance=ExtResource("20_res")]
 transform = Transform3D(-0.1002, 0, 1.1456, 0, 1.15, 0, -1.1456, 0, -0.1002, 16.5, 1.25, 1.8)
-[node name="CactusFlowers_5" parent="NatureAssets/Plants" instance=ExtResource("21_res")]
+
+[node name="CactusFlowers_5" parent="NatureAssets/Plants" unique_id=2042881643 instance=ExtResource("21_res")]
 transform = Transform3D(0.7277, 0, 0.6106, 0, 0.95, 0, -0.6106, 0, 0.7277, 4.1, 0.6844, 9.1)
-[node name="Bush_1" parent="NatureAssets/Plants" instance=ExtResource("22_res")]
+
+[node name="Bush_1" parent="NatureAssets/Plants" unique_id=73873726 instance=ExtResource("22_res")]
 transform = Transform3D(0.8601, 0, 0.6023, 0, 1.05, 0, -0.6023, 0, 0.8601, 4.4, 1.156, -2.8)
-[node name="Bush_2" parent="NatureAssets/Plants" instance=ExtResource("23_res")]
-transform = Transform3D(-0.7392, 0, 0.881, 0, 1.15, 0, -0.881, 0, -0.7392, 15.2, 1.2506, 3.6)
-[node name="Grass_Shore" parent="NatureAssets/Plants" instance=ExtResource("24_res")]
+
+[node name="Bush_2" parent="NatureAssets/Plants" unique_id=1211906022 instance=ExtResource("23_res")]
+transform = Transform3D(-0.7392, 0, 0.881, 0, 1.15, 0, -0.881, 0, -0.7392, 16.90794, 1.2506, 0.49140596)
+
+[node name="Grass_Shore" parent="NatureAssets/Plants" unique_id=1960083858 instance=ExtResource("24_res")]
 transform = Transform3D(1.0833, 0, 0.191, 0, 1.1, 0, -0.191, 0, 1.0833, 4.6, 1.255, 1)
-[node name="Grass_East" parent="NatureAssets/Plants" instance=ExtResource("24_res")]
+
+[node name="Grass_East" parent="NatureAssets/Plants" unique_id=2115721697 instance=ExtResource("24_res")]
 transform = Transform3D(0.2718, 0, 1.0142, 0, 1.05, 0, -1.0142, 0, 0.2718, 15.6, 1.2577, 0.6)
-[node name="Plant_2" parent="NatureAssets/Plants" instance=ExtResource("25_res")]
+
+[node name="Plant_2" parent="NatureAssets/Plants" unique_id=853431340 instance=ExtResource("25_res")]
 transform = Transform3D(0.6428, 0, 0.766, 0, 1, 0, -0.766, 0, 0.6428, 8.4, 1.3063, -5.6)
-[node name="Plant_4" parent="NatureAssets/Plants" instance=ExtResource("26_res")]
-transform = Transform3D(0.861, 0, 0.4015, 0, 0.95, 0, -0.4015, 0, 0.861, 10.4, 1.2925, 1.6)
+
+[node name="Plant_4" parent="NatureAssets/Plants" unique_id=351322465 instance=ExtResource("26_res")]
+transform = Transform3D(0.861, 0, 0.4015, 0, 0.95, 0, -0.4015, 0, 0.861, 18.674017, 1.2925, -5.542171)
