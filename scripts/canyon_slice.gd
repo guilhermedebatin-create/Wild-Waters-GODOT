@@ -1535,13 +1535,13 @@ func _setup_hud() -> void:
 	_sinc_panel.visible = false
 	cl.add_child(_sinc_panel)
 
-	var s_vb: VBoxContainer = VBoxContainer.new()
-	s_vb.add_theme_constant_override("separation", 5)
-	_sinc_panel.add_child(s_vb)
+	var sinc_vb: VBoxContainer = VBoxContainer.new()
+	sinc_vb.add_theme_constant_override("separation", 5)
+	_sinc_panel.add_child(sinc_vb)
 
 	var s_hdr := HBoxContainer.new()
 	s_hdr.add_theme_constant_override("separation", 10)
-	s_vb.add_child(s_hdr)
+	sinc_vb.add_child(s_hdr)
 
 	_sinc_title_label = Label.new()
 	_sinc_title_label.add_theme_color_override("font_color", Color(1.0, 0.90, 0.48))
@@ -1556,7 +1556,7 @@ func _setup_hud() -> void:
 
 	var s_mid := HBoxContainer.new()
 	s_mid.add_theme_constant_override("separation", 8)
-	s_vb.add_child(s_mid)
+	sinc_vb.add_child(s_mid)
 
 	_sinc_keys_box = HBoxContainer.new()
 	_sinc_keys_box.add_theme_constant_override("separation", 6)
@@ -1584,7 +1584,7 @@ func _setup_hud() -> void:
 	_sinc_fill_sb.bg_color = Color(0.22, 0.88, 0.98)
 	_sinc_fill_sb.set_corner_radius_all(3)
 	_sinc_bar.add_theme_stylebox_override("fill", _sinc_fill_sb)
-	s_vb.add_child(_sinc_bar)
+	sinc_vb.add_child(_sinc_bar)
 
 	_sinc_timer_bar = ProgressBar.new()
 	_sinc_timer_bar.min_value = 0.0
@@ -1599,13 +1599,13 @@ func _setup_hud() -> void:
 	st_fill_sb.bg_color = Color(0.96, 0.72, 0.24)
 	st_fill_sb.set_corner_radius_all(2)
 	_sinc_timer_bar.add_theme_stylebox_override("fill", st_fill_sb)
-	s_vb.add_child(_sinc_timer_bar)
+	sinc_vb.add_child(_sinc_timer_bar)
 
 	_sinc_sub_label = Label.new()
 	_sinc_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_sinc_sub_label.add_theme_color_override("font_color", Color(0.76, 0.88, 0.98))
 	_sinc_sub_label.add_theme_font_size_override("font_size", 12)
-	s_vb.add_child(_sinc_sub_label)
+	sinc_vb.add_child(_sinc_sub_label)
 
 	# 3) HUD da Batalha Direcional + Distância + Tensão + Bobina Voltaica
 	_battle_panel = PanelContainer.new()
