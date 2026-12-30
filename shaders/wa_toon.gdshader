@@ -7,6 +7,7 @@ uniform bool use_texture = false;
 
 uniform sampler2D secondary_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform bool use_terrain_blend = false;
+uniform float strata_strength : hint_range(0.0, 1.0) = 0.0;
 
 uniform sampler2D wash_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform sampler2D paper_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
@@ -41,6 +42,7 @@ uniform float ps1_dither : hint_range(0.0, 1.0) = 0.0;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_nrm;
+varying vec4 v_paint;
 
 vec3 sample_triplanar(sampler2D tex, vec3 wp, vec3 wn, float sc) {
 	vec3 bw = pow(max(abs(wn), vec3(0.001)), vec3(5.0));
@@ -63,6 +65,7 @@ float sample_triplanar_r(sampler2D tex, vec3 wp, vec3 wn, float sc) {
 void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_world_nrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	v_paint = COLOR;
 }
 
 void fragment() {
@@ -83,6 +86,19 @@ void fragment() {
 			tex_col = texture(albedo_tex, UV * uv_scale).rgb;
 		}
 		col = tex_col * base_color.rgb;
+	}
+	if (use_terrain_blend) {
+		// A pintura do terreno distingue areia molhada, leito e trilhas.
+		vec3 tint = clamp(v_paint.rgb / vec3(0.66, 0.45, 0.29), vec3(0.60), vec3(1.45));
+		col *= mix(vec3(1.0), tint, 0.55);
+	}
+	if (strata_strength > 0.0) {
+		float y = v_world_pos.y + sin(v_world_pos.x * 0.33 + v_world_pos.z * 0.27) * 0.28
+			+ sin(v_world_pos.z * 0.71 - v_world_pos.x * 0.19) * 0.12;
+		float light_layer = smoothstep(0.70, 0.97, sin(y * 3.7));
+		float dark_layer = smoothstep(0.81, 0.99, sin(y * 2.2 + 0.8));
+		col = mix(col, col * vec3(1.28, 1.13, 0.91), light_layer * strata_strength);
+		col *= 1.0 - dark_layer * 0.19 * strata_strength;
 	}
 
 	// World-space Wild Arms 3 Watercolor Washes, Subtle Cold-Press Paper & Edge Pigment Pooling

@@ -1,6 +1,8 @@
 extends Node3D
 class_name WorldLakeProps
 
+const OasisLandscape := preload("res://scripts/oasis_landscape.gd")
+
 signal golem_awakened()
 signal cinematic_focus_requested(target_pos: Vector3, active: bool)
 signal collectible_picked(kind: String, label: String, count_now: int, max_count: int)
@@ -199,7 +201,7 @@ func _build_submerged_ruins() -> void:
 
 	# Broken hydraulic aqueduct arch at (-15.5, 4.8)
 	var arch: Node3D = Node3D.new()
-	arch.position = Vector3(-15.5, 0.08, 4.8)
+	arch.position = Vector3(-15.5, -1.65, 4.8)
 	arch.rotation_degrees.y = -34.0
 	add_child(arch)
 	_add_cyl(arch, Vector3(-2.4, 0.35, 0.0), 0.55, 0.72, 3.8, 6, m_ruin)
@@ -211,7 +213,7 @@ func _build_submerged_ruins() -> void:
 
 	# NW Collapsed Hydraulic Viaduct (-22.5, -9.2)
 	var arch_nw: Node3D = Node3D.new()
-	arch_nw.position = Vector3(-22.5, 0.08, -9.2)
+	arch_nw.position = Vector3(-22.5, minf(-2.1, _sample_bed_y(-22.5, -9.2) + 0.2), -9.2)
 	arch_nw.rotation_degrees.y = 28.0
 	add_child(arch_nw)
 	_add_cyl(arch_nw, Vector3(-2.2, 0.15, 0.0), 0.52, 0.70, 3.4, 6, m_ruin)
@@ -222,7 +224,7 @@ func _build_submerged_ruins() -> void:
 
 	# SW Collapsed Hydraulic Viaduct (-22.0, 12.2)
 	var arch_sw: Node3D = Node3D.new()
-	arch_sw.position = Vector3(-22.0, 0.08, 12.2)
+	arch_sw.position = Vector3(-22.0, minf(-2.1, _sample_bed_y(-22.0, 12.2) + 0.2), 12.2)
 	arch_sw.rotation_degrees.y = -24.0
 	add_child(arch_sw)
 	_add_cyl(arch_sw, Vector3(-2.1, 0.20, 0.0), 0.52, 0.68, 3.5, 6, m_ruin)
@@ -233,7 +235,7 @@ func _build_submerged_ruins() -> void:
 
 	# Tilted ruin column cluster in deep west (-21.0, -3.5)
 	var west_ruin: Node3D = Node3D.new()
-	west_ruin.position = Vector3(-21.0, 0.08, -3.5)
+	west_ruin.position = Vector3(-21.0, minf(-2.25, _sample_bed_y(-21.0, -3.5) + 0.4), -3.5)
 	add_child(west_ruin)
 	_add_cyl(west_ruin, Vector3(0.0, 0.35, 0.0), 0.62, 0.80, 4.2, 6, m_ruin, Vector3(8.0, 0.0, 14.0))
 	_nav_obstacles.append({"x": -21.0, "z": -3.5, "r": 1.45})
@@ -428,12 +430,15 @@ func _build_waterfall(waterfall_stream: AudioStream) -> void:
 	add_child(root)
 
 	var m_cliff: ShaderMaterial = _make_mat(Color.WHITE, _tex_cliff, 0.16)
+	m_cliff.set_shader_parameter("strata_strength", 0.72)
 	var m_ruin: ShaderMaterial = _make_mat(Color.WHITE, _tex_ruin, 0.42)
 
-	# Flank cliff buttresses & ancient stone spillway channel
-	_add_box(root, Vector3(-4.2, 3.8, -1.5), Vector3(4.2, 9.5, 4.4), m_cliff, Vector3(0.0, 12.0, -4.0))
-	_add_box(root, Vector3( 4.2, 3.8, -1.5), Vector3(4.2, 9.5, 4.4), m_cliff, Vector3(0.0, -14.0, 4.0))
-	_add_box(root, Vector3( 0.0, 4.5, -2.6), Vector3(5.6, 10.2, 2.4), m_cliff)
+	# Arenito erodido em terraços ao redor do canal antigo.
+	OasisLandscape.rock_mass(root, Vector3(-4.5, -5.5, -2.2), Vector2(3.5, 3.6), 15.5, m_cliff, 0.7)
+	OasisLandscape.rock_mass(root, Vector3(4.5, -5.5, -2.5), Vector2(3.6, 3.8), 16.2, m_cliff, 2.1)
+	OasisLandscape.rock_mass(root, Vector3(0.0, -5.5, -5.0), Vector2(4.5, 3.0), 15.5, m_cliff, 1.4)
+	OasisLandscape.rock_mass(root, Vector3(-6.3, -4.5, 0.3), Vector2(2.0, 2.0), 7.5, m_cliff, 3.3)
+	OasisLandscape.rock_mass(root, Vector3(6.6, -4.5, 0.1), Vector2(2.1, 2.0), 8.0, m_cliff, 4.2)
 	_add_box(root, Vector3(-2.35, 4.2, -0.9), Vector3(0.85, 8.8, 1.6), m_ruin)
 	_add_box(root, Vector3( 2.35, 4.2, -0.9), Vector3(0.85, 8.8, 1.6), m_ruin)
 
