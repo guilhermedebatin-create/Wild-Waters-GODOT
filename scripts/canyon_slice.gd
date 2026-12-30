@@ -604,9 +604,12 @@ func _spawn_glb_item(file_name: String, pos: Vector3, scale_v: float, yaw_deg: f
 	var path := "res://assets/models/%s" % file_name
 	if not ResourceLoader.exists(path):
 		return
-	var packed := load(path)
-	if packed is PackedScene:
-		var inst := packed.instantiate()
+	var res := load(path)
+	if res is PackedScene:
+		var ps: PackedScene = res
+		var inst := ps.instantiate() as Node3D
+		if inst == null:
+			return
 		inst.position = Vector3(pos.x, pos.y + sink_offset, pos.z)
 		inst.scale = Vector3.ONE * scale_v
 		inst.rotation_degrees.y = yaw_deg
@@ -652,8 +655,8 @@ func _setup_ambient_audio() -> void:
 		var path := "res://assets/audio/%s" % tr.file
 		if not ResourceLoader.exists(path):
 			continue
-		var stream := load(path)
-		if stream is AudioStream:
+		var stream := load(path) as AudioStream
+		if stream != null:
 			if "loop" in stream:
 				stream.set("loop", true)
 			var asp := AudioStreamPlayer.new()
