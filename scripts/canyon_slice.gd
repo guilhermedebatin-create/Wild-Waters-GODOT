@@ -7,13 +7,22 @@ const TOON_SHADER_PATH := "res://shaders/wa_toon.gdshader"
 const WATER_SHADER_PATH := "res://shaders/wa_water.gdshader"
 const OUTLINE_SHADER_PATH := "res://shaders/wa_outline_post.gdshader"
 
-const WatercolorTexRes := preload("res://scripts/watercolor_tex.gd")
+const PlayerCtrlScript := preload("res://scripts/player_controller.gd")
+const BoatCtrlScript := preload("res://scripts/boat_controller.gd")
+const FishingSysScript := preload("res://scripts/fishing_system.gd")
 
 var _toon_shader: Shader
 var _water_shader: Shader
 var _outline_shader: Shader
-var _wc_paper_tex: Texture2D
-var _wc_wash_tex: Texture2D
+
+var _tex_terrain: Texture2D
+var _tex_lakebed: Texture2D
+var _tex_cliff: Texture2D
+var _tex_wood: Texture2D
+var _tex_shingles: Texture2D
+var _tex_stone: Texture2D
+var _tex_awning: Texture2D
+var _tex_ruin: Texture2D
 
 var _cam: Camera3D
 var _outline_quad: MeshInstance3D
@@ -26,23 +35,43 @@ var _boat_pivot: Node3D
 var _boat_base_pos := Vector3(-1.35, 0.15, 5.15)
 var _boat_base_yaw := deg_to_rad(72.0)
 
+var _player: PlayerController
+var _boat_ctrl: BoatController
+var _fishing: FishingSystem
+
 var _campfire_light: OmniLight3D
 var _pier_lantern_light: OmniLight3D
 var _shop_lantern_light: OmniLight3D
 var _house_lantern_light: OmniLight3D
 var _rune_glow_mats: Array[StandardMaterial3D] = []
 
-var _cam_target := Vector3(4.2, 1.35, 2.2)
-var _cam_yaw := deg_to_rad(42.0)
-var _cam_pitch := deg_to_rad(23.0)
-var _cam_dist := 15.8
+var _cam_target := Vector3(4.2, 1.85, 3.5)
+var _cam_yaw := deg_to_rad(52.0)
+var _cam_pitch := deg_to_rad(26.0)
+var _cam_dist := 10.2
 var _orbit_dragging := false
+var _free_cam_mode := false
 
 var _time_elapsed := 0.0
 var _phase_idx := 0 # 0 = Dia Dourado, 1 = Entardecer WA3, 2 = Noite na Fronteira
 var _outline_enabled := true
 
+var _shop_modal_open := false
+var _toast_text := ""
+var _toast_timer := 0.0
+
+var _step_wood_streams: Array[AudioStream] = []
+var _step_sand_streams: Array[AudioStream] = []
+var _step_player: AudioStreamPlayer
+
 var _hud_label: Label
+var _prompt_panel: PanelContainer
+var _prompt_label: Label
+var _battle_panel: PanelContainer
+var _battle_label: Label
+var _battle_bar: ProgressBar
+var _shop_panel: PanelContainer
+var _shop_info_label: Label
 
 const CAMERA_PRESETS := [
 	{ "name": "1 • Vista Geral do Cânion", "target": Vector3(4.2, 1.35, 2.2), "yaw": 42.0, "pitch": 23.0, "dist": 15.8 },
@@ -53,11 +82,18 @@ const CAMERA_PRESETS := [
 ]
 
 func _ready() -> void:
-	_toon_shader = load(TOON_SHADER_PATH)
-	_water_shader = load(WATER_SHADER_PATH)
-	_outline_shader = load(OUTLINE_SHADER_PATH)
-	_wc_paper_tex = WatercolorTexRes.create_paper_texture(256)
-	_wc_wash_tex = WatercolorTexRes.create_wash_texture(256)
+	_toon_shader = load(TOON_SHADER_PATH) as Shader
+	_water_shader = load(WATER_SHADER_PATH) as Shader
+	_outline_shader = load(OUTLINE_SHADER_PATH) as Shader
+
+	_tex_terrain = load("res://assets/textures/wa_terrain_earth.png") as Texture2D
+	_tex_lakebed = load("res://assets/textures/wa_lakebed_sand.png") as Texture2D
+	_tex_cliff = load("res://assets/textures/wa_sandstone_cliff.png") as Texture2D
+	_tex_wood = load("res://assets/textures/wa_wood_planks.png") as Texture2D
+	_tex_shingles = load("res://assets/textures/wa_roof_shingles.png") as Texture2D
+	_tex_stone = load("res://assets/textures/wa_stone_masonry.png") as Texture2D
+	_tex_awning = load("res://assets/textures/wa_canvas_awning.png") as Texture2D
+	_tex_ruin = load("res://assets/textures/wa_ruin_stone.png") as Texture2D
 
 	_setup_environment_and_sun()
 	_setup_camera_and_outline()
@@ -65,16 +101,15 @@ func _ready() -> void:
 	_build_water_surface()
 	_build_canyon_cliffs_and_ruins()
 	_build_pier()
-	_build_pier_angler()
 	_build_frontier_shop()
 	_build_player_house()
 	_build_campfire_spot()
 	_build_starter_boat()
 	_spawn_glb_nature()
+	_setup_gameplay_systems()
 	_setup_ambient_audio()
 	_setup_hud()
 	_apply_time_phase(0)
-	_apply_camera_preset(0)
 
 func _setup_environment_and_sun() -> void:
 	_world_env = WorldEnvironment.new()
@@ -138,9 +173,6 @@ func _setup_camera_and_outline() -> void:
 	_outline_mat = ShaderMaterial.new()
 	_outline_mat.shader = _outline_shader
 	_outline_mat.render_priority = 10
-	if _wc_paper_tex != null:
-		_outline_mat.set_shader_parameter("paper_tex", _wc_paper_tex)
-		_outline_mat.set_shader_parameter("use_paper_grain", true)
 	_outline_quad.material_override = _outline_mat
 	_cam.add_child(_outline_quad)
 
@@ -165,19 +197,38 @@ func _terrain_height(x: float, z: float) -> float:
 		h = 1.32 + sin(x * 0.25 + z * 0.3) * 0.04
 	return h
 
-func _make_toon_mat(color: Color, shadow_tint := Color(0.38, 0.32, 0.56), watercolor := 0.22, wind := 0.0, strata := false, paint_mode := 0) -> ShaderMaterial:
+func _make_toon_mat(color: Color, shadow_tint := Color(0.38, 0.32, 0.56), _watercolor := 0.22, _wind := 0.0, strata := false, paint_mode := 0) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = _toon_shader
-	mat.set_shader_parameter("base_color", color)
 	mat.set_shader_parameter("shadow_tint", shadow_tint)
-	mat.set_shader_parameter("watercolor_strength", watercolor)
-	mat.set_shader_parameter("wind_amp", wind)
-	mat.set_shader_parameter("use_sandstone_strata", strata)
-	mat.set_shader_parameter("paint_mode", paint_mode)
-	if _wc_paper_tex != null and _wc_wash_tex != null:
-		mat.set_shader_parameter("paper_tex", _wc_paper_tex)
-		mat.set_shader_parameter("wash_tex", _wc_wash_tex)
-		mat.set_shader_parameter("use_wc_maps", true)
+	mat.set_shader_parameter("hatch_strength", 0.24)
+	if paint_mode == 1 and _tex_wood != null:
+		mat.set_shader_parameter("albedo_tex", _tex_wood)
+		mat.set_shader_parameter("use_texture", true)
+		mat.set_shader_parameter("use_triplanar", true)
+		mat.set_shader_parameter("triplanar_scale", 0.56)
+		mat.set_shader_parameter("base_color", color.lerp(Color.WHITE, 0.58) * 1.14)
+	elif paint_mode == 2 and _tex_shingles != null:
+		mat.set_shader_parameter("albedo_tex", _tex_shingles)
+		mat.set_shader_parameter("use_texture", true)
+		mat.set_shader_parameter("use_triplanar", true)
+		mat.set_shader_parameter("triplanar_scale", 0.64)
+		mat.set_shader_parameter("base_color", color.lerp(Color.WHITE, 0.74) * 1.08)
+	elif paint_mode == 3 and _tex_stone != null:
+		mat.set_shader_parameter("albedo_tex", _tex_stone)
+		mat.set_shader_parameter("use_texture", true)
+		mat.set_shader_parameter("use_triplanar", true)
+		mat.set_shader_parameter("triplanar_scale", 0.48)
+		mat.set_shader_parameter("base_color", color.lerp(Color.WHITE, 0.72) * 1.10)
+	elif strata and _tex_cliff != null:
+		mat.set_shader_parameter("albedo_tex", _tex_cliff)
+		mat.set_shader_parameter("use_texture", true)
+		mat.set_shader_parameter("use_triplanar", true)
+		mat.set_shader_parameter("triplanar_scale", 0.14)
+		mat.set_shader_parameter("base_color", color)
+	else:
+		mat.set_shader_parameter("base_color", color)
+		mat.set_shader_parameter("use_texture", false)
 	return mat
 
 func _build_terrain_and_lakebed() -> void:
@@ -241,7 +292,16 @@ func _build_terrain_and_lakebed() -> void:
 	var mi := MeshInstance3D.new()
 	mi.name = "FilgaiaTerrain"
 	mi.mesh = st.commit()
-	mi.material_override = _make_toon_mat(Color.WHITE, Color(0.36, 0.29, 0.52), 0.14)
+	var terrain_mat := _make_toon_mat(Color(1.03, 1.01, 0.99), Color(0.36, 0.29, 0.52), 0.14)
+	if _tex_terrain != null:
+		terrain_mat.set_shader_parameter("albedo_tex", _tex_terrain)
+		terrain_mat.set_shader_parameter("use_texture", true)
+		terrain_mat.set_shader_parameter("use_triplanar", true)
+		terrain_mat.set_shader_parameter("triplanar_scale", 0.24)
+	if _tex_lakebed != null:
+		terrain_mat.set_shader_parameter("secondary_tex", _tex_lakebed)
+		terrain_mat.set_shader_parameter("use_terrain_blend", true)
+	mi.material_override = terrain_mat
 	add_child(mi)
 
 func _build_water_surface() -> void:
@@ -370,7 +430,13 @@ func _build_canyon_cliffs_and_ruins() -> void:
 	p_st.generate_normals()
 	var pillar := MeshInstance3D.new()
 	pillar.mesh = p_st.commit()
-	pillar.material_override = _make_toon_mat(Color.WHITE, Color(0.34, 0.34, 0.58), 0.12)
+	var ruin_mat := _make_toon_mat(Color.WHITE, Color(0.34, 0.34, 0.58), 0.12)
+	if _tex_ruin != null:
+		ruin_mat.set_shader_parameter("albedo_tex", _tex_ruin)
+		ruin_mat.set_shader_parameter("use_texture", true)
+		ruin_mat.set_shader_parameter("use_triplanar", true)
+		ruin_mat.set_shader_parameter("triplanar_scale", 0.42)
+	pillar.material_override = ruin_mat
 	ruin_root.add_child(pillar)
 
 	var rune_mat := StandardMaterial3D.new()
@@ -412,7 +478,7 @@ func _build_pier() -> void:
 	var pier_z := 3.5
 
 	# Estacas cilíndricas profundas (fazem anéis de espuma reais no shader da água!)
-	var pile_mat := _make_toon_mat(Color(0.42, 0.28, 0.18), Color(0.34, 0.30, 0.54), 0.12)
+	var pile_mat := _make_toon_mat(Color(0.42, 0.28, 0.18), Color(0.34, 0.30, 0.54), 0.12, 0.0, false, 1)
 	for px in [3.6, 1.8, 0.0]:
 		for pz in [pier_z - 1.05, pier_z + 1.05]:
 			var cyl := CylinderMesh.new()
@@ -427,8 +493,8 @@ func _build_pier() -> void:
 			pier.add_child(post)
 
 	# Longarinas inferiores
-	_add_box_beveled(pier, Vector3(1.85, pier_y - 0.12, pier_z - 0.85), Vector3(4.5, 0.14, 0.16), Color(0.48, 0.31, 0.19))
-	_add_box_beveled(pier, Vector3(1.85, pier_y - 0.12, pier_z + 0.85), Vector3(4.5, 0.14, 0.16), Color(0.48, 0.31, 0.19))
+	_add_box_beveled(pier, Vector3(1.85, pier_y - 0.12, pier_z - 0.85), Vector3(4.5, 0.14, 0.16), Color(0.48, 0.31, 0.19), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
+	_add_box_beveled(pier, Vector3(1.85, pier_y - 0.12, pier_z + 0.85), Vector3(4.5, 0.14, 0.16), Color(0.48, 0.31, 0.19), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
 
 	# Tábuas individuais com variação sutil de comprimento, altura e tonalidade pintada
 	var plank_cols := [
@@ -442,14 +508,14 @@ func _build_pier() -> void:
 		var p_len := 2.36 + sin(float(i) * 2.1) * 0.08
 		var p_y := pier_y + cos(float(i) * 3.7) * 0.012
 		var c: Color = plank_cols[i % plank_cols.size()]
-		_add_box_beveled(pier, Vector3(px, p_y, pier_z), Vector3(0.30, 0.08, p_len), c, Vector3(0.0, sin(float(i) * 1.4) * 0.9, 0.0))
+		_add_box_beveled(pier, Vector3(px, p_y, pier_z), Vector3(0.30, 0.08, p_len), c, Vector3(0.0, sin(float(i) * 1.4) * 0.9, 0.0), Color(0.38, 0.32, 0.56), 1)
 
 	# Rampa natural de madeira descendo até a terra seca no leste (x = 4.2..5.4)
-	_add_box_beveled(pier, Vector3(4.78, 0.86, pier_z), Vector3(1.65, 0.11, 2.15), Color(0.62, 0.43, 0.26), Vector3(0.0, 0.0, 22.0))
+	_add_box_beveled(pier, Vector3(4.78, 0.86, pier_z), Vector3(1.65, 0.11, 2.15), Color(0.62, 0.43, 0.26), Vector3(0.0, 0.0, 22.0), Color(0.38, 0.32, 0.56), 1)
 
 	# Poste com lampião aconchegante na ponta do píer
-	_add_box_beveled(pier, Vector3(-0.02, pier_y + 0.95, pier_z - 1.05), Vector3(0.11, 1.9, 0.11), Color(0.38, 0.25, 0.16))
-	_add_box_beveled(pier, Vector3(0.18, pier_y + 1.82, pier_z - 1.05), Vector3(0.45, 0.08, 0.08), Color(0.38, 0.25, 0.16))
+	_add_box_beveled(pier, Vector3(-0.02, pier_y + 0.95, pier_z - 1.05), Vector3(0.11, 1.9, 0.11), Color(0.38, 0.25, 0.16), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
+	_add_box_beveled(pier, Vector3(0.18, pier_y + 1.82, pier_z - 1.05), Vector3(0.45, 0.08, 0.08), Color(0.38, 0.25, 0.16), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
 	var lan_mat := StandardMaterial3D.new()
 	lan_mat.albedo_color = Color(1.0, 0.82, 0.38)
 	lan_mat.emission_enabled = true
@@ -588,7 +654,12 @@ func _build_frontier_shop() -> void:
 	# Telhado inclinado com telhas pintadas
 	_add_box_beveled(shop, Vector3(0.0, 2.40, -0.42), Vector3(3.82, 0.15, 2.38), Color(0.56, 0.26, 0.22), Vector3(-10.0, 0.0, 0.0), Color(0.38, 0.32, 0.56), 2)
 	# Toldo de lona listrada reagindo ao vento!
-	var awning_mat := _make_toon_mat(Color(0.92, 0.84, 0.68), Color(0.45, 0.35, 0.58), 0.18, 0.045)
+	var awning_mat := _make_toon_mat(Color(1.04, 1.02, 0.98), Color(0.45, 0.35, 0.58), 0.18, 0.045)
+	if _tex_awning != null:
+		awning_mat.set_shader_parameter("albedo_tex", _tex_awning)
+		awning_mat.set_shader_parameter("use_texture", true)
+		awning_mat.set_shader_parameter("use_triplanar", true)
+		awning_mat.set_shader_parameter("triplanar_scale", 0.50)
 	var awning_m := BoxMesh.new()
 	awning_m.size = Vector3(3.55, 0.07, 1.15)
 	awning_m.subdivide_width = 6
@@ -858,7 +929,7 @@ func _build_starter_boat() -> void:
 	_add_box_beveled(_boat_pivot, Vector3(0.0, 0.28, 1.05), Vector3(1.18, 0.08, 0.36), Color(0.66, 0.42, 0.24), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
 	_add_box_beveled(_boat_pivot, Vector3(0.0, 0.05, 1.62), Vector3(0.08, 0.42, 0.32), Color(0.50, 0.30, 0.18), Vector3(-12.0, 0.0, 0.0), Color(0.38, 0.32, 0.56), 1)
 
-func _apply_toon_recursive(node: Node, wind_amp: float) -> void:
+func _apply_toon_recursive(node: Node, _wind_amp: float) -> void:
 	if node is MeshInstance3D and node.mesh != null:
 		var m: MeshInstance3D = node
 		for s in range(m.mesh.get_surface_count()):
@@ -871,16 +942,12 @@ func _apply_toon_recursive(node: Node, wind_amp: float) -> void:
 				if bm.albedo_texture != null:
 					mat.set_shader_parameter("albedo_tex", bm.albedo_texture)
 					mat.set_shader_parameter("use_texture", true)
+					mat.set_shader_parameter("use_triplanar", false)
 			mat.set_shader_parameter("shadow_tint", Color(0.38, 0.32, 0.56))
-			mat.set_shader_parameter("watercolor_strength", 0.20)
-			mat.set_shader_parameter("wind_amp", wind_amp)
-			if _wc_paper_tex != null and _wc_wash_tex != null:
-				mat.set_shader_parameter("paper_tex", _wc_paper_tex)
-				mat.set_shader_parameter("wash_tex", _wc_wash_tex)
-				mat.set_shader_parameter("use_wc_maps", true)
+			mat.set_shader_parameter("hatch_strength", 0.20)
 			m.set_surface_override_material(s, mat)
 	for child in node.get_children():
-		_apply_toon_recursive(child, wind_amp)
+		_apply_toon_recursive(child, _wind_amp)
 
 func _spawn_glb_item(file_name: String, pos: Vector3, scale_v: float, yaw_deg: float, wind_amp := 0.0, sink_offset := -0.06) -> void:
 	var path := "res://assets/models/%s" % file_name
@@ -927,6 +994,85 @@ func _spawn_glb_nature() -> void:
 	for p in plants:
 		_spawn_glb_item(p.f, Vector3(p.x, _terrain_height(p.x, p.z), p.z), p.s, p.y, p.w, -0.03)
 
+func _load_audio_opt(file_name: String) -> AudioStream:
+	var path: String = "res://assets/audio/%s" % file_name
+	if not ResourceLoader.exists(path):
+		return null
+	return load(path) as AudioStream
+
+func _setup_gameplay_systems() -> void:
+	_step_player = AudioStreamPlayer.new()
+	_step_player.volume_db = -13.0
+	add_child(_step_player)
+
+	for i in range(1, 5):
+		var ws: AudioStream = _load_audio_opt("step_wood_%d.ogg" % i)
+		if ws != null:
+			_step_wood_streams.append(ws)
+		var ss: AudioStream = _load_audio_opt("step_sand_%d.ogg" % i)
+		if ss != null:
+			_step_sand_streams.append(ss)
+
+	var terrain_cb: Callable = Callable(self, "_terrain_height")
+	var wave_cb: Callable = Callable(self, "_sample_wave_height")
+
+	_player = PlayerCtrlScript.new() as PlayerController
+	_player.name = "PlayableAngler"
+	add_child(_player)
+	_player.setup(terrain_cb, _toon_shader)
+	_player.pos = Vector3(5.6, _terrain_height(5.6, 3.5), 3.5)
+	_player.yaw = -PI * 0.5
+	_player.position = _player.pos
+	_player.rotation.y = _player.yaw
+	_player.step_sfx_requested.connect(_on_player_step)
+
+	var colliders: Array = [
+		{"type": "circle", "x": 9.8, "z": -3.3, "r": 2.15}, # Bait Shop
+		{"type": "circle", "x": 11.9, "z": 5.4, "r": 2.35}, # House Cabin
+		{"type": "circle", "x": 12.6, "z": 5.8, "r": 1.85}, # House Rear
+		{"type": "circle", "x": 7.8, "z": 4.2, "r": 1.05},  # Campfire
+		{"type": "circle", "x": -0.02, "z": 2.45, "r": 0.25}, # Pier Lantern Post
+	]
+	_player.set_colliders(colliders)
+
+	var water_lap_stream: AudioStream = _load_audio_opt("water_lap.ogg")
+	if water_lap_stream != null and "loop" in water_lap_stream:
+		water_lap_stream.set("loop", true)
+
+	_boat_ctrl = BoatCtrlScript.new() as BoatController
+	_boat_ctrl.name = "BoatController"
+	add_child(_boat_ctrl)
+	_boat_ctrl.setup(_boat_pivot, wave_cb, terrain_cb, water_lap_stream)
+
+	_fishing = FishingSysScript.new() as FishingSystem
+	_fishing.name = "FishingSystem"
+	add_child(_fishing)
+	_fishing.setup(
+		_toon_shader,
+		wave_cb,
+		terrain_cb,
+		_load_audio_opt("splash_small.ogg"),
+		_load_audio_opt("splash_big.ogg"),
+		_load_audio_opt("ether_crystal_1.ogg"),
+		_load_audio_opt("fish_bucket_1.ogg")
+	)
+	_fishing.fish_caught.connect(_on_fish_caught)
+
+func _on_player_step(on_wood: bool) -> void:
+	if _step_player == null:
+		return
+	var pool: Array[AudioStream] = _step_wood_streams if on_wood else _step_sand_streams
+	if pool.is_empty():
+		return
+	_step_player.stream = pool[randi() % pool.size()]
+	_step_player.pitch_scale = randf_range(0.94, 1.08)
+	_step_player.play()
+
+func _on_fish_caught(species_name: String, length_cm: int, coins_earned: int, is_record: bool) -> void:
+	var rec_tag: String = "  ★ NOVO RECORDE!" if is_record else ""
+	_toast_text = "CAPTURA! %s — %d cm  (+%d 🪙 na loja)%s" % [species_name, length_cm, coins_earned, rec_tag]
+	_toast_timer = 4.2
+
 func _setup_ambient_audio() -> void:
 	var tracks := [
 		{ "file": "wind.ogg",      "db": -16.0 },
@@ -947,36 +1093,223 @@ func _setup_ambient_audio() -> void:
 			asp.autoplay = true
 			add_child(asp)
 
-func _setup_hud() -> void:
-	var cl := CanvasLayer.new()
-	add_child(cl)
-
-	var panel := PanelContainer.new()
-	panel.position = Vector2(18, 18)
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.08, 0.09, 0.14, 0.78)
-	sb.border_color = Color(0.84, 0.66, 0.34, 0.90)
+func _make_hud_box(bg: Color, border: Color) -> StyleBoxFlat:
+	var sb: StyleBoxFlat = StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
 	sb.set_border_width_all(2)
 	sb.set_corner_radius_all(8)
 	sb.set_content_margin_all(12)
-	panel.add_theme_stylebox_override("panel", sb)
+	return sb
+
+func _setup_hud() -> void:
+	var cl: CanvasLayer = CanvasLayer.new()
+	add_child(cl)
+
+	var panel: PanelContainer = PanelContainer.new()
+	panel.position = Vector2(18, 18)
+	panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.08, 0.09, 0.14, 0.80), Color(0.84, 0.66, 0.34, 0.92)))
 	cl.add_child(panel)
 
 	_hud_label = Label.new()
 	_hud_label.add_theme_color_override("font_color", Color(0.96, 0.93, 0.84))
-	_hud_label.add_theme_font_size_override("font_size", 15)
+	_hud_label.add_theme_font_size_override("font_size", 14)
 	panel.add_child(_hud_label)
+
+	# Bottom-center interaction / fishing / toast prompt
+	_prompt_panel = PanelContainer.new()
+	_prompt_panel.anchor_left = 0.5
+	_prompt_panel.anchor_right = 0.5
+	_prompt_panel.anchor_top = 1.0
+	_prompt_panel.anchor_bottom = 1.0
+	_prompt_panel.offset_left = -320
+	_prompt_panel.offset_right = 320
+	_prompt_panel.offset_top = -74
+	_prompt_panel.offset_bottom = -20
+	_prompt_panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.09, 0.10, 0.16, 0.86), Color(0.90, 0.72, 0.36, 0.95)))
+	cl.add_child(_prompt_panel)
+
+	_prompt_label = Label.new()
+	_prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_prompt_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_prompt_label.add_theme_color_override("font_color", Color(0.98, 0.94, 0.82))
+	_prompt_label.add_theme_font_size_override("font_size", 15)
+	_prompt_panel.add_child(_prompt_label)
+
+	# SINC Fishing Battle HUD
+	_battle_panel = PanelContainer.new()
+	_battle_panel.anchor_left = 0.5
+	_battle_panel.anchor_right = 0.5
+	_battle_panel.anchor_top = 1.0
+	_battle_panel.anchor_bottom = 1.0
+	_battle_panel.offset_left = -260
+	_battle_panel.offset_right = 260
+	_battle_panel.offset_top = -170
+	_battle_panel.offset_bottom = -84
+	_battle_panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.12, 0.08, 0.16, 0.90), Color(0.30, 0.92, 0.86, 0.95)))
+	_battle_panel.visible = false
+	cl.add_child(_battle_panel)
+
+	var b_vb: VBoxContainer = VBoxContainer.new()
+	b_vb.add_theme_constant_override("separation", 6)
+	_battle_panel.add_child(b_vb)
+
+	_battle_label = Label.new()
+	_battle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_battle_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.62))
+	_battle_label.add_theme_font_size_override("font_size", 16)
+	b_vb.add_child(_battle_label)
+
+	_battle_bar = ProgressBar.new()
+	_battle_bar.min_value = 0.0
+	_battle_bar.max_value = 100.0
+	_battle_bar.custom_minimum_size = Vector2(460, 22)
+	b_vb.add_child(_battle_bar)
+
+	# Interactive Bait Shop Modal
+	_shop_panel = PanelContainer.new()
+	_shop_panel.anchor_left = 0.5
+	_shop_panel.anchor_right = 0.5
+	_shop_panel.anchor_top = 0.5
+	_shop_panel.anchor_bottom = 0.5
+	_shop_panel.offset_left = -270
+	_shop_panel.offset_right = 270
+	_shop_panel.offset_top = -185
+	_shop_panel.offset_bottom = 185
+	_shop_panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.09, 0.08, 0.12, 0.94), Color(0.88, 0.66, 0.30, 0.98)))
+	_shop_panel.visible = false
+	cl.add_child(_shop_panel)
+
+	var s_vb: VBoxContainer = VBoxContainer.new()
+	s_vb.add_theme_constant_override("separation", 12)
+	_shop_panel.add_child(s_vb)
+
+	var s_title: Label = Label.new()
+	s_title.text = "LOJA DE ISCAS DA FRONTEIRA"
+	s_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	s_title.add_theme_color_override("font_color", Color(0.98, 0.82, 0.40))
+	s_title.add_theme_font_size_override("font_size", 19)
+	s_vb.add_child(s_title)
+
+	_shop_info_label = Label.new()
+	_shop_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_shop_info_label.custom_minimum_size = Vector2(480, 220)
+	_shop_info_label.add_theme_color_override("font_color", Color(0.94, 0.91, 0.82))
+	_shop_info_label.add_theme_font_size_override("font_size", 15)
+	s_vb.add_child(_shop_info_label)
+
+	var s_hb: HBoxContainer = HBoxContainer.new()
+	s_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	s_hb.add_theme_constant_override("separation", 16)
+	s_vb.add_child(s_hb)
+
+	var btn_sell: Button = Button.new()
+	btn_sell.text = "Vender Todos os Peixes"
+	btn_sell.pressed.connect(_on_sell_bag_pressed)
+	s_hb.add_child(btn_sell)
+
+	var btn_close: Button = Button.new()
+	btn_close.text = "Fechar [E / Esc]"
+	btn_close.pressed.connect(_close_shop_modal)
+	s_hb.add_child(btn_close)
+
 	_refresh_hud()
 
-func _refresh_hud() -> void:
-	if _hud_label == null:
+func _refresh_shop_text() -> void:
+	if _shop_info_label == null or _fishing == null:
 		return
-	var phases := ["Dia Dourado (WA2/WA3)", "Entardecer Âmbar", "Noite na Fronteira"]
+	var txt: String = "Moedas: %d 🪙   |   Peixes na Sacola: %d\n\n" % [_fishing.coins, _fishing.caught_bag.size()]
+	if _fishing.caught_bag.is_empty():
+		txt += "Sacola vazia — pesque no píer ou de barco com [Q] + Mouse!\n"
+	else:
+		var total_v: int = 0
+		for item in _fishing.caught_bag:
+			var it: Dictionary = item
+			var v: int = int(it.get("value", 0))
+			total_v += v
+			txt += "• %s (%d cm) — %d 🪙\n" % [str(it.get("name", "Peixe")), int(it.get("length_cm", 0)), v]
+		txt += "\nValor total da sacola: +%d 🪙\n" % total_v
+	if not _fishing.records.is_empty():
+		txt += "\nRecordes do Cânion:\n"
+		for k in _fishing.records.keys():
+			txt += "  ★ %s: %d cm\n" % [str(k), int(_fishing.records[k])]
+	_shop_info_label.text = txt
+
+func _on_sell_bag_pressed() -> void:
+	if _fishing == null:
+		return
+	var res: Dictionary = _fishing.sell_all_bag()
+	var cnt: int = int(res.get("count", 0))
+	var tot: int = int(res.get("total", 0))
+	if cnt > 0:
+		_toast_text = "Vendeu %d peixe(s) por +%d 🪙!" % [cnt, tot]
+		_toast_timer = 3.5
+	else:
+		_toast_text = "Nenhum peixe na sacola para vender."
+		_toast_timer = 2.5
+	_refresh_shop_text()
+
+func _close_shop_modal() -> void:
+	_shop_modal_open = false
+	if _shop_panel != null:
+		_shop_panel.visible = false
+
+func _get_context_action() -> Dictionary:
+	if _player == null or _boat_ctrl == null:
+		return {"action": "", "label": ""}
+	if _player.is_on_boat:
+		var d_pier: float = Vector2(_player.pos.x - 1.2, _player.pos.z - 3.5).length()
+		if d_pier < 4.5:
+			return {"action": "DISEMBARK", "label": "[E] Desembarcar no Píer   |   [Q] Vara   |   WASD: Navegar"}
+		return {"action": "", "label": "[Q] Equipar/Guardar Vara   |   WASD: Navegar no Lago"}
+	if _player.pos.distance_to(_boat_ctrl.pos) < 3.9:
+		return {"action": "BOARD", "label": "[E] Embarcar no Barco   |   [Q] Pescar do Píer"}
+	if Vector2(_player.pos.x - 9.4, _player.pos.z - (-2.6)).length() < 3.6:
+		return {"action": "SHOP", "label": "[E] Loja de Iscas (Vender Peixes & Recordes)"}
+	if Vector2(_player.pos.x - 9.8, _player.pos.z - 6.2).length() < 3.4:
+		return {"action": "REST", "label": "[E] Descansar na Casa (Mudar Dia / Tarde / Noite)"}
+	return {"action": "", "label": ""}
+
+func _refresh_hud() -> void:
+	if _hud_label == null or _player == null or _fishing == null:
+		return
+	var phases := ["Dia Dourado", "Entardecer WA3", "Noite na Fronteira"]
+	var mode_str: String = "No Barco" if _player.is_on_boat else ("Vara Equipada" if _player.is_fishing_equipped else "A Pé")
+	var cam_str: String = "Livre [1-5]" if _free_cam_mode else "Seguir"
 	_hud_label.text = (
-		"WILD WATERS • FILGAIA — Vertical Slice PC (Godot 4.8 Forward+)\n"
-		+ "Horário [T]: %s   |   Contorno Tinta [O]: %s   |   FPS: %d\n"
-		+ "Câmera: Botão Direito + Mouse (Orbitar) | Scroll (Zoom) | WASD (Mover) | 1-5 (5: Casa)"
-	) % [phases[_phase_idx], ("ON" if _outline_enabled else "OFF"), Engine.get_frames_per_second()]
+		"WILD WATERS • FILGAIA  |  🪙 %d   |  Sacola: %d   |  Modo: %s   |  FPS: %d\n"
+		+ "WASD: Mover/Navegar | [Q]: Vara | [E]: Interagir | [C]: Câmera (%s) | [T]: %s | [O]: Contorno"
+	) % [_fishing.coins, _fishing.caught_bag.size(), mode_str, Engine.get_frames_per_second(), cam_str, phases[_phase_idx]]
+
+	# Battle HUD
+	var in_battle: bool = _fishing.current_state == FishingSystem.State.BATTLE
+	_battle_panel.visible = in_battle
+	if in_battle:
+		var sp_name: String = str(_fishing.hooked_species.get("name", "Peixe"))
+		_battle_label.text = "FISGADO: %s!   Aperte [%s] para Puxar (ou segure Clique/Espaço)" % [sp_name, _fishing.battle_prompt]
+		_battle_bar.value = _fishing.battle_sinc
+
+	# Prompt / Toast banner
+	var ptxt: String = ""
+	if _toast_timer > 0.0:
+		ptxt = _toast_text
+	elif _fishing.current_state == FishingSystem.State.BITE:
+		ptxt = "! FISGADA !  Clique Esquerdo ou Espaço AGORA!"
+	elif _fishing.current_state == FishingSystem.State.CHARGING:
+		ptxt = "Carregando Arremesso... %d%% (Solte para lançar)" % int(_fishing.charge_power * 100.0)
+	elif _fishing.current_state == FishingSystem.State.WAITING:
+		ptxt = "Isca na água... Aguarde o '!' (Clique / Espaço para recolher)"
+	elif _player.is_fishing_equipped and _fishing.current_state == FishingSystem.State.IDLE:
+		var ctx_f: Dictionary = _get_context_action()
+		var base_hint: String = "Mire na água com o Mouse e segure Clique / Espaço para arremessar ([Q] Guardar)"
+		ptxt = ("%s   •   %s" % [str(ctx_f["label"]), base_hint]) if str(ctx_f["action"]) != "" else base_hint
+	else:
+		var ctx: Dictionary = _get_context_action()
+		ptxt = str(ctx["label"])
+
+	_prompt_panel.visible = ptxt != ""
+	if ptxt != "":
+		_prompt_label.text = ptxt
 
 func _apply_time_phase(idx: int) -> void:
 	_phase_idx = posmod(idx, 3)
@@ -1035,6 +1368,45 @@ func _sample_wave_height(wx: float, wz: float, t: float) -> float:
 	var p3 := wx * d3.x * 1.85 + wz * d3.y * 1.85 + wt * 2.3
 	return sin(p1) * amp + sin(p2) * (amp * 0.55) + sin(p3) * (amp * 0.30)
 
+func _handle_interact_key() -> void:
+	if _shop_modal_open:
+		_close_shop_modal()
+		return
+	if _fishing.current_state != FishingSystem.State.IDLE:
+		return
+	var ctx: Dictionary = _get_context_action()
+	var act: String = str(ctx.get("action", ""))
+	if act == "BOARD":
+		_player.is_on_boat = true
+		_player.update_on_boat(0.016, _boat_ctrl.get_seat_world_position(), _boat_ctrl.yaw + PI)
+		_toast_text = "Embarcou! Use WASD para navegar pelo cânion ou [Q] para pescar."
+		_toast_timer = 3.2
+	elif act == "DISEMBARK":
+		_player.is_on_boat = false
+		_player.pos = Vector3(1.8, 0.60, 3.5)
+		_player.position = _player.pos
+		_toast_text = "Desembarcou no píer!"
+		_toast_timer = 2.2
+	elif act == "SHOP":
+		_shop_modal_open = true
+		_refresh_shop_text()
+		if _shop_panel != null:
+			_shop_panel.visible = true
+	elif act == "REST":
+		_apply_time_phase(_phase_idx + 1)
+		var phases := ["Dia Dourado", "Entardecer WA3", "Noite na Fronteira"]
+		_toast_text = "Descansou na casa — Horário: %s" % phases[_phase_idx]
+		_toast_timer = 2.8
+
+func _face_player_to_aim() -> void:
+	if _player == null or _fishing == null or not _fishing.is_aim_valid():
+		return
+	var ap: Vector3 = _fishing.get_aim_pos()
+	var d: Vector3 = ap - _player.pos
+	if d.length_squared() > 0.01:
+		_player.yaw = atan2(d.x, d.z)
+		_player.rotation.y = _player.yaw
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
@@ -1044,58 +1416,136 @@ func _unhandled_input(event: InputEvent) -> void:
 			_cam_dist = clampf(_cam_dist - 0.85, 3.2, 32.0)
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			_cam_dist = clampf(_cam_dist + 0.85, 3.2, 32.0)
+		elif mb.button_index == MOUSE_BUTTON_LEFT and not _shop_modal_open and not _free_cam_mode:
+			if _player != null and _player.is_fishing_equipped and _fishing != null:
+				if mb.pressed:
+					_face_player_to_aim()
+					_fishing.handle_action_press(_player.rod_tip.global_position)
+				else:
+					if _fishing.current_state == FishingSystem.State.CHARGING:
+						_face_player_to_aim()
+						_player.rod_cast_anim = 1.0
+					_fishing.handle_action_release(_player.rod_tip.global_position)
 	elif event is InputEventMouseMotion and _orbit_dragging:
 		var mm: InputEventMouseMotion = event
 		_cam_yaw -= mm.relative.x * 0.0065
 		_cam_pitch = clampf(_cam_pitch + mm.relative.y * 0.0055, deg_to_rad(8.0), deg_to_rad(72.0))
-	elif event is InputEventKey and event.pressed and not event.echo:
+	elif event is InputEventKey:
 		var ek: InputEventKey = event
-		if ek.keycode == KEY_T:
+		if ek.keycode == KEY_SPACE and not ek.echo and not _shop_modal_open and not _free_cam_mode:
+			if _player != null and _player.is_fishing_equipped and _fishing != null:
+				if ek.pressed:
+					_face_player_to_aim()
+					_fishing.handle_action_press(_player.rod_tip.global_position)
+				else:
+					if _fishing.current_state == FishingSystem.State.CHARGING:
+						_face_player_to_aim()
+						_player.rod_cast_anim = 1.0
+					_fishing.handle_action_release(_player.rod_tip.global_position)
+			return
+
+		if not ek.pressed or ek.echo:
+			return
+
+		if _fishing != null and _fishing.current_state == FishingSystem.State.BATTLE:
+			if ek.keycode == KEY_W: _fishing.send_battle_input("W"); return
+			elif ek.keycode == KEY_A: _fishing.send_battle_input("A"); return
+			elif ek.keycode == KEY_S: _fishing.send_battle_input("S"); return
+			elif ek.keycode == KEY_D: _fishing.send_battle_input("D"); return
+
+		if ek.keycode == KEY_ESCAPE and _shop_modal_open:
+			_close_shop_modal()
+		elif ek.keycode == KEY_E:
+			_handle_interact_key()
+		elif ek.keycode == KEY_Q or ek.keycode == KEY_F:
+			if not _shop_modal_open and _player != null:
+				var next_eq: bool = not _player.is_fishing_equipped
+				_player.set_rod_equipped(next_eq)
+				if not next_eq and _fishing != null:
+					_fishing.cancel_fishing()
+		elif ek.keycode == KEY_C:
+			_free_cam_mode = not _free_cam_mode
+			if not _free_cam_mode:
+				_cam_dist = 10.2
+				_cam_pitch = deg_to_rad(26.0)
+		elif ek.keycode == KEY_T:
 			_apply_time_phase(_phase_idx + 1)
 		elif ek.keycode == KEY_O:
 			_outline_enabled = not _outline_enabled
 			_outline_quad.visible = _outline_enabled
 		elif ek.keycode == KEY_1:
+			_free_cam_mode = true
 			_apply_camera_preset(0)
 		elif ek.keycode == KEY_2:
+			_free_cam_mode = true
 			_apply_camera_preset(1)
 		elif ek.keycode == KEY_3:
+			_free_cam_mode = true
 			_apply_camera_preset(2)
 		elif ek.keycode == KEY_4:
+			_free_cam_mode = true
 			_apply_camera_preset(3)
 		elif ek.keycode == KEY_5:
+			_free_cam_mode = true
 			_apply_camera_preset(4)
 
 func _process(delta: float) -> void:
 	_time_elapsed += delta
+	if _toast_timer > 0.0:
+		_toast_timer = maxf(0.0, _toast_timer - delta)
 
-	# Movimentação WASD da câmera no plano XZ alinhada ao ângulo de visão
+	var in_battle: bool = _fishing != null and _fishing.current_state == FishingSystem.State.BATTLE
+	var casting_lock: bool = _player != null and _player.is_fishing_equipped and _fishing != null and _fishing.current_state != FishingSystem.State.IDLE
+
 	var move_in := Vector2.ZERO
-	if Input.is_key_pressed(KEY_W): move_in.y -= 1.0
-	if Input.is_key_pressed(KEY_S): move_in.y += 1.0
-	if Input.is_key_pressed(KEY_A): move_in.x -= 1.0
-	if Input.is_key_pressed(KEY_D): move_in.x += 1.0
-	if move_in.length_squared() > 0.0:
-		move_in = move_in.normalized()
-		var fwd := Vector3(sin(_cam_yaw), 0.0, cos(_cam_yaw))
-		var right := Vector3(cos(_cam_yaw), 0.0, -sin(_cam_yaw))
-		_cam_target += (right * move_in.x + fwd * move_in.y) * delta * 9.5
+	if not _shop_modal_open and not in_battle:
+		if Input.is_key_pressed(KEY_W): move_in.y -= 1.0
+		if Input.is_key_pressed(KEY_S): move_in.y += 1.0
+		if Input.is_key_pressed(KEY_A): move_in.x -= 1.0
+		if Input.is_key_pressed(KEY_D): move_in.x += 1.0
+
+	if _free_cam_mode:
+		if move_in.length_squared() > 0.0:
+			move_in = move_in.normalized()
+			var fwd := Vector3(sin(_cam_yaw), 0.0, cos(_cam_yaw))
+			var right := Vector3(cos(_cam_yaw), 0.0, -sin(_cam_yaw))
+			_cam_target += (right * move_in.x + fwd * move_in.y) * delta * 9.5
+		if _boat_ctrl != null:
+			_boat_ctrl.update_boat(delta, _time_elapsed, false, 0.0, 0.0)
+	else:
+		if _player != null and _boat_ctrl != null:
+			if _player.is_on_boat:
+				var throt: float = 0.0
+				var steer: float = 0.0
+				if not casting_lock and not _shop_modal_open and not in_battle:
+					throt = -move_in.y
+					steer = -move_in.x
+				_boat_ctrl.update_boat(delta, _time_elapsed, true, throt, steer)
+				_player.update_on_boat(delta, _boat_ctrl.get_seat_world_position(), _boat_ctrl.yaw + PI)
+			else:
+				_boat_ctrl.update_boat(delta, _time_elapsed, false, 0.0, 0.0)
+				var world_move := Vector3.ZERO
+				if move_in.length_squared() > 0.0 and not casting_lock:
+					var nm: Vector2 = move_in.normalized()
+					var fwd_v := Vector3(sin(_cam_yaw), 0.0, cos(_cam_yaw))
+					var right_v := Vector3(cos(_cam_yaw), 0.0, -sin(_cam_yaw))
+					world_move = right_v * nm.x + fwd_v * nm.y
+				_player.update_on_foot(delta, world_move, Input.is_key_pressed(KEY_SHIFT), casting_lock or in_battle or _shop_modal_open)
+
+			if _fishing != null:
+				_fishing.update_aim(_cam, get_viewport().get_mouse_position(), _player.pos, _player.is_fishing_equipped and not _shop_modal_open)
+				var reel_hold: bool = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_SPACE)
+				_player.is_reeling_anim = in_battle and reel_hold
+				_fishing.update_system(delta, _time_elapsed, _player.rod_tip.global_position, _player.is_fishing_equipped, reel_hold)
+
+			var follow_target: Vector3 = _player.pos + Vector3(0.0, 1.35, 0.0)
+			_cam_target = _cam_target.lerp(follow_target, minf(1.0, delta * 8.5))
 
 	# Atualiza câmera orbital suave
 	var cp := cos(_cam_pitch)
 	var cam_offset := Vector3(sin(_cam_yaw) * cp, sin(_cam_pitch), cos(_cam_yaw) * cp) * _cam_dist
 	_cam.global_position = _cam_target + cam_offset
 	_cam.look_at(_cam_target, Vector3.UP)
-
-	# Barco acompanha exatamente a altura/inclinação das ondas Gerstner da água
-	if _boat_pivot != null:
-		var wh := _sample_wave_height(_boat_base_pos.x, _boat_base_pos.z, _time_elapsed)
-		var wh_f := _sample_wave_height(_boat_base_pos.x, _boat_base_pos.z - 0.8, _time_elapsed)
-		var wh_r := _sample_wave_height(_boat_base_pos.x + 0.6, _boat_base_pos.z, _time_elapsed)
-		_boat_pivot.position.y = _boat_base_pos.y + wh
-		_boat_pivot.rotation.y = _boat_base_yaw + sin(_time_elapsed * 0.7) * 0.025
-		_boat_pivot.rotation.x = clampf((wh_f - wh) * 0.45, -0.09, 0.09)
-		_boat_pivot.rotation.z = clampf((wh - wh_r) * 0.45, -0.09, 0.09)
 
 	# Cintilação suave de fogueira e runas ancestrais
 	if _campfire_light != null:
