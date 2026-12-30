@@ -22,6 +22,17 @@ var right_arm: Node3D
 var rod_pivot: Node3D
 var rod_tip: Marker3D
 
+var _back_rod_pivot: Node3D
+var _scarf_tail_1: Node3D
+var _scarf_tail_2: Node3D
+var _coat_flap_l: Node3D
+var _coat_flap_r: Node3D
+var _coat_flap_back: Node3D
+var _hat_pivot: Node3D
+var _eye_l: MeshInstance3D
+var _eye_r: MeshInstance3D
+var _blink_timer: float = 2.6
+
 var _stride_phase: float = 0.0
 var _step_cooldown: float = 0.0
 var _terrain_fn: Callable
@@ -45,16 +56,20 @@ func set_rod_equipped(equipped: bool) -> void:
 	is_fishing_equipped = equipped
 	if rod_pivot != null:
 		rod_pivot.visible = equipped
+	if _back_rod_pivot != null:
+		_back_rod_pivot.visible = not equipped
 
-func _make_mat(toon_shader: Shader, col: Color) -> ShaderMaterial:
+func _make_mat(toon_shader: Shader, col: Color, hatch: float = 0.16) -> ShaderMaterial:
 	var m: ShaderMaterial = ShaderMaterial.new()
 	m.shader = toon_shader
 	m.set_shader_parameter("base_color", col)
 	m.set_shader_parameter("use_texture", false)
 	m.set_shader_parameter("use_triplanar", false)
-	m.set_shader_parameter("shadow_tint", Color(0.28, 0.22, 0.40, 1.0))
-	m.set_shader_parameter("hatch_strength", 0.24)
-	m.set_shader_parameter("rim_strength", 0.25)
+	m.set_shader_parameter("shadow_tint", Color(0.26, 0.22, 0.44, 1.0))
+	m.set_shader_parameter("hatch_strength", hatch)
+	m.set_shader_parameter("rim_strength", 0.24)
+	m.set_shader_parameter("watercolor_wash_strength", 0.16)
+	m.set_shader_parameter("pigment_edge_strength", 0.16)
 	return m
 
 func _add_part(parent: Node3D, mesh: Mesh, mat: Material, p: Vector3, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
@@ -71,95 +86,265 @@ func _build_rig(toon_shader: Shader) -> void:
 	body_root = Node3D.new()
 	add_child(body_root)
 
-	var mat_coat: ShaderMaterial = _make_mat(toon_shader, Color(0.76, 0.30, 0.20))
-	var mat_shirt: ShaderMaterial = _make_mat(toon_shader, Color(0.92, 0.85, 0.72))
-	var mat_pants: ShaderMaterial = _make_mat(toon_shader, Color(0.24, 0.28, 0.38))
-	var mat_leather: ShaderMaterial = _make_mat(toon_shader, Color(0.32, 0.20, 0.12))
-	var mat_skin: ShaderMaterial = _make_mat(toon_shader, Color(0.93, 0.76, 0.62))
-	var mat_scarf: ShaderMaterial = _make_mat(toon_shader, Color(0.22, 0.58, 0.62))
-	var mat_hat: ShaderMaterial = _make_mat(toon_shader, Color(0.42, 0.28, 0.16))
-	var mat_brass: ShaderMaterial = _make_mat(toon_shader, Color(0.84, 0.66, 0.28))
+	# Paleta exata do herói Wild Waters (textures.js): sobretudo azul-royal + barra dourada + cachecol carmesim + cabelo ruivo
+	var mat_coat_dark: ShaderMaterial = _make_mat(toon_shader, Color(0.13, 0.25, 0.43), 0.18)
+	var mat_coat_mid: ShaderMaterial = _make_mat(toon_shader, Color(0.18, 0.34, 0.56), 0.16)
+	var mat_shirt: ShaderMaterial = _make_mat(toon_shader, Color(0.95, 0.91, 0.84), 0.08)
+	var mat_pants: ShaderMaterial = _make_mat(toon_shader, Color(0.15, 0.21, 0.31), 0.18)
+	var mat_boot: ShaderMaterial = _make_mat(toon_shader, Color(0.39, 0.19, 0.10), 0.18)
+	var mat_boot_cuff: ShaderMaterial = _make_mat(toon_shader, Color(0.50, 0.26, 0.14), 0.14)
+	var mat_sole: ShaderMaterial = _make_mat(toon_shader, Color(0.17, 0.08, 0.04), 0.20)
+	var mat_strap: ShaderMaterial = _make_mat(toon_shader, Color(0.45, 0.21, 0.08), 0.14)
+	var mat_glove: ShaderMaterial = _make_mat(toon_shader, Color(0.28, 0.11, 0.03), 0.14)
+	var mat_skin: ShaderMaterial = _make_mat(toon_shader, Color(0.95, 0.77, 0.62), 0.04)
+	var mat_hair: ShaderMaterial = _make_mat(toon_shader, Color(0.84, 0.45, 0.14), 0.10)
+	var mat_hair_dark: ShaderMaterial = _make_mat(toon_shader, Color(0.70, 0.32, 0.10), 0.14)
+	var mat_eye: ShaderMaterial = _make_mat(toon_shader, Color(0.12, 0.11, 0.30), 0.0)
+	var mat_white: ShaderMaterial = _make_mat(toon_shader, Color(1.0, 1.0, 1.0), 0.0)
+	var mat_scarf: ShaderMaterial = _make_mat(toon_shader, Color(0.86, 0.16, 0.16), 0.12)
+	var mat_scarf_hi: ShaderMaterial = _make_mat(toon_shader, Color(0.94, 0.28, 0.24), 0.08)
+	var mat_hat_brim: ShaderMaterial = _make_mat(toon_shader, Color(0.40, 0.20, 0.10), 0.16)
+	var mat_hat_crown: ShaderMaterial = _make_mat(toon_shader, Color(0.30, 0.14, 0.07), 0.18)
+	var mat_gold: ShaderMaterial = _make_mat(toon_shader, Color(0.95, 0.77, 0.12), 0.06)
+	var mat_rod_wood: ShaderMaterial = _make_mat(toon_shader, Color(0.62, 0.38, 0.18), 0.12)
 
-	# Legs
-	left_leg = Node3D.new()
-	left_leg.position = Vector3(-0.11, 0.64, 0.0)
-	body_root.add_child(left_leg)
+	# Pernas (calça denim + botas de fronteira com solado escuro, dobra no cano e espora/fivela dourada)
 	var leg_mesh: BoxMesh = BoxMesh.new()
-	leg_mesh.size = Vector3(0.15, 0.48, 0.16)
-	_add_part(left_leg, leg_mesh, mat_pants, Vector3(0.0, -0.24, 0.0))
+	leg_mesh.size = Vector3(0.15, 0.38, 0.16)
+	var cuff_mesh: BoxMesh = BoxMesh.new()
+	cuff_mesh.size = Vector3(0.175, 0.07, 0.19)
 	var boot_mesh: BoxMesh = BoxMesh.new()
-	boot_mesh.size = Vector3(0.17, 0.20, 0.22)
-	_add_part(left_leg, boot_mesh, mat_leather, Vector3(0.0, -0.54, 0.02))
+	boot_mesh.size = Vector3(0.17, 0.22, 0.21)
+	var toe_mesh: BoxMesh = BoxMesh.new()
+	toe_mesh.size = Vector3(0.155, 0.10, 0.10)
+	var sole_mesh: BoxMesh = BoxMesh.new()
+	sole_mesh.size = Vector3(0.18, 0.05, 0.26)
+	var spur_mesh: BoxMesh = BoxMesh.new()
+	spur_mesh.size = Vector3(0.03, 0.05, 0.06)
+
+	left_leg = Node3D.new()
+	left_leg.position = Vector3(-0.115, 0.64, 0.0)
+	body_root.add_child(left_leg)
+	_add_part(left_leg, leg_mesh, mat_pants, Vector3(0.0, -0.18, 0.0))
+	_add_part(left_leg, cuff_mesh, mat_boot_cuff, Vector3(0.0, -0.37, 0.0))
+	_add_part(left_leg, boot_mesh, mat_boot, Vector3(0.0, -0.49, 0.01))
+	_add_part(left_leg, toe_mesh, mat_boot, Vector3(0.0, -0.55, 0.10))
+	_add_part(left_leg, sole_mesh, mat_sole, Vector3(0.0, -0.615, 0.03))
+	_add_part(left_leg, spur_mesh, mat_gold, Vector3(-0.09, -0.53, -0.02))
 
 	right_leg = Node3D.new()
-	right_leg.position = Vector3(0.11, 0.64, 0.0)
+	right_leg.position = Vector3(0.115, 0.64, 0.0)
 	body_root.add_child(right_leg)
-	_add_part(right_leg, leg_mesh, mat_pants, Vector3(0.0, -0.24, 0.0))
-	_add_part(right_leg, boot_mesh, mat_leather, Vector3(0.0, -0.54, 0.02))
+	_add_part(right_leg, leg_mesh, mat_pants, Vector3(0.0, -0.18, 0.0))
+	_add_part(right_leg, cuff_mesh, mat_boot_cuff, Vector3(0.0, -0.37, 0.0))
+	_add_part(right_leg, boot_mesh, mat_boot, Vector3(0.0, -0.49, 0.01))
+	_add_part(right_leg, toe_mesh, mat_boot, Vector3(0.0, -0.55, 0.10))
+	_add_part(right_leg, sole_mesh, mat_sole, Vector3(0.0, -0.615, 0.03))
+	_add_part(right_leg, spur_mesh, mat_gold, Vector3(0.09, -0.53, -0.02))
 
-	# Torso + frontier poncho coat + belt
+	# Tronco: camisa creme interna + colete/sobretudo azul-royal aberto + alça diagonal + cinto com fivela dourada
 	var torso_mesh: BoxMesh = BoxMesh.new()
-	torso_mesh.size = Vector3(0.42, 0.56, 0.24)
-	_add_part(body_root, torso_mesh, mat_shirt, Vector3(0.0, 0.94, 0.0))
-	var coat_mesh: BoxMesh = BoxMesh.new()
-	coat_mesh.size = Vector3(0.46, 0.48, 0.27)
-	_add_part(body_root, coat_mesh, mat_coat, Vector3(0.0, 0.92, 0.0))
+	torso_mesh.size = Vector3(0.38, 0.54, 0.22)
+	_add_part(body_root, torso_mesh, mat_shirt, Vector3(0.0, 0.94, 0.01))
+
+	var vest_panel_m: BoxMesh = BoxMesh.new()
+	vest_panel_m.size = Vector3(0.145, 0.50, 0.26)
+	_add_part(body_root, vest_panel_m, mat_coat_mid, Vector3(-0.145, 0.93, 0.0))
+	_add_part(body_root, vest_panel_m, mat_coat_mid, Vector3( 0.145, 0.93, 0.0))
+
+	var coat_back_m: BoxMesh = BoxMesh.new()
+	coat_back_m.size = Vector3(0.45, 0.52, 0.12)
+	_add_part(body_root, coat_back_m, mat_coat_dark, Vector3(0.0, 0.93, -0.085))
+
+	# Alça diagonal de couro no peito/costas com fivela dourada
+	var strap_front_m: BoxMesh = BoxMesh.new()
+	strap_front_m.size = Vector3(0.46, 0.065, 0.275)
+	_add_part(body_root, strap_front_m, mat_strap, Vector3(0.0, 0.95, 0.0), Vector3(0.0, 0.0, -0.56))
+	var chest_buckle_m: BoxMesh = BoxMesh.new()
+	chest_buckle_m.size = Vector3(0.08, 0.08, 0.04)
+	_add_part(body_root, chest_buckle_m, mat_gold, Vector3(0.0, 0.95, 0.135))
+
+	# Cinto e fivela grande dourada na cintura
 	var belt_mesh: BoxMesh = BoxMesh.new()
-	belt_mesh.size = Vector3(0.47, 0.08, 0.28)
-	_add_part(body_root, belt_mesh, mat_leather, Vector3(0.0, 0.72, 0.0))
+	belt_mesh.size = Vector3(0.465, 0.08, 0.275)
+	_add_part(body_root, belt_mesh, mat_strap, Vector3(0.0, 0.70, 0.0))
 	var buckle_mesh: BoxMesh = BoxMesh.new()
-	buckle_mesh.size = Vector3(0.10, 0.08, 0.04)
-	_add_part(body_root, buckle_mesh, mat_brass, Vector3(0.0, 0.72, 0.145))
+	buckle_mesh.size = Vector3(0.115, 0.09, 0.045)
+	_add_part(body_root, buckle_mesh, mat_gold, Vector3(0.0, 0.70, 0.142))
 
-	# Scarf
+	# Abas inferiores abertas do sobretudo com barra dourada (#eab308)
+	var side_flap_m: BoxMesh = BoxMesh.new()
+	side_flap_m.size = Vector3(0.06, 0.30, 0.22)
+	var side_trim_m: BoxMesh = BoxMesh.new()
+	side_trim_m.size = Vector3(0.066, 0.055, 0.228)
+
+	_coat_flap_l = Node3D.new()
+	_coat_flap_l.position = Vector3(-0.22, 0.68, 0.0)
+	body_root.add_child(_coat_flap_l)
+	_add_part(_coat_flap_l, side_flap_m, mat_coat_dark, Vector3(0.0, -0.14, 0.0), Vector3(0.0, 0.0, -0.10))
+	_add_part(_coat_flap_l, side_trim_m, mat_gold, Vector3(-0.012, -0.27, 0.0), Vector3(0.0, 0.0, -0.10))
+
+	_coat_flap_r = Node3D.new()
+	_coat_flap_r.position = Vector3(0.22, 0.68, 0.0)
+	body_root.add_child(_coat_flap_r)
+	_add_part(_coat_flap_r, side_flap_m, mat_coat_dark, Vector3(0.0, -0.14, 0.0), Vector3(0.0, 0.0, 0.10))
+	_add_part(_coat_flap_r, side_trim_m, mat_gold, Vector3(0.012, -0.27, 0.0), Vector3(0.0, 0.0, 0.10))
+
+	_coat_flap_back = Node3D.new()
+	_coat_flap_back.position = Vector3(0.0, 0.68, -0.13)
+	body_root.add_child(_coat_flap_back)
+	var back_wing_m: BoxMesh = BoxMesh.new()
+	back_wing_m.size = Vector3(0.19, 0.31, 0.06)
+	var back_trim_m: BoxMesh = BoxMesh.new()
+	back_trim_m.size = Vector3(0.196, 0.055, 0.068)
+	_add_part(_coat_flap_back, back_wing_m, mat_coat_dark, Vector3(-0.11, -0.15, -0.02), Vector3(0.12, 0.0, 0.0))
+	_add_part(_coat_flap_back, back_trim_m, mat_gold, Vector3(-0.11, -0.28, -0.035), Vector3(0.12, 0.0, 0.0))
+	_add_part(_coat_flap_back, back_wing_m, mat_coat_dark, Vector3( 0.11, -0.15, -0.02), Vector3(0.12, 0.0, 0.0))
+	_add_part(_coat_flap_back, back_trim_m, mat_gold, Vector3( 0.11, -0.28, -0.035), Vector3(0.12, 0.0, 0.0))
+
+	# Gola do Cachecol Carmesim + Cauda Dinâmica de 2 segmentos esvoaçante atrás
 	var scarf_mesh: CylinderMesh = CylinderMesh.new()
-	scarf_mesh.top_radius = 0.17
-	scarf_mesh.bottom_radius = 0.21
+	scarf_mesh.top_radius = 0.18
+	scarf_mesh.bottom_radius = 0.23
 	scarf_mesh.height = 0.12
+	scarf_mesh.radial_segments = 14
 	_add_part(body_root, scarf_mesh, mat_scarf, Vector3(0.0, 1.21, 0.0))
+	var knot_m: BoxMesh = BoxMesh.new()
+	knot_m.size = Vector3(0.16, 0.11, 0.09)
+	_add_part(body_root, knot_m, mat_scarf_hi, Vector3(0.05, 1.19, -0.16))
 
-	# Head & explorer hat
+	_scarf_tail_1 = Node3D.new()
+	_scarf_tail_1.position = Vector3(0.06, 1.20, -0.18)
+	body_root.add_child(_scarf_tail_1)
+	var tail1_m: BoxMesh = BoxMesh.new()
+	tail1_m.size = Vector3(0.14, 0.055, 0.36)
+	_add_part(_scarf_tail_1, tail1_m, mat_scarf, Vector3(0.0, -0.03, -0.17), Vector3(0.18, 0.0, 0.0))
+
+	_scarf_tail_2 = Node3D.new()
+	_scarf_tail_2.position = Vector3(0.0, -0.06, -0.34)
+	_scarf_tail_1.add_child(_scarf_tail_2)
+	var tail2_m: BoxMesh = BoxMesh.new()
+	tail2_m.size = Vector3(0.12, 0.045, 0.34)
+	_add_part(_scarf_tail_2, tail2_m, mat_scarf_hi, Vector3(0.0, -0.02, -0.16), Vector3(0.12, 0.0, 0.0))
+
+	# Cabeça, Olhos Expressivos Anime & Cabelo Ruivo-Cobre Wild Arms
 	var head_mesh: SphereMesh = SphereMesh.new()
 	head_mesh.radius = 0.17
 	head_mesh.height = 0.34
 	head_mesh.radial_segments = 14
 	head_mesh.rings = 8
-	_add_part(body_root, head_mesh, mat_skin, Vector3(0.0, 1.40, 0.0))
+	_add_part(body_root, head_mesh, mat_skin, Vector3(0.0, 1.39, 0.0))
+
+	# Olhos (+Z é frente do rosto)
+	var eye_scl_m: BoxMesh = BoxMesh.new()
+	eye_scl_m.size = Vector3(0.052, 0.048, 0.02)
+	var eye_iris_m: BoxMesh = BoxMesh.new()
+	eye_iris_m.size = Vector3(0.038, 0.044, 0.024)
+	var eye_hi_m: BoxMesh = BoxMesh.new()
+	eye_hi_m.size = Vector3(0.015, 0.016, 0.028)
+	for side_e in [-1.0, 1.0]:
+		var ex: float = side_e * 0.062
+		_add_part(body_root, eye_scl_m, mat_white, Vector3(ex, 1.385, 0.156))
+		var iris_mi: MeshInstance3D = _add_part(body_root, eye_iris_m, mat_eye, Vector3(ex, 1.385, 0.158))
+		_add_part(body_root, eye_hi_m, mat_white, Vector3(ex - 0.006, 1.396, 0.160))
+		if side_e < 0.0:
+			_eye_l = iris_mi
+		else:
+			_eye_r = iris_mi
+
+	# Cabelo Ruivo-Cobre: franja frontal, costeletas e nuca volumosa
+	var hair_top_m: BoxMesh = BoxMesh.new()
+	hair_top_m.size = Vector3(0.36, 0.10, 0.34)
+	_add_part(body_root, hair_top_m, mat_hair, Vector3(0.0, 1.49, -0.01))
+	var bang_m: BoxMesh = BoxMesh.new()
+	bang_m.size = Vector3(0.11, 0.09, 0.06)
+	_add_part(body_root, bang_m, mat_hair, Vector3(-0.08, 1.44, 0.155), Vector3(0.0, 0.0, 0.18))
+	_add_part(body_root, bang_m, mat_hair, Vector3( 0.08, 1.44, 0.155), Vector3(0.0, 0.0, -0.18))
+	_add_part(body_root, bang_m, mat_hair_dark, Vector3(0.0, 1.45, 0.16))
+	var side_lock_m: BoxMesh = BoxMesh.new()
+	side_lock_m.size = Vector3(0.065, 0.16, 0.10)
+	_add_part(body_root, side_lock_m, mat_hair_dark, Vector3(-0.165, 1.37, 0.03))
+	_add_part(body_root, side_lock_m, mat_hair_dark, Vector3( 0.165, 1.37, 0.03))
+	var nape_m: BoxMesh = BoxMesh.new()
+	nape_m.size = Vector3(0.32, 0.22, 0.11)
+	_add_part(body_root, nape_m, mat_hair_dark, Vector3(0.0, 1.36, -0.135))
+
+	# Chapéu Cowboy Wild Arms (aba larga castanha, copa escura, faixa vermelha carmesim + fivela dourada)
+	_hat_pivot = Node3D.new()
+	_hat_pivot.position = Vector3(0.0, 1.52, -0.01)
+	_hat_pivot.rotation = Vector3(-0.08, 0.0, 0.0)
+	body_root.add_child(_hat_pivot)
 
 	var brim_mesh: CylinderMesh = CylinderMesh.new()
-	brim_mesh.top_radius = 0.36
-	brim_mesh.bottom_radius = 0.37
-	brim_mesh.height = 0.045
+	brim_mesh.top_radius = 0.37
+	brim_mesh.bottom_radius = 0.39
+	brim_mesh.height = 0.042
 	brim_mesh.radial_segments = 16
-	_add_part(body_root, brim_mesh, mat_hat, Vector3(0.0, 1.51, 0.0), Vector3(-0.08, 0.0, 0.0))
-	var crown_mesh: CylinderMesh = CylinderMesh.new()
-	crown_mesh.top_radius = 0.16
-	crown_mesh.bottom_radius = 0.20
-	crown_mesh.height = 0.18
-	crown_mesh.radial_segments = 14
-	_add_part(body_root, crown_mesh, mat_hat, Vector3(0.0, 1.61, 0.0), Vector3(-0.08, 0.0, 0.0))
-	var band_mesh: CylinderMesh = CylinderMesh.new()
-	band_mesh.top_radius = 0.205
-	band_mesh.bottom_radius = 0.205
-	band_mesh.height = 0.045
-	_add_part(body_root, band_mesh, mat_scarf, Vector3(0.0, 1.55, 0.0), Vector3(-0.08, 0.0, 0.0))
+	_add_part(_hat_pivot, brim_mesh, mat_hat_brim, Vector3.ZERO)
+	var brim_rim_m: CylinderMesh = CylinderMesh.new()
+	brim_rim_m.top_radius = 0.34
+	brim_rim_m.bottom_radius = 0.36
+	brim_rim_m.height = 0.016
+	brim_rim_m.radial_segments = 16
+	_add_part(_hat_pivot, brim_rim_m, mat_boot_cuff, Vector3(0.0, 0.022, 0.0))
 
-	# Arms
-	left_arm = Node3D.new()
-	left_arm.position = Vector3(-0.29, 1.15, 0.0)
-	body_root.add_child(left_arm)
+	var crown_mesh: CylinderMesh = CylinderMesh.new()
+	crown_mesh.top_radius = 0.165
+	crown_mesh.bottom_radius = 0.205
+	crown_mesh.height = 0.19
+	crown_mesh.radial_segments = 14
+	_add_part(_hat_pivot, crown_mesh, mat_hat_crown, Vector3(0.0, 0.105, 0.0))
+
+	var band_mesh: CylinderMesh = CylinderMesh.new()
+	band_mesh.top_radius = 0.208
+	band_mesh.bottom_radius = 0.212
+	band_mesh.height = 0.052
+	band_mesh.radial_segments = 14
+	_add_part(_hat_pivot, band_mesh, mat_scarf, Vector3(0.0, 0.048, 0.0))
+	var hat_buckle_m: BoxMesh = BoxMesh.new()
+	hat_buckle_m.size = Vector3(0.08, 0.058, 0.04)
+	_add_part(_hat_pivot, hat_buckle_m, mat_gold, Vector3(-0.04, 0.048, 0.202))
+
+	# Vara nas costas (visível quando vara NÃO está equipada na mão!)
+	_back_rod_pivot = Node3D.new()
+	_back_rod_pivot.position = Vector3(0.0, 0.96, -0.17)
+	_back_rod_pivot.rotation_degrees = Vector3(0.0, 0.0, -34.0)
+	body_root.add_child(_back_rod_pivot)
+	var brod_grip: CylinderMesh = CylinderMesh.new()
+	brod_grip.top_radius = 0.024; brod_grip.bottom_radius = 0.030; brod_grip.height = 0.34
+	_add_part(_back_rod_pivot, brod_grip, mat_strap, Vector3(0.0, -0.35, 0.0))
+	var brod_reel: CylinderMesh = CylinderMesh.new()
+	brod_reel.top_radius = 0.048; brod_reel.bottom_radius = 0.048; brod_reel.height = 0.05
+	_add_part(_back_rod_pivot, brod_reel, mat_gold, Vector3(0.0, -0.22, -0.04), Vector3(0.0, 0.0, PI * 0.5))
+	var brod_shaft: CylinderMesh = CylinderMesh.new()
+	brod_shaft.top_radius = 0.009; brod_shaft.bottom_radius = 0.022; brod_shaft.height = 1.25
+	_add_part(_back_rod_pivot, brod_shaft, mat_rod_wood, Vector3(0.0, 0.42, 0.0))
+
+	# Braços em azul cobalto + luvas marrons com punho dourado + mãos
 	var arm_mesh: BoxMesh = BoxMesh.new()
-	arm_mesh.size = Vector3(0.12, 0.44, 0.13)
-	_add_part(left_arm, arm_mesh, mat_coat, Vector3(0.0, -0.20, 0.0))
+	arm_mesh.size = Vector3(0.13, 0.34, 0.135)
+	var cuff_g_m: BoxMesh = BoxMesh.new()
+	cuff_g_m.size = Vector3(0.138, 0.045, 0.142)
+	var hand_mesh: BoxMesh = BoxMesh.new()
+	hand_mesh.size = Vector3(0.115, 0.11, 0.115)
+
+	left_arm = Node3D.new()
+	left_arm.position = Vector3(-0.295, 1.15, 0.0)
+	body_root.add_child(left_arm)
+	_add_part(left_arm, arm_mesh, mat_coat_mid, Vector3(0.0, -0.16, 0.0))
+	_add_part(left_arm, cuff_g_m, mat_gold, Vector3(0.0, -0.34, 0.0))
+	_add_part(left_arm, hand_mesh, mat_glove, Vector3(0.0, -0.41, 0.01))
 
 	right_arm = Node3D.new()
-	right_arm.position = Vector3(0.29, 1.15, 0.0)
+	right_arm.position = Vector3(0.295, 1.15, 0.0)
 	body_root.add_child(right_arm)
-	_add_part(right_arm, arm_mesh, mat_coat, Vector3(0.0, -0.20, 0.0))
+	_add_part(right_arm, arm_mesh, mat_coat_mid, Vector3(0.0, -0.16, 0.0))
+	_add_part(right_arm, cuff_g_m, mat_gold, Vector3(0.0, -0.34, 0.0))
+	_add_part(right_arm, hand_mesh, mat_glove, Vector3(0.0, -0.41, 0.01))
 
-	# Fishing rod attached to right arm
+	# Vara equipada na mão direita
 	rod_pivot = Node3D.new()
-	rod_pivot.position = Vector3(0.0, -0.38, 0.06)
+	rod_pivot.position = Vector3(0.0, -0.41, 0.07)
 	right_arm.add_child(rod_pivot)
 	rod_pivot.visible = false
 
@@ -167,22 +352,46 @@ func _build_rig(toon_shader: Shader) -> void:
 	rod_handle.top_radius = 0.025
 	rod_handle.bottom_radius = 0.032
 	rod_handle.height = 0.36
-	_add_part(rod_pivot, rod_handle, mat_leather, Vector3(0.0, 0.0, 0.14), Vector3(PI * 0.42, 0.0, 0.0))
+	_add_part(rod_pivot, rod_handle, mat_strap, Vector3(0.0, 0.0, 0.14), Vector3(PI * 0.42, 0.0, 0.0))
 	var reel_mesh: CylinderMesh = CylinderMesh.new()
 	reel_mesh.top_radius = 0.055
 	reel_mesh.bottom_radius = 0.055
 	reel_mesh.height = 0.06
-	_add_part(rod_pivot, reel_mesh, mat_brass, Vector3(0.0, -0.02, 0.28), Vector3(0.0, 0.0, PI * 0.5))
+	_add_part(rod_pivot, reel_mesh, mat_gold, Vector3(0.0, -0.02, 0.28), Vector3(0.0, 0.0, PI * 0.5))
 
 	var rod_shaft: CylinderMesh = CylinderMesh.new()
 	rod_shaft.top_radius = 0.008
 	rod_shaft.bottom_radius = 0.020
 	rod_shaft.height = 1.65
-	_add_part(rod_pivot, rod_shaft, mat_coat, Vector3(0.0, 0.34, 1.02), Vector3(PI * 0.39, 0.0, 0.0))
+	_add_part(rod_pivot, rod_shaft, mat_rod_wood, Vector3(0.0, 0.34, 1.02), Vector3(PI * 0.39, 0.0, 0.0))
 
 	rod_tip = Marker3D.new()
 	rod_tip.position = Vector3(0.0, 0.62, 1.82)
 	rod_pivot.add_child(rod_tip)
+
+func _animate_secondary(delta: float, move_energy: float, sitting: bool) -> void:
+	var t: float = Time.get_ticks_msec() * 0.001
+	var wave: float = sin(t * (5.2 + move_energy * 6.5))
+	if _scarf_tail_1 != null:
+		_scarf_tail_1.rotation.x = 0.18 + move_energy * 0.36 + wave * (0.08 + move_energy * 0.12)
+		_scarf_tail_1.rotation.y = cos(t * 3.4) * (0.10 + move_energy * 0.14)
+	if _scarf_tail_2 != null:
+		_scarf_tail_2.rotation.x = sin(t * (6.2 + move_energy * 7.0) - 0.8) * (0.14 + move_energy * 0.18)
+	if _coat_flap_back != null:
+		_coat_flap_back.rotation.x = 0.28 if sitting else (move_energy * 0.22 + sin(_stride_phase) * 0.07 * move_energy)
+	if _coat_flap_l != null and _coat_flap_r != null:
+		var leg_fl: float = sin(_stride_phase) * 0.09 * move_energy
+		_coat_flap_l.rotation.z = -0.20 if sitting else (-0.05 - leg_fl)
+		_coat_flap_r.rotation.z = 0.20 if sitting else (0.05 + leg_fl)
+	if _hat_pivot != null:
+		_hat_pivot.rotation.x = -0.08 + sin(t * 3.1) * 0.02 + move_energy * 0.04
+	_blink_timer -= delta
+	if _blink_timer <= 0.0:
+		_blink_timer = randf_range(2.4, 4.6)
+	var eye_sy: float = 0.18 if _blink_timer < 0.11 else 1.0
+	if _eye_l != null and _eye_r != null:
+		_eye_l.scale.y = eye_sy
+		_eye_r.scale.y = eye_sy
 
 func _pier_local_xz(x: float, z: float) -> Vector2:
 	if _pier_node != null and is_instance_valid(_pier_node):
@@ -284,6 +493,7 @@ func update_on_foot(delta: float, move_dir: Vector3, sprinting: bool, lock_movem
 
 	if rod_cast_anim > 0.0:
 		rod_cast_anim = maxf(0.0, rod_cast_anim - delta * 3.0)
+	_animate_secondary(delta, (1.0 if sprinting else 0.65) if moved else 0.12, false)
 
 func update_on_boat(delta: float, seat_world_pos: Vector3, boat_yaw: float) -> void:
 	pos = seat_world_pos
@@ -306,6 +516,7 @@ func update_on_boat(delta: float, seat_world_pos: Vector3, boat_yaw: float) -> v
 	body_root.position.y = -0.22
 	if rod_cast_anim > 0.0:
 		rod_cast_anim = maxf(0.0, rod_cast_anim - delta * 3.0)
+	_animate_secondary(delta, 0.55 if is_reeling_anim else 0.40, true)
 
 func _can_stand_at(x: float, z: float) -> bool:
 	# Walkable either on the pier OR on dry land inside camp bounds (y >= 0.22)
