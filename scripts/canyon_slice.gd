@@ -127,11 +127,38 @@ var _prompt_panel: PanelContainer
 var _prompt_label: Label
 var _sonar_panel: PanelContainer
 var _sonar_label: Label
+var _cast_panel: PanelContainer
+var _cast_label: Label
+var _cast_bar: ProgressBar
+var _cast_fill_sb: StyleBoxFlat
+var _cast_sweet_rect: ColorRect
+var _sinc_panel: PanelContainer
+var _sinc_panel_sb: StyleBoxFlat
+var _sinc_title_label: Label
+var _sinc_pips_label: Label
+var _sinc_keys_box: HBoxContainer
+var _sinc_state_label: Label
+var _sinc_bar: ProgressBar
+var _sinc_fill_sb: StyleBoxFlat
+var _sinc_timer_bar: ProgressBar
+var _sinc_sub_label: Label
+var _sinc_last_sig: String = ""
 var _battle_panel: PanelContainer
 var _battle_label: Label
+var _battle_action_label: Label
 var _battle_sub_label: Label
 var _battle_bar: ProgressBar
 var _tension_bar: ProgressBar
+var _tension_fill_sb: StyleBoxFlat
+var _catch_panel: PanelContainer
+var _catch_panel_sb: StyleBoxFlat
+var _catch_banner_label: Label
+var _catch_title_label: Label
+var _catch_meta_label: Label
+var _catch_metrics_label: Label
+var _catch_xp_label: Label
+var _catch_lore_label: Label
+var _catch_modal_open: bool = false
 var _shop_panel: PanelContainer
 var _shop_info_label: Label
 var _shop_gear_box: VBoxContainer
@@ -1168,11 +1195,59 @@ func _on_fish_caught(species_name: String, length_cm: int, coins_earned: int, is
 		xp_txt = "  +%d XP" % int(info.get("xp_gain", 0))
 		if bool(info.get("is_new", false)):
 			new_tag = "  ★ NOVA ESPÉCIE!"
+		_show_catch_card(info)
 	_toast_text = "CAPTURA! %s%s — %d cm%s  (+%d Gella%s)%s%s" % [
 		species_name, grade_txt, length_cm, wt_txt, coins_earned, xp_txt, new_tag, rec_tag
 	]
 	_toast_timer = 4.5
 	_save_progress()
+
+func _show_catch_card(info: Dictionary) -> void:
+	if _catch_panel == null:
+		return
+	var stype: String = str(info.get("type", "COMUM"))
+	var border_col: Color = Color(0.95, 0.78, 0.30, 0.96)
+	if stype == "LENDÁRIO":
+		border_col = Color(1.0, 0.85, 0.22, 0.98)
+	elif stype == "ÚNICO":
+		border_col = Color(0.82, 0.42, 0.98, 0.98)
+	elif stype == "RARO":
+		border_col = Color(0.32, 0.88, 0.98, 0.96)
+	if _catch_panel_sb != null:
+		_catch_panel_sb.border_color = border_col
+
+	var tags: Array[String] = [stype]
+	if bool(info.get("is_new", false)):
+		tags.append("★ NOVA ESPÉCIE!")
+	if bool(info.get("is_record", false)):
+		tags.append("🏆 NOVO RECORDE!")
+	if bool(info.get("perfect_seq", false)):
+		tags.append("⚡ SINC PERFEITO (+20%)")
+	_catch_banner_label.text = "  •  ".join(tags)
+
+	var g: String = str(info.get("grade", "Normal"))
+	var g_tag: String = "  [%s]" % g if g != "Normal" else ""
+	_catch_title_label.text = "%s%s" % [str(info.get("name", "Peixe")), g_tag]
+
+	var len_cm: int = int(info.get("length_cm", 0))
+	var wt_kg: float = float(info.get("weight_kg", 0.0))
+	var prev_r: int = int(info.get("prev_rec", 0))
+	var rec_s: String = "Recorde anterior: %d cm" % prev_r if prev_r > 0 else "Primeiro exemplar registrado"
+	_catch_meta_label.text = "%d cm  •  %.2f kg  •  %s" % [len_cm, wt_kg, rec_s]
+
+	var val_g: int = int(info.get("value", 0))
+	var xp_g: int = int(info.get("xp_gain", 0))
+	_catch_metrics_label.text = "Valor estimado: +%d Gella" % val_g
+	_catch_xp_label.text = "+%d XP de Pesca" % xp_g
+	_catch_lore_label.text = str(info.get("lore", ""))
+
+	_catch_modal_open = true
+	_catch_panel.visible = true
+
+func _close_catch_card() -> void:
+	_catch_modal_open = false
+	if _catch_panel != null:
+		_catch_panel.visible = false
 
 func _on_milestone_unlocked(title: String, coins_reward: int, xp_reward: int) -> void:
 	_toast_text = "MARCO DO BESTIÁRIO: %s! (+%d Gella, +%d XP)" % [title, coins_reward, xp_reward]
@@ -1392,7 +1467,147 @@ func _setup_hud() -> void:
 	_prompt_label.add_theme_font_size_override("font_size", 15)
 	_prompt_panel.add_child(_prompt_label)
 
-	# SINC + Tension + Voltaic Coil Battle HUD
+	# 1) Barra de Arremesso com Zona Verde Ideal (CHARGING)
+	_cast_panel = PanelContainer.new()
+	_cast_panel.anchor_left = 0.5
+	_cast_panel.anchor_right = 0.5
+	_cast_panel.anchor_top = 1.0
+	_cast_panel.anchor_bottom = 1.0
+	_cast_panel.offset_left = -215
+	_cast_panel.offset_right = 215
+	_cast_panel.offset_top = -152
+	_cast_panel.offset_bottom = -84
+	_cast_panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.08, 0.11, 0.18, 0.92), Color(0.95, 0.78, 0.30, 0.95)))
+	_cast_panel.visible = false
+	cl.add_child(_cast_panel)
+
+	var c_vb: VBoxContainer = VBoxContainer.new()
+	c_vb.add_theme_constant_override("separation", 6)
+	_cast_panel.add_child(c_vb)
+
+	_cast_label = Label.new()
+	_cast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_cast_label.add_theme_font_size_override("font_size", 14)
+	c_vb.add_child(_cast_label)
+
+	var c_track := Control.new()
+	c_track.custom_minimum_size = Vector2(394, 18)
+	c_vb.add_child(c_track)
+
+	_cast_bar = ProgressBar.new()
+	_cast_bar.min_value = 0.0
+	_cast_bar.max_value = 100.0
+	_cast_bar.show_percentage = false
+	_cast_bar.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var cast_bg_sb := StyleBoxFlat.new()
+	cast_bg_sb.bg_color = Color(0.05, 0.08, 0.14, 0.95)
+	cast_bg_sb.border_color = Color(0.35, 0.44, 0.56, 0.75)
+	cast_bg_sb.set_border_width_all(1)
+	cast_bg_sb.set_corner_radius_all(4)
+	_cast_bar.add_theme_stylebox_override("background", cast_bg_sb)
+	_cast_fill_sb = StyleBoxFlat.new()
+	_cast_fill_sb.bg_color = Color(0.96, 0.72, 0.22)
+	_cast_fill_sb.set_corner_radius_all(4)
+	_cast_bar.add_theme_stylebox_override("fill", _cast_fill_sb)
+	c_track.add_child(_cast_bar)
+
+	_cast_sweet_rect = ColorRect.new()
+	_cast_sweet_rect.anchor_left = 0.42
+	_cast_sweet_rect.anchor_right = 0.58
+	_cast_sweet_rect.anchor_top = 0.0
+	_cast_sweet_rect.anchor_bottom = 1.0
+	_cast_sweet_rect.color = Color(0.28, 0.98, 0.58, 0.32)
+	_cast_sweet_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c_track.add_child(_cast_sweet_rect)
+
+	# 2) Menu Horizontal de Comandos SINC (WAITING quando peixe ataca a isca)
+	_sinc_panel = PanelContainer.new()
+	_sinc_panel.anchor_left = 0.5
+	_sinc_panel.anchor_right = 0.5
+	_sinc_panel.anchor_top = 1.0
+	_sinc_panel.anchor_bottom = 1.0
+	_sinc_panel.offset_left = -265
+	_sinc_panel.offset_right = 265
+	_sinc_panel.offset_top = -208
+	_sinc_panel.offset_bottom = -82
+	_sinc_panel_sb = _make_hud_box(Color(0.08, 0.11, 0.19, 0.94), Color(0.32, 0.90, 0.96, 0.96))
+	_sinc_panel.add_theme_stylebox_override("panel", _sinc_panel_sb)
+	_sinc_panel.visible = false
+	cl.add_child(_sinc_panel)
+
+	var s_vb: VBoxContainer = VBoxContainer.new()
+	s_vb.add_theme_constant_override("separation", 5)
+	_sinc_panel.add_child(s_vb)
+
+	var s_hdr := HBoxContainer.new()
+	s_hdr.add_theme_constant_override("separation", 10)
+	s_vb.add_child(s_hdr)
+
+	_sinc_title_label = Label.new()
+	_sinc_title_label.add_theme_color_override("font_color", Color(1.0, 0.90, 0.48))
+	_sinc_title_label.add_theme_font_size_override("font_size", 15)
+	_sinc_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s_hdr.add_child(_sinc_title_label)
+
+	_sinc_pips_label = Label.new()
+	_sinc_pips_label.add_theme_color_override("font_color", Color(0.45, 0.95, 0.98))
+	_sinc_pips_label.add_theme_font_size_override("font_size", 15)
+	s_hdr.add_child(_sinc_pips_label)
+
+	var s_mid := HBoxContainer.new()
+	s_mid.add_theme_constant_override("separation", 8)
+	s_vb.add_child(s_mid)
+
+	_sinc_keys_box = HBoxContainer.new()
+	_sinc_keys_box.add_theme_constant_override("separation", 6)
+	_sinc_keys_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_sinc_keys_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s_mid.add_child(_sinc_keys_box)
+
+	_sinc_state_label = Label.new()
+	_sinc_state_label.custom_minimum_size = Vector2(48, 0)
+	_sinc_state_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_sinc_state_label.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
+	_sinc_state_label.add_theme_font_size_override("font_size", 14)
+	s_mid.add_child(_sinc_state_label)
+
+	_sinc_bar = ProgressBar.new()
+	_sinc_bar.min_value = 0.0
+	_sinc_bar.max_value = 100.0
+	_sinc_bar.show_percentage = false
+	_sinc_bar.custom_minimum_size = Vector2(490, 10)
+	var sinc_bg_sb := StyleBoxFlat.new()
+	sinc_bg_sb.bg_color = Color(0.05, 0.08, 0.14, 0.92)
+	sinc_bg_sb.set_corner_radius_all(3)
+	_sinc_bar.add_theme_stylebox_override("background", sinc_bg_sb)
+	_sinc_fill_sb = StyleBoxFlat.new()
+	_sinc_fill_sb.bg_color = Color(0.22, 0.88, 0.98)
+	_sinc_fill_sb.set_corner_radius_all(3)
+	_sinc_bar.add_theme_stylebox_override("fill", _sinc_fill_sb)
+	s_vb.add_child(_sinc_bar)
+
+	_sinc_timer_bar = ProgressBar.new()
+	_sinc_timer_bar.min_value = 0.0
+	_sinc_timer_bar.max_value = 100.0
+	_sinc_timer_bar.show_percentage = false
+	_sinc_timer_bar.custom_minimum_size = Vector2(490, 6)
+	var st_bg_sb := StyleBoxFlat.new()
+	st_bg_sb.bg_color = Color(0.06, 0.06, 0.10, 0.85)
+	st_bg_sb.set_corner_radius_all(2)
+	_sinc_timer_bar.add_theme_stylebox_override("background", st_bg_sb)
+	var st_fill_sb := StyleBoxFlat.new()
+	st_fill_sb.bg_color = Color(0.96, 0.72, 0.24)
+	st_fill_sb.set_corner_radius_all(2)
+	_sinc_timer_bar.add_theme_stylebox_override("fill", st_fill_sb)
+	s_vb.add_child(_sinc_timer_bar)
+
+	_sinc_sub_label = Label.new()
+	_sinc_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_sinc_sub_label.add_theme_color_override("font_color", Color(0.76, 0.88, 0.98))
+	_sinc_sub_label.add_theme_font_size_override("font_size", 12)
+	s_vb.add_child(_sinc_sub_label)
+
+	# 3) HUD da Batalha Direcional + Distância + Tensão + Bobina Voltaica
 	_battle_panel = PanelContainer.new()
 	_battle_panel.anchor_left = 0.5
 	_battle_panel.anchor_right = 0.5
@@ -1400,9 +1615,9 @@ func _setup_hud() -> void:
 	_battle_panel.anchor_bottom = 1.0
 	_battle_panel.offset_left = -285
 	_battle_panel.offset_right = 285
-	_battle_panel.offset_top = -208
-	_battle_panel.offset_bottom = -84
-	_battle_panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.12, 0.08, 0.16, 0.92), Color(0.30, 0.92, 0.86, 0.95)))
+	_battle_panel.offset_top = -232
+	_battle_panel.offset_bottom = -82
+	_battle_panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.10, 0.09, 0.16, 0.94), Color(0.30, 0.92, 0.86, 0.95)))
 	_battle_panel.visible = false
 	cl.add_child(_battle_panel)
 
@@ -1413,13 +1628,28 @@ func _setup_hud() -> void:
 	_battle_label = Label.new()
 	_battle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_battle_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.62))
-	_battle_label.add_theme_font_size_override("font_size", 15)
+	_battle_label.add_theme_font_size_override("font_size", 14)
 	b_vb.add_child(_battle_label)
+
+	_battle_action_label = Label.new()
+	_battle_action_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_battle_action_label.add_theme_color_override("font_color", Color(0.45, 0.98, 0.65))
+	_battle_action_label.add_theme_font_size_override("font_size", 15)
+	b_vb.add_child(_battle_action_label)
 
 	_battle_bar = ProgressBar.new()
 	_battle_bar.min_value = 0.0
 	_battle_bar.max_value = 100.0
-	_battle_bar.custom_minimum_size = Vector2(510, 18)
+	_battle_bar.show_percentage = false
+	_battle_bar.custom_minimum_size = Vector2(510, 15)
+	var b_bg_sb := StyleBoxFlat.new()
+	b_bg_sb.bg_color = Color(0.06, 0.10, 0.16, 0.92)
+	b_bg_sb.set_corner_radius_all(3)
+	_battle_bar.add_theme_stylebox_override("background", b_bg_sb)
+	var b_fill_sb := StyleBoxFlat.new()
+	b_fill_sb.bg_color = Color(0.24, 0.78, 0.96)
+	b_fill_sb.set_corner_radius_all(3)
+	_battle_bar.add_theme_stylebox_override("fill", b_fill_sb)
 	b_vb.add_child(_battle_bar)
 
 	_battle_sub_label = Label.new()
@@ -1431,8 +1661,79 @@ func _setup_hud() -> void:
 	_tension_bar = ProgressBar.new()
 	_tension_bar.min_value = 0.0
 	_tension_bar.max_value = 100.0
-	_tension_bar.custom_minimum_size = Vector2(510, 14)
+	_tension_bar.show_percentage = false
+	_tension_bar.custom_minimum_size = Vector2(510, 13)
+	var t_bg_sb := StyleBoxFlat.new()
+	t_bg_sb.bg_color = Color(0.06, 0.06, 0.10, 0.92)
+	t_bg_sb.set_corner_radius_all(3)
+	_tension_bar.add_theme_stylebox_override("background", t_bg_sb)
+	_tension_fill_sb = StyleBoxFlat.new()
+	_tension_fill_sb.bg_color = Color(0.20, 0.84, 0.52)
+	_tension_fill_sb.set_corner_radius_all(3)
+	_tension_bar.add_theme_stylebox_override("fill", _tension_fill_sb)
 	b_vb.add_child(_tension_bar)
+
+	# 4) Card de Vitrine de Captura (Catch Presentation)
+	_catch_panel = PanelContainer.new()
+	_catch_panel.anchor_left = 1.0
+	_catch_panel.anchor_right = 1.0
+	_catch_panel.anchor_top = 0.5
+	_catch_panel.anchor_bottom = 0.5
+	_catch_panel.offset_left = -428
+	_catch_panel.offset_right = -28
+	_catch_panel.offset_top = -175
+	_catch_panel.offset_bottom = 165
+	_catch_panel_sb = _make_hud_box(Color(0.08, 0.10, 0.17, 0.96), Color(0.95, 0.78, 0.30, 0.96))
+	_catch_panel.add_theme_stylebox_override("panel", _catch_panel_sb)
+	_catch_panel.visible = false
+	cl.add_child(_catch_panel)
+
+	var cap_vb := VBoxContainer.new()
+	cap_vb.add_theme_constant_override("separation", 7)
+	_catch_panel.add_child(cap_vb)
+
+	_catch_banner_label = Label.new()
+	_catch_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_catch_banner_label.add_theme_color_override("font_color", Color(0.99, 0.86, 0.38))
+	_catch_banner_label.add_theme_font_size_override("font_size", 13)
+	cap_vb.add_child(_catch_banner_label)
+
+	_catch_title_label = Label.new()
+	_catch_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_catch_title_label.add_theme_color_override("font_color", Color(1.0, 0.96, 0.86))
+	_catch_title_label.add_theme_font_size_override("font_size", 20)
+	cap_vb.add_child(_catch_title_label)
+
+	_catch_meta_label = Label.new()
+	_catch_meta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_catch_meta_label.add_theme_color_override("font_color", Color(0.76, 0.92, 1.0))
+	_catch_meta_label.add_theme_font_size_override("font_size", 14)
+	cap_vb.add_child(_catch_meta_label)
+
+	_catch_metrics_label = Label.new()
+	_catch_metrics_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_catch_metrics_label.add_theme_color_override("font_color", Color(0.88, 0.94, 0.98))
+	_catch_metrics_label.add_theme_font_size_override("font_size", 14)
+	cap_vb.add_child(_catch_metrics_label)
+
+	_catch_xp_label = Label.new()
+	_catch_xp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_catch_xp_label.add_theme_color_override("font_color", Color(0.45, 0.98, 0.68))
+	_catch_xp_label.add_theme_font_size_override("font_size", 14)
+	cap_vb.add_child(_catch_xp_label)
+
+	_catch_lore_label = Label.new()
+	_catch_lore_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_catch_lore_label.custom_minimum_size = Vector2(360, 64)
+	_catch_lore_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_catch_lore_label.add_theme_color_override("font_color", Color(0.80, 0.85, 0.92))
+	_catch_lore_label.add_theme_font_size_override("font_size", 12)
+	cap_vb.add_child(_catch_lore_label)
+
+	var cap_btn := Button.new()
+	cap_btn.text = "[Espaço / E] Continuar"
+	cap_btn.pressed.connect(_close_catch_card)
+	cap_vb.add_child(cap_btn)
 
 	# Interactive Bait Shop & Gear Modal (Varas, Iscas, Bobina Voltaica & Venda)
 	_shop_panel = PanelContainer.new()
@@ -1860,58 +2161,222 @@ func _refresh_hud() -> void:
 					stxt += "%s %s • %.1fm (%.1fm)\n" % [mark, str(b["name"]), float(b["dist"]), float(b["depth"])]
 			_sonar_label.text = stxt
 
-	# Battle HUD (SINC + Tensão + Bobina Voltaica)
-	var in_battle: bool = _fishing.current_state == FishingSystem.State.BATTLE
+	var modal_any: bool = _shop_modal_open or _info_modal_open or _catch_modal_open
+
+	# 1) Barra de Arremesso com Zona Verde Ideal (CHARGING)
+	var in_charging: bool = _fishing.current_state == FishingSystem.State.CHARGING and not modal_any
+	if _cast_panel != null:
+		_cast_panel.visible = in_charging
+		if in_charging:
+			var pct_c: int = roundi(_fishing.charge_power * 100.0)
+			var zone_c: String = _fishing.get_cast_zone()
+			if zone_c == "GREEN":
+				_cast_label.text = "🟢 PERFEITO! SOLTE AGORA  •  %d%%" % pct_c
+				_cast_label.add_theme_color_override("font_color", Color(0.45, 0.98, 0.65))
+				_cast_fill_sb.bg_color = Color(0.18, 0.85, 0.52)
+			elif zone_c == "RED":
+				_cast_label.text = "🔴 FORÇA DEMAIS!  •  %d%%" % pct_c
+				_cast_label.add_theme_color_override("font_color", Color(0.98, 0.45, 0.45))
+				_cast_fill_sb.bg_color = Color(0.94, 0.30, 0.32)
+			else:
+				_cast_label.text = "🟡 MAIS FORÇA  •  %d%%" % pct_c
+				_cast_label.add_theme_color_override("font_color", Color(0.98, 0.84, 0.38))
+				_cast_fill_sb.bg_color = Color(0.96, 0.72, 0.22)
+			_cast_bar.value = _fishing.charge_power * 100.0
+			if _cast_sweet_rect != null:
+				var sw: Vector2 = _fishing.get_cast_sweet_spot()
+				_cast_sweet_rect.anchor_left = sw.x
+				_cast_sweet_rect.anchor_right = sw.y
+
+	# 2) Menu Horizontal de Comandos SINC (WAITING com peixe atacando a isca)
+	var sinc: Dictionary = _fishing.get_sinc_hud_snapshot()
+	var show_sinc: bool = bool(sinc.get("visible", false)) and not modal_any
+	if _sinc_panel != null:
+		_sinc_panel.visible = show_sinc
+		if show_sinc:
+			var s_state: String = str(sinc.get("state", "active"))
+			var is_syn: bool = bool(sinc.get("is_synergy", false))
+			var border_c: Color = Color(0.98, 0.86, 0.30, 0.98) if is_syn else (Color(0.28, 0.96, 0.62, 0.98) if s_state == "done" else (Color(0.98, 0.32, 0.42, 0.98) if s_state == "warn" else Color(0.32, 0.90, 0.96, 0.96)))
+			_sinc_panel_sb.border_color = border_c
+			_sinc_title_label.text = str(sinc.get("tech_name", "TWITCH"))
+			var pdone: int = int(sinc.get("pips_done", 0))
+			var ptot: int = int(sinc.get("pips_total", 1))
+			var pips_s: String = ""
+			for pi in range(ptot):
+				if pi < pdone:
+					pips_s += "◆ "
+				elif pi == pdone:
+					pips_s += "◈ "
+				else:
+					pips_s += "◇ "
+			_sinc_pips_label.text = pips_s.strip_edges()
+			var d_steps: int = int(sinc.get("done_steps", 0))
+			var t_steps: int = maxi(1, int(sinc.get("total_steps", 2)))
+			_sinc_state_label.text = "!" if s_state == "warn" else ("OK!" if s_state == "done" else "%d/%d" % [d_steps, t_steps])
+			_sinc_bar.value = 100.0 if (s_state == "done" or s_state == "warn") else (float(d_steps) / float(t_steps)) * 100.0
+			_sinc_fill_sb.bg_color = Color(0.96, 0.28, 0.38) if s_state == "warn" else (Color(0.22, 0.92, 0.56) if s_state == "done" else Color(0.22, 0.88, 0.98))
+			_sinc_timer_bar.value = float(sinc.get("timer_ratio", 0.0)) * 100.0
+			var mleft: int = int(sinc.get("mistakes_left", 0))
+			var m_hint: String = "Tolerância: %d erro" % mleft if mleft > 0 else "Sem tolerância a erro!"
+			_sinc_sub_label.text = "%s  •  %s" % [str(sinc.get("species_name", "Peixe")), m_hint]
+
+			var keys_arr: Array = sinc.get("keys", [])
+			var buf_arr: Array = sinc.get("buf", [])
+			var sig: String = "%s|%s|%d|%s|%s" % [str(sinc.get("tech_name", "")), s_state, d_steps, str(buf_arr), str(keys_arr)]
+			if sig != _sinc_last_sig and _sinc_keys_box != null:
+				_sinc_last_sig = sig
+				for ch in _sinc_keys_box.get_children():
+					ch.queue_free()
+				var mode_s: String = str(sinc.get("mode", "EXACT"))
+				var last_dir: String = str(buf_arr[buf_arr.size() - 1]) if not buf_arr.is_empty() else ""
+				for ki in range(keys_arr.size()):
+					if ki > 0:
+						var arr_lbl := Label.new()
+						arr_lbl.text = "→"
+						arr_lbl.add_theme_color_override("font_color", Color(0.60, 0.68, 0.78))
+						arr_lbl.add_theme_font_size_override("font_size", 13)
+						_sinc_keys_box.add_child(arr_lbl)
+					var k_str: String = str(keys_arr[ki])
+					var k_state: String = "wait"
+					if s_state == "done":
+						k_state = "hit"
+					elif mode_s == "ALT":
+						if last_dir == k_str:
+							k_state = "hit"
+						elif (last_dir == "" and ki == 0) or (last_dir == "A" and k_str == "D") or (last_dir == "D" and k_str == "A"):
+							k_state = "next"
+					else:
+						if ki < d_steps:
+							k_state = "hit"
+						elif ki == d_steps:
+							k_state = "next"
+					var kp := PanelContainer.new()
+					var ksb := StyleBoxFlat.new()
+					ksb.set_corner_radius_all(4)
+					ksb.set_border_width_all(2)
+					ksb.set_content_margin_all(4)
+					if k_state == "hit":
+						ksb.bg_color = Color(0.08, 0.56, 0.36, 0.96)
+						ksb.border_color = Color(0.45, 0.98, 0.74)
+					elif k_state == "next":
+						ksb.bg_color = Color(0.55, 0.42, 0.08, 0.92)
+						ksb.border_color = Color(0.99, 0.88, 0.32)
+					else:
+						ksb.bg_color = Color(0.10, 0.14, 0.24, 0.90)
+						ksb.border_color = Color(0.48, 0.56, 0.68, 0.65)
+					kp.add_theme_stylebox_override("panel", ksb)
+					var kl := Label.new()
+					kl.text = " %s " % k_str
+					kl.add_theme_font_size_override("font_size", 14)
+					kl.add_theme_color_override("font_color", Color(0.98, 0.98, 0.92) if k_state != "wait" else Color(0.75, 0.82, 0.92))
+					kp.add_child(kl)
+					_sinc_keys_box.add_child(kp)
+
+	# 3) HUD da Batalha Real (Distância, Rodadas, Direção A/D, Pulo Crítico W, Tensão & Voltaica)
+	var b_snap: Dictionary = _fishing.get_battle_hud_snapshot()
+	var in_battle: bool = bool(b_snap.get("visible", false)) and not modal_any
 	_battle_panel.visible = in_battle
 	if in_battle:
-		var sp_name: String = str(_fishing.hooked_species.get("name", "Peixe"))
-		var sp_type: String = str(_fishing.hooked_species.get("type", "COMUM"))
-		var combo_tag: String = "  |  COMBO x%d!" % _fishing.battle_combo_streak if _fishing.battle_combo_streak > 1 else ""
-		_battle_label.text = "FISGADO (%s): %s  |  Rodada %d/%d (%s)  |  Aperte [%s]!%s" % [
-			sp_type, sp_name, _fishing.battle_round_idx, _fishing.battle_total_rounds,
-			_fishing.battle_round_tech, _fishing.battle_prompt, combo_tag
-		]
-		_battle_bar.value = _fishing.battle_sinc
-		_tension_bar.value = _fishing.battle_tension
-		var art: Dictionary = _fishing.get_equipped_artifact()
-		var v_txt: String = "Sem Bobina Voltaica (Loja + Vara Filgaia+)"
-		if not art.is_empty():
-			if _fishing.voltaic_stun_timer > 0.0:
-				v_txt = "⚡ ATORDOADO: %.1fs!" % _fishing.voltaic_stun_timer
-			elif _fishing.voltaic_cooldown > 0.0:
-				v_txt = "⚡ Bobina Voltaica: recarga %.1fs" % _fishing.voltaic_cooldown
-			else:
-				v_txt = "⚡ [V] Disparar Bobina Voltaica!"
-		_battle_sub_label.text = "Tensão da Linha: %d%%   |   %s" % [int(_fishing.battle_tension), v_txt]
+		var sp_name: String = str(b_snap["species_name"])
+		var sp_type: String = str(b_snap["species_type"])
+		var dist_m: float = float(b_snap["dist"])
+		var start_d: float = maxf(0.5, float(b_snap["start_dist"]))
+		var r_cur: int = int(b_snap["round"])
+		var r_tot: int = int(b_snap["total_rounds"])
+		_battle_label.text = "🐟 %s (%s)   •   Distância: %.1fm   •   Rodada %d/%d" % [sp_name, sp_type, dist_m, r_cur, r_tot]
 
-	# Prompt / Toast banner
+		var fdir: int = int(b_snap["fish_dir"])
+		var is_rel: bool = bool(b_snap["is_relieving"])
+		var is_wrong: bool = bool(b_snap["wrong_tilt"])
+		var stun_t: float = float(b_snap["stun_timer"])
+		var act_txt: String = ""
+		var act_col: Color = Color(0.45, 0.98, 0.65)
+		if bool(b_snap["voltaic_charging"]):
+			act_txt = "⚡ BOBINA VOLTAICA: ALTERNE [A ↔ D] (%d%%)!" % int(b_snap["voltaic_charge"])
+			act_col = Color(0.42, 0.96, 1.0)
+		elif bool(b_snap["jump_window"]):
+			act_txt = "⚡ NO AR! APERTE [W] OU CLIQUE AGORA (CRÍTICO!)"
+			act_col = Color(1.0, 0.92, 0.30)
+		elif bool(b_snap["heavy_dive"]):
+			act_txt = "⚓ MERGULHO PESADO — SOLTE [ESPAÇO / CLIQUE]!"
+			act_col = Color(0.45, 0.92, 1.0)
+		elif bool(b_snap["runic_shock"]):
+			act_txt = "⚡ CHOQUE RÚNICO — SOLTE TUDO PARA CONTRA-ATACAR!"
+			act_col = Color(0.45, 0.96, 1.0)
+		elif bool(b_snap["armor_brace"]):
+			var b_key: String = "[A] ◀" if int(b_snap["brace_dir"]) < 0 else "[D] ▶"
+			act_txt = "🛡️ CARAPAÇA! SOLTE E INCLINE PARA %s!" % b_key
+			act_col = Color(1.0, 0.85, 0.35)
+		elif stun_t > 0.0:
+			act_txt = "⚡ ATORDOADO (%.1fs) — SEGURE [ESPAÇO / CLIQUE] P/ PUXAR!" % stun_t
+			act_col = Color(0.42, 0.96, 1.0)
+		elif fdir == 0:
+			act_txt = "🟢 PEIXE CALMO — SEGURE [ESPAÇO / CLIQUE] PARA PUXAR!"
+			act_col = Color(0.45, 0.98, 0.65)
+		elif is_rel:
+			var r_lbl: String = "◀ ESQUERDA [A]" if fdir < 0 else "DIREITA [D] ▶"
+			act_txt = "✓ ALIVIANDO TENSÃO! (%s)" % r_lbl
+			act_col = Color(0.42, 0.98, 0.84)
+		else:
+			var d_lbl: String = "◀ ESQUERDA — SOLTE E SEGURE [A]" if fdir < 0 else "DIREITA ▶ — SOLTE E SEGURE [D]"
+			act_txt = ("⛔ LADO ERRADO! " if is_wrong else "✋ PUXANDO ") + d_lbl
+			act_col = Color(1.0, 0.42, 0.42) if is_wrong else Color(1.0, 0.82, 0.38)
+		if _battle_action_label != null:
+			_battle_action_label.text = act_txt
+			_battle_action_label.add_theme_color_override("font_color", act_col)
+
+		_battle_bar.value = clampf((1.0 - dist_m / start_d) * 100.0, 0.0, 100.0)
+		var ten_v: float = float(b_snap["tension"])
+		_tension_bar.value = ten_v
+		if _tension_fill_sb != null:
+			if is_rel:
+				_tension_fill_sb.bg_color = Color(0.18, 0.88, 0.62)
+			elif ten_v > 75.0 or is_wrong:
+				_tension_fill_sb.bg_color = Color(0.95, 0.25, 0.34)
+			elif ten_v > 45.0:
+				_tension_fill_sb.bg_color = Color(0.96, 0.72, 0.22)
+			else:
+				_tension_fill_sb.bg_color = Color(0.20, 0.84, 0.52)
+
+		var v_txt: String = "Sem Bobina Voltaica (Loja + Vara Filgaia+)"
+		if bool(b_snap["has_voltaic"]):
+			if stun_t > 0.0:
+				v_txt = "⚡ Atordoado: %.1fs" % stun_t
+			elif float(b_snap["voltaic_cd"]) > 0.0:
+				v_txt = "⚡ Bobina Voltaica: recarga %.1fs" % float(b_snap["voltaic_cd"])
+			elif bool(b_snap["voltaic_charging"]):
+				v_txt = "⚡ Carregando Voltaica: %d%% (Alterne A ↔ D!)" % int(b_snap["voltaic_charge"])
+			else:
+				v_txt = "⚡ [V] Ativar Bobina Voltaica"
+		_battle_sub_label.text = "Tensão da Linha: %d%%   |   %s" % [int(ten_v), v_txt]
+
+	# 4) Prompt / Toast banner (nunca exibe prompt de embarque durante pesca ativa!)
 	var ptxt: String = ""
 	if _toast_timer > 0.0:
 		ptxt = _toast_text
 	elif _fishing.current_state == FishingSystem.State.BITE:
 		ptxt = "! FISGADA !  Clique Esquerdo ou Espaço AGORA!"
-	elif _fishing.current_state == FishingSystem.State.CHARGING:
-		ptxt = "Carregando Arremesso... %d%% (Solte para lançar a %.1fm)" % [int(_fishing.charge_power * 100.0), _fishing.get_aim_depth_m()]
-	elif _fishing.current_state == FishingSystem.State.WAITING:
+	elif _fishing.current_state == FishingSystem.State.WAITING and not _fishing.strike_active:
 		var sinc_badge: String = "[SINC VERDE!]" if _fishing.is_in_sinc_sweet_zone() else "[Ritmo W/A/S/D]"
-		var tech_badge: String = ("Técnica: %s (Nível %d)" % [_fishing.wait_tech_name, _fishing.wait_tech_level]) if _fishing.wait_tech_level > 0 else "Técnica: W/A/S/D (A->D, W->W, S->S, A->S->D)"
+		var tech_badge: String = ("Técnica: %s (Nível %d)" % [_fishing.wait_tech_name, _fishing.wait_tech_level]) if _fishing.wait_tech_level > 0 else "Técnicas livres: A→D, W→W, S→S, A→S→D"
 		var stalk_hint: String = ""
 		if _fishing.stalk_stage == "APPROACH":
 			stalk_hint = "  •  Sombra se aproximando..."
 		elif _fishing.stalk_stage == "OBSERVE":
-			stalk_hint = "  •  Peixe observando a isca (não puxe!)"
+			stalk_hint = "  •  Peixe observando a isca (não recolha!)"
 		elif _fishing.stalk_stage == "NIBBLE":
-			stalk_hint = "  •  Beliscada leve na boia..."
+			stalk_hint = "  •  Beliscada na boia..."
 		elif _fishing.stalk_stage == "FAKE_BITE":
-			stalk_hint = "  •  Finta! Aguarde o '!' real!"
+			stalk_hint = "  •  Finta! Aguarde o comando!"
 		ptxt = "%s  %s%s   (Clique recolhe)" % [sinc_badge, tech_badge, stalk_hint]
-	elif _player.is_fishing_equipped and _fishing.current_state == FishingSystem.State.IDLE:
-		var ctx_f: Dictionary = _get_context_action()
-		var base_hint: String = "Mire na água (Alcance %.0fm) e segure Clique/Espaço ([Q] Guardar)" % float(_fishing.get_equipped_rod().get("max_dist", 8.0))
-		ptxt = ("%s   •   %s" % [str(ctx_f["label"]), base_hint]) if str(ctx_f["action"]) != "" else base_hint
-	else:
-		var ctx: Dictionary = _get_context_action()
-		ptxt = str(ctx["label"])
+	elif _fishing.current_state == FishingSystem.State.IDLE and not modal_any:
+		if _player.is_fishing_equipped:
+			var ctx_f: Dictionary = _get_context_action()
+			var base_hint: String = "Mire na água (Alcance %.0fm) e segure Clique/Espaço ([Q] Guardar)" % float(_fishing.get_equipped_rod().get("max_dist", 8.0))
+			ptxt = ("%s   •   %s" % [str(ctx_f["label"]), base_hint]) if str(ctx_f["action"]) != "" else base_hint
+		else:
+			var ctx: Dictionary = _get_context_action()
+			ptxt = str(ctx["label"])
 
 	_prompt_panel.visible = ptxt != ""
 	if ptxt != "":
@@ -2443,7 +2908,7 @@ func _face_player_to_aim() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if Engine.is_editor_hint():
 		return
-	var modal_open: bool = _shop_modal_open or _info_modal_open
+	var modal_open: bool = _shop_modal_open or _info_modal_open or _catch_modal_open
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
@@ -2468,6 +2933,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_cam_pitch = clampf(_cam_pitch + mm.relative.y * 0.0055, deg_to_rad(8.0), deg_to_rad(72.0))
 	elif event is InputEventKey:
 		var ek: InputEventKey = event
+		if _catch_modal_open and ek.pressed and not ek.echo:
+			if ek.keycode == KEY_SPACE or ek.keycode == KEY_E or ek.keycode == KEY_ENTER or ek.keycode == KEY_ESCAPE:
+				_close_catch_card()
+			return
 		if ek.keycode == KEY_SPACE and not ek.echo and not modal_open and not _free_cam_mode:
 			if _player != null and _player.is_fishing_equipped and _fishing != null:
 				if ek.pressed:
@@ -2483,14 +2952,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		if not ek.pressed or ek.echo:
 			return
 
-		if _fishing != null and _fishing.current_state == FishingSystem.State.BATTLE:
-			if ek.keycode == KEY_W: _fishing.send_battle_input("W"); return
-			elif ek.keycode == KEY_A: _fishing.send_battle_input("A"); return
-			elif ek.keycode == KEY_S: _fishing.send_battle_input("S"); return
-			elif ek.keycode == KEY_D: _fishing.send_battle_input("D"); return
-			elif ek.keycode == KEY_V: _fishing.trigger_voltaic_coil(); return
+		if _fishing != null and _fishing.current_state == FishingSystem.State.BATTLE and not modal_open:
+			if ek.keycode == KEY_W:
+				_fishing.try_jump_crit()
+				return
+			elif ek.keycode == KEY_V or ek.keycode == KEY_E:
+				_fishing.trigger_voltaic_coil()
+				return
+			elif _fishing.voltaic_charging and (ek.keycode == KEY_A or ek.keycode == KEY_D):
+				_fishing.send_voltaic_charge_key("A" if ek.keycode == KEY_A else "D")
+				return
 
-		if _fishing != null and _fishing.current_state == FishingSystem.State.WAITING:
+		if _fishing != null and _fishing.current_state == FishingSystem.State.WAITING and not modal_open:
 			if ek.keycode == KEY_W: _fishing.send_wait_technique("W"); return
 			elif ek.keycode == KEY_A: _fishing.send_wait_technique("A"); return
 			elif ek.keycode == KEY_S: _fishing.send_wait_technique("S"); return
@@ -2499,6 +2972,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if ek.keycode == KEY_ESCAPE and modal_open:
 			_close_shop_modal()
 			_close_info_modal()
+			_close_catch_card()
 		elif ek.keycode == KEY_G:
 			if _shop_modal_open:
 				_close_shop_modal()
@@ -2588,7 +3062,7 @@ func _process(delta: float) -> void:
 	if _toast_timer > 0.0:
 		_toast_timer = maxf(0.0, _toast_timer - delta)
 
-	var modal_open: bool = _shop_modal_open or _info_modal_open
+	var modal_open: bool = _shop_modal_open or _info_modal_open or _catch_modal_open
 	var in_battle: bool = _fishing != null and _fishing.current_state == FishingSystem.State.BATTLE
 	var casting_lock: bool = _player != null and _player.is_fishing_equipped and _fishing != null and _fishing.current_state != FishingSystem.State.IDLE
 
@@ -2628,13 +3102,19 @@ func _process(delta: float) -> void:
 					world_move = right_v * nm.x + fwd_v * nm.y
 				_player.update_on_foot(delta, world_move, Input.is_key_pressed(KEY_SHIFT), casting_lock or in_battle or modal_open or _cinematic_active)
 
+			var tilt_in: float = 0.0
 			if _fishing != null:
 				_fishing.update_aim(_cam, get_viewport().get_mouse_position(), _player.pos, _player.is_fishing_equipped and not modal_open and not _cinematic_active)
-				var reel_hold: bool = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_SPACE)
-				_player.is_reeling_anim = in_battle and reel_hold
-				_fishing.update_system(delta, _time_elapsed, _player.rod_tip.global_position, _player.is_fishing_equipped, reel_hold)
+				var reel_hold: bool = (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_SPACE)) and not modal_open
+				if in_battle and not modal_open and not _fishing.voltaic_charging:
+					tilt_in = (1.0 if Input.is_key_pressed(KEY_D) else 0.0) - (1.0 if Input.is_key_pressed(KEY_A) else 0.0)
+				_player.rod_tilt = lerpf(_player.rod_tilt, tilt_in, minf(1.0, delta * 12.0))
+				_player.is_reeling_anim = in_battle and reel_hold and not _fishing.battle_is_relieving
+				_fishing.update_system(delta, _time_elapsed, _player.rod_tip.global_position, _player.is_fishing_equipped, reel_hold, tilt_in)
 
 			var follow_target: Vector3 = _cinematic_target if _cinematic_active else (_player.pos + Vector3(0.0, 1.35, 0.0))
+			if in_battle and not _cinematic_active and _fishing != null:
+				follow_target = _player.pos.lerp(_fishing._bobber_pos, 0.44) + Vector3(0.0, 0.85, 0.0)
 			_cam_target = _cam_target.lerp(follow_target, minf(1.0, delta * (4.2 if _cinematic_active else 8.5)))
 			_cam_target.y = maxf(_cam_target.y, 0.25)
 

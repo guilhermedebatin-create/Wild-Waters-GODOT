@@ -12,6 +12,7 @@ var is_on_boat: bool = false
 var is_fishing_equipped: bool = false
 var rod_cast_anim: float = 0.0
 var is_reeling_anim: bool = false
+var rod_tilt: float = 0.0
 
 var body_root: Node3D
 var left_leg: Node3D
@@ -276,6 +277,10 @@ func update_on_foot(delta: float, move_dir: Vector3, sprinting: bool, lock_movem
 			if rod_cast_anim > 0.0:
 				target_r_arm += sin(rod_cast_anim * PI) * 0.95
 		right_arm.rotation.x = lerpf(right_arm.rotation.x, target_r_arm, minf(1.0, delta * 14.0))
+		var target_tilt_arm: float = (-rod_tilt * 0.42) if is_fishing_equipped else 0.0
+		right_arm.rotation.z = lerpf(right_arm.rotation.z, target_tilt_arm, minf(1.0, delta * 14.0))
+		if rod_pivot != null:
+			rod_pivot.rotation.z = lerpf(rod_pivot.rotation.z, (-rod_tilt * 0.35) if is_fishing_equipped else 0.0, minf(1.0, delta * 14.0))
 
 	if rod_cast_anim > 0.0:
 		rod_cast_anim = maxf(0.0, rod_cast_anim - delta * 3.0)
@@ -295,6 +300,9 @@ func update_on_boat(delta: float, seat_world_pos: Vector3, boat_yaw: float) -> v
 	if rod_cast_anim > 0.0:
 		target_r_arm += sin(rod_cast_anim * PI) * 0.95
 	right_arm.rotation.x = lerpf(right_arm.rotation.x, target_r_arm, minf(1.0, delta * 14.0))
+	right_arm.rotation.z = lerpf(right_arm.rotation.z, (-rod_tilt * 0.42) if is_fishing_equipped else 0.0, minf(1.0, delta * 14.0))
+	if rod_pivot != null:
+		rod_pivot.rotation.z = lerpf(rod_pivot.rotation.z, (-rod_tilt * 0.35) if is_fishing_equipped else 0.0, minf(1.0, delta * 14.0))
 	body_root.position.y = -0.22
 	if rod_cast_anim > 0.0:
 		rod_cast_anim = maxf(0.0, rod_cast_anim - delta * 3.0)

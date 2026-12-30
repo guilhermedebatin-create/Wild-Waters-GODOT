@@ -22,6 +22,9 @@ enum State {
 
 var current_state: int = State.IDLE
 var charge_power: float = 0.0
+var _charge_dir: float = 1.0
+var perfect_cast: bool = false
+
 var battle_sinc: float = 0.0
 var battle_tension: float = 18.0
 var battle_prompt: String = "W"
@@ -31,6 +34,46 @@ var battle_total_rounds: int = 1
 var battle_round_tech: String = "TWITCHING"
 var battle_combo_streak: int = 0
 var hooked_species: Dictionary = {}
+
+# Batalha real (distância, rodadas, direção esquerda/direita/calmo, pulos & especiais)
+var battle_dist: float = 8.0
+var battle_start_dist: float = 8.0
+var battle_start_world_dist: float = 6.0
+var battle_round_target_dist: float = 0.4
+var battle_fish_dir: int = 0
+var battle_dir_timer: float = 1.2
+var battle_grace_timer: float = 0.55
+var battle_hook_slow_timer: float = 1.15
+var battle_calm_bonus: float = 0.0
+var battle_swaps_in_round: int = 0
+var battle_req_swaps_in_round: int = 1
+var battle_is_jumping: bool = false
+var battle_air_t: float = 0.0
+var battle_air_dur: float = 0.95
+var battle_jump_timer: float = 2.4
+var battle_jump_crit_used: bool = false
+var battle_heavy_dive: bool = false
+var battle_dive_timer: float = 0.0
+var battle_dive_cd: float = 4.8
+var battle_runic_shock: bool = false
+var battle_shock_timer: float = 0.0
+var battle_shock_clean: bool = true
+var battle_armor_brace: bool = false
+var battle_brace_timer: float = 0.0
+var battle_brace_dir: int = 1
+var battle_special_cd: float = 4.0
+var battle_is_relieving: bool = false
+var battle_wrong_tilt: bool = false
+var battle_last_ok_tilt: bool = false
+var battle_side_offset: float = 0.0
+var battle_side_vel: float = 0.0
+var battle_dive_depth: float = 0.0
+var _battle_caster_pos: Vector3 = Vector3.ZERO
+var _battle_dir_xz: Vector2 = Vector2(-1.0, 0.0)
+
+var voltaic_charging: bool = false
+var voltaic_charge: float = 0.0
+var _voltaic_last_key: String = ""
 
 var coins: int = 120
 var xp: int = 0
@@ -72,6 +115,7 @@ var order_pool: Array[Dictionary] = []
 var materials_catalog: Array[Dictionary] = []
 var recipes_catalog: Array[Dictionary] = []
 var milestones_catalog: Array[Dictionary] = []
+var _techniques_catalog: Array[Dictionary] = []
 var _all_species: Array[Dictionary] = []
 
 var owned_rods: Array[String] = ["bamboo"]
@@ -93,13 +137,27 @@ var voltaic_cooldown: float = 0.0
 var voltaic_stun_timer: float = 0.0
 var sonar_enabled: bool = true
 
-# Ritmo SINC & Combos pré-fisgada + IA pré-fisgada
+# Ritmo SINC & Combos pré-fisgada + Menu de Comandos (strike_active)
 var wait_tech_level: int = 0
 var wait_tech_name: String = ""
 var wait_sinc_phase: float = 0.0
 var wait_combo_streak: int = 0
 var _wait_tech_buf: Array[String] = []
 var _wait_tech_timer: float = 0.0
+
+var strike_active: bool = false
+var strike_target_species: Dictionary = {}
+var target_seq_idx: int = 0
+var tech_step_buf: Array[String] = []
+var tech_step_timer: float = 0.0
+var tech_step_timer_max: float = 3.2
+var tech_mistakes: int = 0
+var tech_max_mistakes: int = 1
+var tech_perfect_seq: bool = true
+var sinc_state: String = "idle" # "idle", "active", "done", "warn"
+var sinc_state_timer: float = 0.0
+var last_done_tech: String = ""
+var last_synergy_crit: bool = false
 
 var stalk_stage: String = "NONE" # NONE, APPROACH, OBSERVE, NIBBLE, FAKE_BITE, READY_BITE
 var _stalk_timer: float = 0.0
@@ -183,6 +241,7 @@ func setup(
 	materials_catalog = Catalog.get_ark_materials()
 	recipes_catalog = Catalog.get_campfire_recipes()
 	milestones_catalog = Catalog.get_bestiary_milestones()
+	_techniques_catalog = Catalog.get_techniques()
 	_all_species = Catalog.get_species()
 
 	_sfx_small_splash = _make_sfx(small_splash, -8.0)
@@ -903,14 +962,41 @@ func cancel_fishing() -> void:
 	_line_mesh_inst.visible = false
 	_attracted_fish_idx = -1
 	charge_power = 0.0
+	_charge_dir = 1.0
+	perfect_cast = false
 	voltaic_stun_timer = 0.0
+	voltaic_charging = false
+	voltaic_charge = 0.0
+	_voltaic_last_key = ""
 	battle_tension = 18.0
 	battle_combo_streak = 0
+	battle_is_jumping = false
+	battle_heavy_dive = false
+	battle_runic_shock = false
+	battle_armor_brace = false
+	battle_fish_dir = 0
+	battle_is_relieving = false
+	battle_wrong_tilt = false
+	battle_last_ok_tilt = false
+	battle_side_offset = 0.0
+	battle_side_vel = 0.0
+	battle_dive_depth = 0.0
 	wait_tech_level = 0
 	wait_tech_name = ""
 	wait_combo_streak = 0
 	_wait_tech_buf.clear()
 	_wait_tech_timer = 0.0
+	strike_active = false
+	strike_target_species = {}
+	target_seq_idx = 0
+	tech_step_buf.clear()
+	tech_step_timer = 0.0
+	tech_mistakes = 0
+	tech_perfect_seq = true
+	sinc_state = "idle"
+	sinc_state_timer = 0.0
+	last_done_tech = ""
+	last_synergy_crit = false
 	stalk_stage = "NONE"
 	if _sfx_reel != null and _sfx_reel.playing:
 		_sfx_reel.stop()
@@ -968,11 +1054,23 @@ func get_aim_depth_m() -> float:
 func get_species_catalog() -> Array:
 	return _all_species
 
+func get_cast_sweet_spot() -> Vector2:
+	var tol: float = float(get_equipped_rod().get("tol", 0.15))
+	return Vector2(0.50 - tol, 0.50 + tol)
+
+func get_cast_zone() -> String:
+	var sw: Vector2 = get_cast_sweet_spot()
+	if charge_power < sw.x:
+		return "YELLOW"
+	elif charge_power <= sw.y:
+		return "GREEN"
+	return "RED"
+
 func is_in_sinc_sweet_zone() -> bool:
 	var extra: float = (0.14 if equipped_lure_id == "rune" else 0.0) + minf(0.24, get_reaction_bonus() * 0.5)
 	return wait_sinc_phase >= (0.45 - extra * 0.5) and wait_sinc_phase <= (1.28 + extra * 0.5)
 
-func handle_action_press(_rod_tip_world: Vector3) -> bool:
+func handle_action_press(rod_tip_world: Vector3) -> bool:
 	if current_state == State.IDLE:
 		if caught_bag.size() >= get_bucket_max():
 			if _sfx_bucket != null:
@@ -981,10 +1079,14 @@ func handle_action_press(_rod_tip_world: Vector3) -> bool:
 			return false
 		if _aim_valid:
 			current_state = State.CHARGING
-			charge_power = 0.15
+			charge_power = 0.06
+			_charge_dir = 1.0
+			_cast_start = rod_tip_world
 			emit_signal("state_changed", "CHARGING")
 			return true
 	elif current_state == State.WAITING:
+		if strike_active:
+			return false
 		if stalk_stage in ["OBSERVE", "NIBBLE", "FAKE_BITE"] and _attracted_fish_idx >= 0 and _attracted_fish_idx < _fish_agents.size():
 			var spook_kind: String = str(_stalk_behavior.get("spook_early", "BACKOFF"))
 			var lure_trait: String = str(get_equipped_lure().get("trait", ""))
@@ -993,25 +1095,54 @@ func handle_action_press(_rod_tip_world: Vector3) -> bool:
 				stalk_stage = "APPROACH"
 				_stalk_timer = 0.75
 				_trigger_splash_vfx(_bobber_pos, Color(0.92, 0.88, 1.0, 0.9))
-				emit_signal("battle_feedback", "Isca de Seda acalmou o peixe — aguarde o '!'!")
+				emit_signal("battle_feedback", "Isca de Seda acalmou o peixe — execute as técnicas quando atacar!")
 				return true
 			if spook_kind == "FLEE":
 				(_fish_agents[_attracted_fish_idx] as Dictionary)["flee_timer"] = 5.5
 				emit_signal("battle_feedback", "Puxou cedo! Peixe cauteloso assustou e fugiu.")
 			else:
-				emit_signal("battle_feedback", "Recolheu antes da fisgada!")
+				emit_signal("battle_feedback", "Recolheu antes do ataque!")
 		cancel_fishing()
 		return true
 	elif current_state == State.BITE:
 		_start_battle()
 		return true
+	elif current_state == State.BATTLE:
+		try_jump_crit()
+		return true
 	return false
 
 func handle_action_release(rod_tip_world: Vector3) -> void:
 	if current_state == State.CHARGING:
+		var zone: String = get_cast_zone()
+		perfect_cast = (zone == "GREEN")
+		var dx: float = _aim_pos.x - rod_tip_world.x
+		var dz: float = _aim_pos.z - rod_tip_world.z
+		var d_aim: float = maxf(2.0, sqrt(dx * dx + dz * dz))
+		var ux: float = dx / d_aim
+		var uz: float = dz / d_aim
+		var max_d: float = float(get_equipped_rod().get("max_dist", 8.0))
+		var land_x: float = _aim_pos.x
+		var land_z: float = _aim_pos.z
+		if zone == "YELLOW":
+			var sd: float = maxf(2.0, d_aim * (0.62 + charge_power * 0.65))
+			land_x = rod_tip_world.x + ux * sd
+			land_z = rod_tip_world.z + uz * sd
+			emit_signal("battle_feedback", "🟡 Faltou força! Caiu curto.")
+		elif zone == "RED":
+			var od: float = minf(max_d, d_aim * 1.16)
+			land_x = rod_tip_world.x + ux * od
+			land_z = rod_tip_world.z + uz * od
+			if float(_terrain_fn.call(land_x, land_z)) >= -0.18:
+				land_x = _aim_pos.x
+				land_z = _aim_pos.z
+			emit_signal("battle_feedback", "🔴 Passou da força! Foi além.")
+		else:
+			emit_signal("battle_feedback", "🟢 Lançamento Perfeito!")
+
 		current_state = State.CAST_FLIGHT
 		_cast_start = rod_tip_world
-		_cast_target = Vector3(_aim_pos.x, 0.08, _aim_pos.z)
+		_cast_target = Vector3(land_x, 0.08, land_z)
 		_cast_t = 0.0
 		_bobber.visible = true
 		_bobber.position = _cast_start
@@ -1037,7 +1168,8 @@ func _begin_stalk_for_fish() -> void:
 		_stalk_nibbles_left = randi_range(nib_min, nib_max)
 		_stalk_fakes_left = randi_range(fake_min, fake_max)
 		stalk_stage = "APPROACH"
-		_stalk_timer = maxf(0.55, randf_range(float(_stalk_behavior.get("observe_min", 0.4)), float(_stalk_behavior.get("observe_max", 0.9))))
+		var conf: float = 0.85 if perfect_cast else 1.0
+		_stalk_timer = maxf(0.45, randf_range(float(_stalk_behavior.get("observe_min", 0.4)), float(_stalk_behavior.get("observe_max", 0.9))) * conf)
 	else:
 		_stalk_behavior = Catalog.get_behavior_profile({})
 		_stalk_nibbles_left = 1
@@ -1045,12 +1177,193 @@ func _begin_stalk_for_fish() -> void:
 		stalk_stage = "APPROACH"
 		_stalk_timer = 0.6
 
+func _scare_attracted_fish(msg: String) -> void:
+	if _attracted_fish_idx >= 0 and _attracted_fish_idx < _fish_agents.size():
+		(_fish_agents[_attracted_fish_idx] as Dictionary)["flee_timer"] = 5.5
+	_trigger_splash_vfx(_bobber_pos, Color(1.0, 0.45, 0.35, 0.90))
+	emit_signal("battle_feedback", msg)
+	cancel_fishing()
+
+func _begin_effective_attack() -> void:
+	if _attracted_fish_idx >= 0 and _attracted_fish_idx < _fish_agents.size():
+		strike_target_species = (_fish_agents[_attracted_fish_idx] as Dictionary)["species"]
+	else:
+		strike_target_species = _all_species[0]
+	stalk_stage = "STRIKE"
+	strike_active = true
+	target_seq_idx = 0
+	tech_step_buf.clear()
+	tech_mistakes = 0
+	tech_perfect_seq = true
+	var stype: String = str(strike_target_species.get("type", "COMUM"))
+	tech_max_mistakes = 1 if (stype == "COMUM" or stype == "RARO") else 0
+	var base_t: float = 2.4 if (stype == "ÚNICO" or stype == "LENDÁRIO") else 3.2
+	if camp_buff == "canyon_roast":
+		base_t += 0.8
+	tech_step_timer_max = base_t
+	tech_step_timer = base_t
+	sinc_state = "active"
+	sinc_state_timer = 0.0
+	last_done_tech = ""
+	last_synergy_crit = false
+	_bite_marker.visible = true
+	_wait_bob_impulse = 1.0
+	_trigger_splash_vfx(_bobber_pos, Color(1.0, 0.88, 0.35, 0.96))
+	if _sfx_big_splash != null:
+		_sfx_big_splash.play()
+	if _sfx_chime_hi != null:
+		_sfx_chime_hi.pitch_scale = 1.05
+		_sfx_chime_hi.play()
+	emit_signal("battle_feedback", "⚡ %s mordeu! Execute os comandos W/A/S/D!" % str(strike_target_species.get("name", "Peixe")))
+	emit_signal("state_changed", "STRIKE")
+
+func _find_tech_def(style_key: String) -> Dictionary:
+	for t in _techniques_catalog:
+		if str(t.get("key", "")) == style_key:
+			return t
+	return _techniques_catalog[0] if not _techniques_catalog.is_empty() else {"key": "TWITCHING", "short": "TWITCH", "keys": ["A", "D"], "mode": "ALT", "req_dirs": ["A", "D"]}
+
+func _advance_tech_step(buf: Array[String], key_name: String, req_style: String) -> Dictionary:
+	var arr: Array[String] = buf.duplicate()
+	if req_style == "TWITCHING":
+		if arr.is_empty():
+			if key_name == "A" or key_name == "D":
+				arr.append(key_name)
+				return {"ok": true, "done": false, "next_buf": arr, "expected": "D" if key_name == "A" else "A"}
+			return {"ok": false, "done": false, "next_buf": [], "expected": "A ou D"}
+		if (arr[0] == "A" and key_name == "D") or (arr[0] == "D" and key_name == "A"):
+			return {"ok": true, "done": true, "next_buf": [], "expected": ""}
+		return {"ok": false, "done": false, "next_buf": [], "expected": "D" if arr[0] == "A" else "A"}
+	var cfg: Dictionary = _find_tech_def(req_style)
+	var req_keys: Array = cfg.get("req_dirs", ["W", "W"])
+	var idx: int = arr.size()
+	var exp_k: String = str(req_keys[mini(idx, req_keys.size() - 1)])
+	if key_name == exp_k:
+		arr.append(key_name)
+		if arr.size() >= req_keys.size():
+			return {"ok": true, "done": true, "next_buf": [], "expected": ""}
+		return {"ok": true, "done": false, "next_buf": arr, "expected": str(req_keys[arr.size()])}
+	return {"ok": false, "done": false, "next_buf": [], "expected": exp_k}
+
+func get_sinc_hud_snapshot() -> Dictionary:
+	if current_state != State.WAITING or not strike_active:
+		return {"visible": false}
+	var order: Array = strike_target_species.get("tech_order", ["TWITCHING"])
+	var lure: Dictionary = get_equipped_lure()
+	var styles: Array = lure.get("bonus_styles", [])
+	if sinc_state == "done" and sinc_state_timer > 0.0:
+		var done_cfg: Dictionary = _find_tech_def(last_done_tech)
+		var d_keys: Array = done_cfg.get("keys", ["A", "D"])
+		return {
+			"visible": true,
+			"species_name": str(strike_target_species.get("name", "Peixe")),
+			"tech_name": str(done_cfg.get("short", last_done_tech)),
+			"keys": d_keys,
+			"buf": d_keys.duplicate(),
+			"mode": str(done_cfg.get("mode", "EXACT")),
+			"pips_done": target_seq_idx,
+			"pips_total": order.size(),
+			"done_steps": d_keys.size(),
+			"total_steps": d_keys.size(),
+			"timer_ratio": 0.0,
+			"state": "done",
+			"is_synergy": last_synergy_crit,
+			"mistakes_left": maxi(0, tech_max_mistakes - tech_mistakes),
+		}
+	var req_style: String = str(order[mini(target_seq_idx, maxi(0, order.size() - 1))])
+	var cfg: Dictionary = _find_tech_def(req_style)
+	var keys_arr: Array = cfg.get("keys", ["A", "D"])
+	return {
+		"visible": true,
+		"species_name": str(strike_target_species.get("name", "Peixe")),
+		"tech_name": str(cfg.get("short", req_style)),
+		"keys": keys_arr,
+		"buf": tech_step_buf.duplicate(),
+		"mode": str(cfg.get("mode", "EXACT")),
+		"pips_done": target_seq_idx,
+		"pips_total": order.size(),
+		"done_steps": mini(keys_arr.size(), tech_step_buf.size()),
+		"total_steps": keys_arr.size(),
+		"timer_ratio": clampf(tech_step_timer / maxf(0.1, tech_step_timer_max), 0.0, 1.0),
+		"state": sinc_state,
+		"is_synergy": req_style in styles,
+		"mistakes_left": maxi(0, tech_max_mistakes - tech_mistakes),
+	}
+
 func send_wait_technique(key_name: String) -> void:
 	if current_state != State.WAITING:
 		return
-	var in_sweet: bool = is_in_sinc_sweet_zone()
 	var lure: Dictionary = get_equipped_lure()
 	var styles: Array = lure.get("bonus_styles", [])
+	_wait_bob_impulse = 1.0 if strike_active else 0.55
+	if _sfx_small_splash != null:
+		_sfx_small_splash.pitch_scale = randf_range(0.95, 1.15)
+		_sfx_small_splash.play()
+
+	if strike_active:
+		var order: Array = strike_target_species.get("tech_order", ["TWITCHING"])
+		if target_seq_idx >= order.size():
+			return
+		var req_style: String = str(order[target_seq_idx])
+		var cfg: Dictionary = _find_tech_def(req_style)
+		var step_res: Dictionary = _advance_tech_step(tech_step_buf, key_name, req_style)
+		if not bool(step_res["ok"]):
+			tech_step_buf.clear()
+			tech_perfect_seq = false
+			tech_mistakes += 1
+			if tech_mistakes > tech_max_mistakes:
+				_scare_attracted_fish("Comando errado! %s se assustou e fugiu." % str(strike_target_species.get("name", "O peixe")))
+				return
+			tech_step_timer = tech_step_timer_max
+			sinc_state = "warn"
+			sinc_state_timer = 0.45
+			_trigger_splash_vfx(_bobber_pos, Color(1.0, 0.42, 0.42, 0.88))
+			emit_signal("battle_feedback", "⚠️ Esperava [%s] em %s!" % [str(step_res["expected"]), str(cfg.get("name", req_style))])
+			return
+
+		if not bool(step_res["done"]):
+			var next_arr: Array = step_res["next_buf"]
+			tech_step_buf.clear()
+			for k in next_arr:
+				tech_step_buf.append(str(k))
+			tech_step_timer = tech_step_timer_max
+			sinc_state = "active"
+			sinc_state_timer = 0.0
+			_trigger_splash_vfx(_bobber_pos, Color(0.55, 0.96, 1.0, 0.82))
+			if _sfx_chime != null:
+				_sfx_chime.pitch_scale = 0.98
+				_sfx_chime.play()
+			return
+
+		# Técnica da sequência completada!
+		tech_step_buf.clear()
+		var syn: bool = req_style in styles
+		last_synergy_crit = syn
+		last_done_tech = req_style
+		wait_tech_name = req_style
+		wait_combo_streak += 1
+		target_seq_idx += 1
+		var prev_lv: int = wait_tech_level
+		wait_tech_level = mini(4, maxi(wait_tech_level + 1, roundi((float(target_seq_idx) / maxf(1.0, float(order.size()))) * float(order.size()))))
+		var ring_c: Color = Color(1.0, 0.90, 0.32, 0.96) if syn else Color(0.32, 0.98, 0.84, 0.92)
+		_trigger_splash_vfx(_bobber_pos, ring_c)
+		if _sfx_chime_hi != null:
+			_sfx_chime_hi.pitch_scale = 1.04 + float(target_seq_idx) * 0.10
+			_sfx_chime_hi.play()
+
+		if target_seq_idx >= order.size():
+			_start_battle()
+			return
+
+		sinc_state = "done"
+		sinc_state_timer = 0.42
+		tech_step_timer = tech_step_timer_max
+		var syn_tag: String = " ⚡ SINERGIA!" if syn else ""
+		emit_signal("battle_feedback", "✨ %s executada%s! (%d/%d)" % [str(cfg.get("name", req_style)), syn_tag, target_seq_idx, order.size()])
+		return
+
+	# Técnicas livres antes do ataque (aceleram atração e carregam TECH 1..4)
+	var in_sweet: bool = is_in_sinc_sweet_zone()
 	_wait_tech_buf.append(key_name)
 	if _wait_tech_buf.size() > 3:
 		_wait_tech_buf.remove_at(0)
@@ -1075,27 +1388,23 @@ func send_wait_technique(key_name: String) -> void:
 		_wait_tech_buf.clear()
 		wait_tech_name = completed
 		wait_combo_streak += 1
-		var syn: bool = completed in styles
-		var prev_lv: int = wait_tech_level
-		wait_tech_level = mini(4, wait_tech_level + (2 if (syn and in_sweet) else 1))
-		base_trim = 0.95 if syn else 0.72
-		var ring_c: Color = Color(1.0, 0.90, 0.32, 0.92) if syn else Color(0.32, 0.96, 0.94, 0.88)
-		_trigger_splash_vfx(_bobber_pos, ring_c)
-		if wait_tech_level > prev_lv and _sfx_chime_hi != null:
+		var syn_f: bool = completed in styles
+		var prev_lv_f: int = wait_tech_level
+		wait_tech_level = mini(4, wait_tech_level + (2 if (syn_f and in_sweet) else 1))
+		base_trim = 0.95 if syn_f else 0.72
+		var ring_cf: Color = Color(1.0, 0.90, 0.32, 0.92) if syn_f else Color(0.32, 0.96, 0.94, 0.88)
+		_trigger_splash_vfx(_bobber_pos, ring_cf)
+		if wait_tech_level > prev_lv_f and _sfx_chime_hi != null:
 			_sfx_chime_hi.pitch_scale = 0.92 + float(wait_tech_level) * 0.14
 			_sfx_chime_hi.play()
-		var syn_tag: String = " • SINERGIA!" if syn else ""
+		var syn_tag_f: String = " • SINERGIA!" if syn_f else ""
 		var sweet_tag: String = " (SINC)" if in_sweet else ""
-		emit_signal("battle_feedback", "Técnica %s%s%s! (TECH %d)" % [completed, sweet_tag, syn_tag, wait_tech_level])
+		emit_signal("battle_feedback", "Técnica %s%s%s! (TECH %d)" % [completed, sweet_tag, syn_tag_f, wait_tech_level])
 	else:
 		_trigger_splash_vfx(_bobber_pos, Color(0.76, 0.94, 1.0, 0.70))
 
 	_last_wait_tech_key = key_name
 	_wait_timer = maxf(0.18, _wait_timer - base_trim)
-	_wait_bob_impulse = 1.0
-	if _sfx_small_splash != null:
-		_sfx_small_splash.pitch_scale = randf_range(0.95, 1.15)
-		_sfx_small_splash.play()
 
 func trigger_voltaic_coil() -> bool:
 	if current_state != State.BATTLE:
@@ -1107,63 +1416,179 @@ func trigger_voltaic_coil() -> bool:
 	if voltaic_cooldown > 0.0:
 		emit_signal("battle_feedback", "Bobina Voltaica recarregando (%.1fs)..." % voltaic_cooldown)
 		return false
-	voltaic_stun_timer = float(art.get("stun_dur", 3.5))
-	voltaic_cooldown = float(art.get("cooldown", 14.0))
-	battle_tension = maxf(5.0, battle_tension - float(art.get("tension_drop", 28.0)))
-	battle_sinc = minf(100.0, battle_sinc + float(art.get("sinc_bonus", 16.0)))
-	_trigger_voltaic_vfx(_bobber_pos)
-	if _attracted_fish_idx >= 0 and _attracted_fish_idx < _fish_agents.size():
-		_trigger_voltaic_vfx((_fish_agents[_attracted_fish_idx] as Dictionary)["pos"])
-	if _sfx_voltaic != null:
-		_sfx_voltaic.pitch_scale = 1.25
-		_sfx_voltaic.play()
-	emit_signal("battle_feedback", "⚡ CHOQUE VOLTAICO! Peixe atordoado por %.1fs (-28%% tensão)!" % voltaic_stun_timer)
-	if battle_sinc >= 100.0:
-		_advance_battle_round()
+	if voltaic_charging:
+		return true
+	voltaic_charging = true
+	voltaic_charge = 25.0
+	_voltaic_last_key = ""
+	emit_signal("battle_feedback", "⚡ Bobina Voltaica ativada! Alterne [A ↔ D] para carregar o choque!")
 	return true
 
-func send_battle_input(key_name: String) -> void:
+func send_voltaic_charge_key(key_name: String) -> bool:
+	if current_state != State.BATTLE or not voltaic_charging:
+		return false
+	if key_name != "A" and key_name != "D":
+		return false
+	if key_name == _voltaic_last_key:
+		return false
+	_voltaic_last_key = key_name
+	voltaic_charge = minf(100.0, voltaic_charge + 26.0)
+	_trigger_voltaic_vfx(_bobber_pos)
+	if _sfx_chime != null:
+		_sfx_chime.pitch_scale = 0.95 + (voltaic_charge / 100.0) * 0.45
+		_sfx_chime.play()
+	if voltaic_charge >= 100.0:
+		var art: Dictionary = get_equipped_artifact()
+		voltaic_charging = false
+		voltaic_charge = 0.0
+		_voltaic_last_key = ""
+		voltaic_stun_timer = float(art.get("stun_dur", 3.5))
+		voltaic_cooldown = float(art.get("cooldown", 14.0))
+		battle_tension = maxf(5.0, battle_tension - float(art.get("tension_drop", 28.0)))
+		battle_fish_dir = 0
+		battle_heavy_dive = false
+		battle_runic_shock = false
+		battle_armor_brace = false
+		_trigger_voltaic_vfx(_bobber_pos)
+		if _attracted_fish_idx >= 0 and _attracted_fish_idx < _fish_agents.size():
+			_trigger_voltaic_vfx((_fish_agents[_attracted_fish_idx] as Dictionary)["pos"])
+		if _sfx_voltaic != null:
+			_sfx_voltaic.pitch_scale = 1.25
+			_sfx_voltaic.play()
+		emit_signal("battle_feedback", "⚡ CHOQUE VOLTAICO! Peixe atordoado por %.1fs (-28%% tensão)!" % voltaic_stun_timer)
+	return true
+
+func try_jump_crit() -> bool:
+	if current_state != State.BATTLE or not battle_is_jumping or battle_jump_crit_used:
+		return false
+	if battle_air_t < 0.08 or battle_air_t > 0.88:
+		return false
+	battle_jump_crit_used = true
+	battle_dive_depth = 0.0
+	battle_dist = maxf(0.5, battle_dist - 2.8)
+	battle_tension = maxf(5.0, battle_tension - 14.0)
+	battle_fish_dir = 0
+	battle_dir_timer = 2.4
+	_trigger_splash_vfx(_bobber_pos, Color(1.0, 0.92, 0.35, 0.96))
+	if _sfx_chime_hi != null:
+		_sfx_chime_hi.pitch_scale = 1.32
+		_sfx_chime_hi.play()
+	if _sfx_big_splash != null:
+		_sfx_big_splash.play()
+	emit_signal("battle_feedback", "⚡ GOLPE CRÍTICO NO PULO! (-2.8m e -14%% tensão!)")
+	if battle_round_idx < battle_total_rounds and battle_dist <= _get_round_target_dist():
+		_advance_battle_round(false)
+	return true
+
+func send_battle_input(_key_name: String) -> void:
+	# Mantido por compatibilidade; inputs reais de batalha agora usam inclinação contínua A/D, W (pulo crítico) e V (Bobina Voltaica).
 	if current_state != State.BATTLE:
 		return
-	if key_name == battle_prompt:
-		battle_combo_streak += 1
-		var sinc_gain: float = 34.0 + minf(16.0, float(battle_combo_streak) * 4.0)
-		var ten_drop: float = 12.0 + minf(8.0, float(battle_combo_streak) * 2.0)
-		battle_sinc = minf(100.0, battle_sinc + sinc_gain)
-		battle_tension = maxf(5.0, battle_tension - ten_drop)
-		var keys: Array = hooked_species.get("keys", ["W", "A", "S", "D"])
-		battle_prompt = str(keys[randi() % keys.size()])
-		_trigger_splash_vfx(_bobber_pos, Color(0.42, 0.98, 0.88, 0.9))
-		if _sfx_small_splash != null:
-			_sfx_small_splash.pitch_scale = 1.0 + minf(0.30, float(battle_combo_streak) * 0.06)
-			_sfx_small_splash.play()
-		if battle_sinc >= 100.0:
-			_advance_battle_round()
-	else:
-		battle_combo_streak = 0
-		battle_tension = minf(98.0, battle_tension + 6.0)
-		emit_signal("battle_feedback", "Tecla errada! Esperava [%s]." % battle_prompt)
+	if _key_name == "W":
+		try_jump_crit()
 
-func _advance_battle_round() -> void:
+func _get_rarity_index(sp: Dictionary) -> int:
+	var t: String = str(sp.get("type", "COMUM"))
+	if t == "LENDÁRIO":
+		return 3
+	if t == "ÚNICO":
+		return 2
+	if t == "RARO":
+		return 1
+	return 0
+
+func _compute_battle_rounds(sp: Dictionary, w_dist: float) -> int:
+	var r_idx: int = _get_rarity_index(sp)
+	var rarity_bases := [1.0, 1.45, 1.95, 2.45]
+	var rarity_base: float = float(rarity_bases[mini(r_idx, 3)])
+	var dist_scale: float = pow(maxf(0.45, maxf(2.0, w_dist) / 4.2), 0.72)
+	return maxi(2, roundi(rarity_base * (0.65 + 0.55 * dist_scale)))
+
+func _get_reaction_window(sp: Dictionary) -> float:
+	var r_idx: int = _get_rarity_index(sp)
+	var bases := [0.58, 0.45, 0.35, 0.27]
+	var spd: float = float(sp.get("speed", 1.0))
+	var line_lv: int = int(upgrades.get("line", 0))
+	var raw: float = float(bases[mini(r_idx, 3)]) / (0.85 + 0.15 * spd) + float(line_lv) * 0.04
+	return clampf(raw, 0.22, 0.68)
+
+func _get_dir_change_interval(sp: Dictionary, round_n: int) -> float:
+	var r_idx: int = _get_rarity_index(sp)
+	var spd: float = float(sp.get("speed", 1.0))
+	var round_heat: float = 1.0 + float(maxi(0, round_n - 1)) * 0.10
+	var agi: float = spd * (1.0 + float(r_idx) * 0.22) * round_heat
+	return maxf(0.62, randf_range(1.35, 2.25) / agi)
+
+func _get_round_target_dist() -> float:
+	var tot: int = maxi(1, battle_total_rounds)
+	var r: int = mini(tot, maxi(1, battle_round_idx))
+	if r >= tot:
+		return 0.4
+	var start_d: float = maxf(3.6, battle_start_dist)
+	return maxf(0.55, start_d * (1.0 - float(r) / float(tot)))
+
+func _get_tier_cfg(sp: Dictionary) -> Dictionary:
+	var t: String = str(sp.get("tier", "MEDIUM"))
+	if t == "EASY":
+		return {"calm_chance": 0.36, "reel_rate": 3.25, "pen_reel": 22.0, "pen_idle": 11.0, "drag_pull": 0.72}
+	if t == "HARD":
+		return {"calm_chance": 0.25, "reel_rate": 1.65, "pen_reel": 35.0, "pen_idle": 18.0, "drag_pull": 1.05}
+	return {"calm_chance": 0.35, "reel_rate": 2.35, "pen_reel": 25.0, "pen_idle": 12.0, "drag_pull": 0.82}
+
+func _advance_battle_round(clamp_to_target: bool = true) -> void:
 	if battle_round_idx < battle_total_rounds:
+		var reached: float = _get_round_target_dist()
+		if clamp_to_target:
+			battle_dist = reached
 		battle_round_idx += 1
-		battle_sinc = 18.0
-		battle_timer = maxf(battle_timer, 12.0)
-		var order: Array = hooked_species.get("tech_order", ["TWITCHING"])
-		battle_round_tech = str(order[(battle_round_idx - 1) % order.size()])
-		var keys: Array = hooked_species.get("keys", ["W", "A", "S", "D"])
-		battle_prompt = str(keys[randi() % keys.size()])
-		_trigger_splash_vfx(_bobber_pos, Color(1.0, 0.88, 0.35, 0.95))
+		battle_swaps_in_round = 0
+		battle_round_target_dist = _get_round_target_dist()
+		battle_tension = maxf(8.0, battle_tension - 12.0)
+		battle_fish_dir = -1 if randf() < 0.5 else 1
+		battle_dir_timer = _get_dir_change_interval(hooked_species, battle_round_idx)
+		battle_grace_timer = _get_reaction_window(hooked_species) * 1.15
+		battle_last_ok_tilt = false
+		_trigger_splash_vfx(_bobber_pos, Color(0.45, 0.98, 0.85, 0.95))
 		if _sfx_big_splash != null:
 			_sfx_big_splash.play()
 		if _sfx_chime_hi != null:
 			_sfx_chime_hi.pitch_scale = 1.08
 			_sfx_chime_hi.play()
-		emit_signal("battle_feedback", "Rodada %d/%d — Técnica: %s!" % [battle_round_idx, battle_total_rounds, battle_round_tech])
+		emit_signal("battle_feedback", "Rodada %d/%d — Continue resistindo e recolhendo!" % [battle_round_idx, battle_total_rounds])
 	else:
 		_finish_catch()
 
-func update_system(delta: float, elapsed: float, rod_tip_world: Vector3, rod_equipped: bool, reel_hold: bool) -> void:
+func get_battle_hud_snapshot() -> Dictionary:
+	if current_state != State.BATTLE:
+		return {"visible": false}
+	var art: Dictionary = get_equipped_artifact()
+	var jump_window: bool = battle_is_jumping and not battle_jump_crit_used and battle_air_t >= 0.08 and battle_air_t <= 0.88
+	return {
+		"visible": true,
+		"species_name": str(hooked_species.get("name", "Peixe")),
+		"species_type": str(hooked_species.get("type", "COMUM")),
+		"dist": battle_dist,
+		"start_dist": battle_start_dist,
+		"round": battle_round_idx,
+		"total_rounds": battle_total_rounds,
+		"tension": battle_tension,
+		"fish_dir": battle_fish_dir,
+		"is_jumping": battle_is_jumping,
+		"jump_window": jump_window,
+		"heavy_dive": battle_heavy_dive,
+		"runic_shock": battle_runic_shock,
+		"armor_brace": battle_armor_brace,
+		"brace_dir": battle_brace_dir,
+		"is_relieving": battle_is_relieving,
+		"wrong_tilt": battle_wrong_tilt,
+		"stun_timer": voltaic_stun_timer,
+		"has_voltaic": not art.is_empty(),
+		"voltaic_cd": voltaic_cooldown,
+		"voltaic_charging": voltaic_charging,
+		"voltaic_charge": voltaic_charge,
+	}
+
+func update_system(delta: float, elapsed: float, rod_tip_world: Vector3, rod_equipped: bool, reel_hold: bool, tilt_input: float = 0.0) -> void:
 	if voltaic_cooldown > 0.0:
 		voltaic_cooldown = maxf(0.0, voltaic_cooldown - delta)
 	if voltaic_stun_timer > 0.0:
@@ -1187,7 +1612,13 @@ func update_system(delta: float, elapsed: float, rod_tip_world: Vector3, rod_equ
 		cancel_fishing()
 
 	if current_state == State.CHARGING:
-		charge_power = minf(1.0, charge_power + delta * 1.15)
+		charge_power += _charge_dir * delta * 1.15
+		if charge_power >= 1.0:
+			charge_power = 1.0
+			_charge_dir = -1.0
+		elif charge_power <= 0.05:
+			charge_power = 0.05
+			_charge_dir = 1.0
 	elif current_state == State.CAST_FLIGHT:
 		_cast_t += delta * 2.2
 		if _cast_t >= 1.0:
@@ -1196,7 +1627,7 @@ func update_system(delta: float, elapsed: float, rod_tip_world: Vector3, rod_equ
 			current_state = State.WAITING
 			var lure: Dictionary = get_equipped_lure()
 			var att_m: float = float(lure.get("attract_mult", 1.05)) * get_attract_mult()
-			_wait_timer = randf_range(1.9, 3.8) / att_m
+			_wait_timer = randf_range(1.7, 3.4) / att_m
 			_attracted_fish_idx = _find_best_fish_for_cast(_bobber_pos)
 			_begin_stalk_for_fish()
 			_trigger_splash_vfx(_bobber_pos, Color(0.84, 0.96, 1.0, 0.85))
@@ -1211,16 +1642,29 @@ func update_system(delta: float, elapsed: float, rod_tip_world: Vector3, rod_equ
 		_bobber.position = _bobber_pos
 	elif current_state == State.WAITING:
 		var wh: float = float(_wave_fn.call(_bobber_pos.x, _bobber_pos.z, elapsed))
-		_bobber_pos.y = wh + 0.02 - sin(_wait_bob_impulse * PI) * 0.14
+		var strike_dip: float = -0.10 if strike_active else 0.0
+		_bobber_pos.y = wh + 0.02 + strike_dip - sin(_wait_bob_impulse * PI) * 0.14
 		_bobber.position = _bobber_pos
+		if _bite_marker.visible:
+			_bite_marker.rotation.y += delta * 5.0
 		wait_sinc_phase = fmod(wait_sinc_phase + delta * 1.15, 1.85)
 		if _wait_tech_timer > 0.0:
 			_wait_tech_timer = maxf(0.0, _wait_tech_timer - delta)
 			if _wait_tech_timer <= 0.0:
 				_wait_tech_buf.clear()
 
+		if strike_active:
+			if sinc_state_timer > 0.0:
+				sinc_state_timer = maxf(0.0, sinc_state_timer - delta)
+				if sinc_state_timer <= 0.0:
+					sinc_state = "active"
+			else:
+				tech_step_timer -= delta
+				if tech_step_timer <= 0.0:
+					_scare_attracted_fish("Tempo esgotado! %s fugiu." % str(strike_target_species.get("name", "O peixe")))
+					return
 		# Máquina de estados pré-fisgada por perfil de espécie
-		if stalk_stage == "APPROACH":
+		elif stalk_stage == "APPROACH":
 			_wait_timer -= delta
 			var dist_fish: float = 99.0
 			if _attracted_fish_idx >= 0 and _attracted_fish_idx < _fish_agents.size():
@@ -1235,7 +1679,7 @@ func update_system(delta: float, elapsed: float, rod_tip_world: Vector3, rod_equ
 				if _stalk_nibbles_left > 0:
 					stalk_stage = "NIBBLE"
 					_stalk_nibbles_left -= 1
-					_stalk_timer = 0.55
+					_stalk_timer = 0.50
 					_wait_bob_impulse = 0.48
 					_trigger_splash_vfx(_bobber_pos, Color(0.75, 0.94, 1.0, 0.72))
 					if _sfx_small_splash != null:
@@ -1244,7 +1688,7 @@ func update_system(delta: float, elapsed: float, rod_tip_world: Vector3, rod_equ
 				elif _stalk_fakes_left > 0:
 					stalk_stage = "FAKE_BITE"
 					_stalk_fakes_left -= 1
-					_stalk_timer = 0.72
+					_stalk_timer = 0.65
 					_wait_bob_impulse = 0.88
 					_trigger_splash_vfx(_bobber_pos, Color(1.0, 0.78, 0.38, 0.78))
 					if _sfx_small_splash != null:
@@ -1261,16 +1705,10 @@ func update_system(delta: float, elapsed: float, rod_tip_world: Vector3, rod_equ
 				else:
 					stalk_stage = "READY_BITE"
 		elif stalk_stage == "READY_BITE":
-			current_state = State.BITE
-			_bite_timer = 1.85 + get_reaction_bonus()
-			_bite_marker.visible = true
-			_trigger_splash_vfx(_bobber_pos, Color(1.0, 0.90, 0.25, 0.98))
-			if _sfx_big_splash != null:
-				_sfx_big_splash.play()
-			emit_signal("state_changed", "BITE")
+			_begin_effective_attack()
 	elif current_state == State.BITE:
-		var wh: float = float(_wave_fn.call(_bobber_pos.x, _bobber_pos.z, elapsed))
-		_bobber_pos.y = wh - 0.14 + sin(elapsed * 26.0) * 0.05
+		var wh_b: float = float(_wave_fn.call(_bobber_pos.x, _bobber_pos.z, elapsed))
+		_bobber_pos.y = wh_b - 0.14 + sin(elapsed * 26.0) * 0.05
 		_bobber.position = _bobber_pos
 		_bite_marker.rotation.y += delta * 4.5
 		_bite_timer -= delta
@@ -1278,48 +1716,250 @@ func update_system(delta: float, elapsed: float, rod_tip_world: Vector3, rod_equ
 			emit_signal("battle_feedback", "Perdeu o tempo da fisgada!")
 			cancel_fishing()
 	elif current_state == State.BATTLE:
-		var wh: float = float(_wave_fn.call(_bobber_pos.x, _bobber_pos.z, elapsed))
-		var thrash_k: float = 0.20 if voltaic_stun_timer > 0.0 else 1.0
-		_bobber_pos.x = _cast_target.x + sin(elapsed * 5.2) * (1.35 * thrash_k)
-		_bobber_pos.z = _cast_target.z + cos(elapsed * 3.8) * (1.15 * thrash_k)
-		_bobber_pos.y = wh - 0.06
-		_bobber.position = _bobber_pos
-
-		var lure: Dictionary = get_equipped_lure()
-		var reel_mult: float = get_reel_mult()
-		var ten_mult: float = get_tension_mult()
-		if str(lure.get("trait", "")) == "CALM_CAUTIOUS":
-			ten_mult *= 0.78
-		var sp_pow: float = float(hooked_species.get("power", 1.0))
-
-		if reel_hold:
-			battle_sinc = minf(100.0, battle_sinc + delta * 15.5 * reel_mult)
-			var t_gain: float = 17.0 * sp_pow * ten_mult * (0.25 if voltaic_stun_timer > 0.0 else 1.0)
-			battle_tension = minf(100.0, battle_tension + delta * t_gain)
-			if _sfx_reel != null:
-				_sfx_reel.pitch_scale = 0.85 + (battle_tension / 100.0) * 0.65
-				if not _sfx_reel.playing:
-					_sfx_reel.play()
-			if battle_tension >= 100.0:
-				emit_signal("battle_feedback", "A linha arrebentou sob tensão máxima!")
-				cancel_fishing()
-				return
-			if battle_sinc >= 100.0:
-				_advance_battle_round()
-				return
-		else:
-			if _sfx_reel != null and _sfx_reel.playing:
-				_sfx_reel.stop()
-			battle_sinc = maxf(0.0, battle_sinc - delta * 5.2)
-			battle_tension = maxf(6.0, battle_tension - delta * 22.0)
-
-		battle_timer -= delta
-		if battle_timer <= 0.0:
-			emit_signal("battle_feedback", "O peixe escapou!")
-			cancel_fishing()
+		_step_battle(delta, elapsed, rod_tip_world, reel_hold, tilt_input)
+		if current_state != State.BATTLE:
+			return
 
 	_update_fishing_line(rod_tip_world, elapsed)
 	_update_fish_ai(delta, elapsed)
+
+func _step_battle(delta: float, elapsed: float, rod_tip_world: Vector3, reel_hold: bool, tilt_input: float) -> void:
+	var tier: Dictionary = _get_tier_cfg(hooked_species)
+	var reel_mult: float = get_reel_mult()
+	var ten_mult: float = get_tension_mult()
+	var lure: Dictionary = get_equipped_lure()
+	if str(lure.get("trait", "")) == "CALM_CAUTIOUS":
+		ten_mult *= 0.78
+
+	if battle_hook_slow_timer > 0.0:
+		battle_hook_slow_timer = maxf(0.0, battle_hook_slow_timer - delta)
+	var fdt: float = delta * 0.36 if battle_hook_slow_timer > 0.0 else delta
+	if battle_grace_timer > 0.0:
+		battle_grace_timer = maxf(0.0, battle_grace_timer - fdt)
+
+	if voltaic_stun_timer > 0.0:
+		battle_fish_dir = 0
+		battle_heavy_dive = false
+		battle_runic_shock = false
+		battle_armor_brace = false
+		battle_tension = maxf(4.0, battle_tension - 8.5 * delta)
+	elif not battle_heavy_dive and not battle_runic_shock and not battle_armor_brace:
+		battle_dir_timer -= fdt
+		if battle_dir_timer <= 0.0:
+			var prev_dir: int = battle_fish_dir
+			if prev_dir != 0:
+				battle_swaps_in_round += 1
+			var force_swap: bool = prev_dir != 0 and battle_swaps_in_round < battle_req_swaps_in_round
+			var r_idx: int = _get_rarity_index(hooked_species)
+			var eff_calm: float = float(tier["calm_chance"]) * maxf(0.58, 1.0 - float(r_idx) * 0.10)
+			if force_swap and randf() < 0.75:
+				battle_fish_dir = -prev_dir
+			else:
+				var r: float = randf()
+				battle_fish_dir = 0 if r < eff_calm else (-1 if r < eff_calm + (1.0 - eff_calm) * 0.5 else 1)
+
+			if battle_fish_dir == 0:
+				battle_swaps_in_round = 0
+				var base_calm: float = 1.45 if str(hooked_species.get("tier", "MEDIUM")) == "EASY" else 1.90
+				battle_dir_timer = base_calm + randf_range(0.0, 0.95) + battle_calm_bonus
+				battle_calm_bonus = 0.0
+			else:
+				battle_dir_timer = _get_dir_change_interval(hooked_species, battle_round_idx)
+				battle_grace_timer = _get_reaction_window(hooked_species)
+				_trigger_splash_vfx(_bobber_pos, Color(0.85, 0.98, 1.0, 0.85))
+				if _sfx_small_splash != null:
+					_sfx_small_splash.play()
+
+	# Pulos no ar (can_fight_jump)
+	if bool(hooked_species.get("can_fight_jump", false)) and voltaic_stun_timer <= 0.0 and not battle_is_jumping and not battle_heavy_dive and not battle_runic_shock and not battle_armor_brace:
+		battle_jump_timer -= fdt
+		if battle_jump_timer <= 0.0:
+			battle_is_jumping = true
+			battle_jump_crit_used = false
+			battle_air_t = 0.0
+			battle_air_dur = 1.25 if str(hooked_species.get("special_move", "")) == "ETHER_GLIDE" else 0.95
+			battle_jump_timer = randf_range(2.8, 5.0)
+			_trigger_splash_vfx(_bobber_pos, Color(0.90, 0.98, 1.0, 0.95))
+			if _sfx_big_splash != null:
+				_sfx_big_splash.play()
+
+	# Golpes especiais de Únicos / Lendários
+	var sp_move: String = str(hooked_species.get("special_move", ""))
+	if sp_move == "HEAVY_DIVE" and voltaic_stun_timer <= 0.0 and not battle_is_jumping and not battle_heavy_dive:
+		battle_dive_cd -= fdt
+		if battle_dive_cd <= 0.0:
+			battle_heavy_dive = true
+			battle_dive_timer = 2.3
+			battle_dive_cd = randf_range(6.0, 8.5)
+			battle_fish_dir = 0
+			_trigger_splash_vfx(_bobber_pos, Color(0.35, 0.95, 1.0, 0.90))
+	elif (sp_move == "RUNIC_SHOCK" or sp_move == "ARMOR_BRACE") and voltaic_stun_timer <= 0.0 and not battle_is_jumping and not battle_heavy_dive and not battle_runic_shock and not battle_armor_brace:
+		battle_special_cd -= fdt
+		if battle_special_cd <= 0.0:
+			if sp_move == "RUNIC_SHOCK":
+				battle_runic_shock = true
+				battle_shock_timer = 1.6
+				battle_shock_clean = true
+				battle_special_cd = randf_range(5.2, 7.2)
+				battle_fish_dir = 0
+			else:
+				battle_armor_brace = true
+				battle_brace_timer = 2.2
+				battle_brace_dir = -1 if randf() < 0.5 else 1
+				battle_special_cd = randf_range(5.4, 7.4)
+				battle_fish_dir = 0
+
+	var eff_tilt: float = 0.0 if voltaic_charging else tilt_input
+	var ok_tilt: bool = battle_fish_dir != 0 and signf(eff_tilt) == float(battle_fish_dir) and absf(eff_tilt) > 0.35
+	var wrong_tilt: bool = battle_fish_dir != 0 and signf(eff_tilt) == -float(battle_fish_dir) and absf(eff_tilt) > 0.35
+	if wrong_tilt and battle_grace_timer > 0.0:
+		battle_grace_timer = 0.0
+	battle_is_relieving = ok_tilt and not reel_hold
+	battle_wrong_tilt = wrong_tilt
+
+	if battle_heavy_dive:
+		battle_dive_timer -= fdt
+		if reel_hold:
+			battle_tension += 40.0 * ten_mult * fdt
+			battle_dist += 0.65 * fdt
+		else:
+			battle_tension -= 24.0 * fdt
+			battle_calm_bonus = minf(1.8, battle_calm_bonus + 0.65 * fdt)
+		if battle_dive_timer <= 0.0:
+			battle_heavy_dive = false
+			battle_fish_dir = 0
+			battle_dir_timer = 2.4 + battle_calm_bonus
+			battle_calm_bonus = 0.0
+	elif battle_runic_shock:
+		battle_shock_timer -= fdt
+		if reel_hold:
+			battle_shock_clean = false
+			battle_tension += 42.0 * ten_mult * fdt
+		else:
+			battle_tension -= 26.0 * fdt
+		if battle_shock_timer <= 0.0:
+			battle_runic_shock = false
+			battle_fish_dir = 0
+			battle_dir_timer = 2.0
+			if battle_shock_clean:
+				battle_dist = maxf(0.5, battle_dist - 1.8)
+				if _sfx_chime_hi != null:
+					_sfx_chime_hi.play()
+				emit_signal("battle_feedback", "⚡ Evitou Choque Rúnico! (-1.8m)")
+				if battle_round_idx < battle_total_rounds and battle_dist <= _get_round_target_dist():
+					_advance_battle_round(false)
+					return
+	elif battle_armor_brace:
+		battle_brace_timer -= fdt
+		if signf(eff_tilt) == float(battle_brace_dir) and absf(eff_tilt) > 0.30:
+			battle_armor_brace = false
+			battle_brace_timer = 0.0
+			battle_fish_dir = 0
+			battle_dir_timer = 2.2
+			battle_dist = maxf(0.5, battle_dist - 2.2)
+			battle_tension = maxf(5.0, battle_tension - 12.0)
+			_trigger_splash_vfx(_bobber_pos, Color(1.0, 0.90, 0.35, 0.95))
+			if _sfx_chime_hi != null:
+				_sfx_chime_hi.play()
+			emit_signal("battle_feedback", "🛡️ Contra-golpe na Carapaça! (-2.2m)")
+			if battle_round_idx < battle_total_rounds and battle_dist <= _get_round_target_dist():
+				_advance_battle_round(false)
+				return
+		else:
+			if reel_hold:
+				battle_tension += 34.0 * ten_mult * fdt
+				battle_dist += 0.55 * fdt
+			else:
+				battle_tension -= 14.0 * fdt
+			if battle_brace_timer <= 0.0:
+				battle_armor_brace = false
+				battle_fish_dir = 0
+				battle_dir_timer = 1.9
+	elif battle_fish_dir == 0:
+		battle_last_ok_tilt = false
+		var side_pull_calm: bool = absf(eff_tilt) > 0.36
+		if side_pull_calm:
+			battle_tension += 18.5 * ten_mult * fdt
+		if reel_hold:
+			var prev_d: float = battle_dist
+			var power_res: float = maxf(0.75, 1.0 - maxf(0.0, float(hooked_species.get("power", 1.0)) - 0.85) * 0.14)
+			battle_dist -= float(tier["reel_rate"]) * reel_mult * power_res * fdt
+			battle_tension += 8.2 * ten_mult * fdt
+			if prev_d > 0.45 and battle_round_idx < battle_total_rounds and battle_dist <= _get_round_target_dist():
+				_advance_battle_round(true)
+				return
+		elif not side_pull_calm:
+			battle_tension -= 24.0 * fdt
+	else:
+		if battle_is_relieving:
+			if not battle_last_ok_tilt and _sfx_chime != null:
+				_sfx_chime.pitch_scale = 1.15
+				_sfx_chime.play()
+			battle_last_ok_tilt = true
+			battle_tension -= 28.0 * fdt
+			battle_dir_timer -= 1.2 * fdt
+			battle_calm_bonus = minf(1.2, battle_calm_bonus + 0.5 * fdt)
+		else:
+			battle_last_ok_tilt = false
+			if not (battle_hook_slow_timer > 0.0 or battle_grace_timer > 0.0):
+				var r_idx2: int = _get_rarity_index(hooked_species)
+				var base_pen: float = float(tier["pen_reel"]) * 1.45 if reel_hold else float(tier["pen_idle"]) * 1.85
+				var r_mult: float = (1.0 + float(r_idx2) * 0.24) * (2.15 if battle_wrong_tilt else 1.0)
+				var drag_p: float = float(tier["drag_pull"]) * (1.25 if reel_hold else 0.90)
+				battle_tension += base_pen * r_mult * ten_mult * fdt
+				battle_dist += drag_p * fdt
+
+	if reel_hold and not battle_is_relieving and _sfx_reel != null:
+		_sfx_reel.pitch_scale = 0.85 + (battle_tension / 100.0) * 0.65
+		if not _sfx_reel.playing:
+			_sfx_reel.play()
+	elif _sfx_reel != null and _sfx_reel.playing:
+		_sfx_reel.stop()
+
+	battle_tension = clampf(battle_tension, 0.0, 100.0)
+	if battle_tension >= 100.0:
+		emit_signal("battle_feedback", "A linha arrebentou sob tensão máxima!")
+		cancel_fishing()
+		return
+
+	battle_dist = clampf(battle_dist, 0.0, maxf(35.0, battle_start_dist + 8.0))
+	if battle_dist <= 0.4:
+		_finish_catch()
+		return
+
+	# Posição 3D dinâmica da boia/peixe durante a briga
+	var pull_dir: int = battle_brace_dir if battle_armor_brace else battle_fish_dir
+	if pull_dir != 0 and not battle_heavy_dive and not battle_runic_shock:
+		var t_vel: float = float(pull_dir) * (1.85 + float(hooked_species.get("speed", 1.0)) * 0.45) * (0.65 if battle_is_relieving else 1.0)
+		battle_side_vel = lerpf(battle_side_vel, t_vel, minf(1.0, fdt * 11.0))
+		battle_side_offset = clampf(battle_side_offset + (battle_side_vel + sin(elapsed * 9.0) * 0.24) * fdt, -2.75, 2.75)
+	else:
+		battle_side_vel *= maxf(0.0, 1.0 - fdt * 6.5)
+		if reel_hold and not battle_heavy_dive and not battle_runic_shock:
+			battle_side_offset *= maxf(0.0, 1.0 - 1.95 * fdt)
+		else:
+			battle_side_offset = clampf(battle_side_offset + sin(elapsed * 3.4) * 0.28 * fdt, -2.75, 2.75)
+
+	var wd: float = battle_start_world_dist * (battle_dist / maxf(0.1, battle_start_dist))
+	var perp: Vector2 = Vector2(-_battle_dir_xz.y, _battle_dir_xz.x)
+	var bx: float = rod_tip_world.x + _battle_dir_xz.x * wd + perp.x * battle_side_offset
+	var bz: float = rod_tip_world.z + _battle_dir_xz.y * wd + perp.y * battle_side_offset
+	var wh_f: float = float(_wave_fn.call(bx, bz, elapsed))
+
+	if battle_is_jumping:
+		battle_air_t += fdt / maxf(0.2, battle_air_dur)
+		if battle_air_t >= 1.0:
+			battle_is_jumping = false
+			_bobber_pos = Vector3(bx, wh_f - 0.12, bz)
+			_trigger_splash_vfx(_bobber_pos, Color(0.90, 1.0, 1.0, 0.92))
+			if _sfx_big_splash != null:
+				_sfx_big_splash.play()
+		else:
+			var jump_y: float = sin(battle_air_t * PI) * 1.45
+			_bobber_pos = Vector3(bx, jump_y, bz)
+	else:
+		_bobber_pos = Vector3(bx, wh_f - 0.10 + sin(elapsed * 18.0) * 0.04, bz)
+	_bobber.position = _bobber_pos
 
 func _update_fishing_line(rod_tip_world: Vector3, elapsed: float) -> void:
 	if not _line_mesh_inst.visible:
@@ -1330,6 +1970,10 @@ func _update_fishing_line(rod_tip_world: Vector3, elapsed: float) -> void:
 			_line_mat.albedo_color = Color(0.35, 0.98, 1.0, 0.98)
 		elif current_state == State.BATTLE and battle_tension > 72.0:
 			_line_mat.albedo_color = Color(1.0, 0.36, 0.28, 0.95)
+		elif current_state == State.BATTLE and battle_is_relieving:
+			_line_mat.albedo_color = Color(0.36, 0.98, 0.72, 0.95)
+		elif current_state == State.WAITING and strike_active:
+			_line_mat.albedo_color = Color(1.0, 0.90, 0.44, 0.95)
 		else:
 			_line_mat.albedo_color = Color(0.95, 0.95, 0.92, 0.90)
 
@@ -1339,7 +1983,7 @@ func _update_fishing_line(rod_tip_world: Vector3, elapsed: float) -> void:
 	for i in range(steps + 1):
 		var u: float = float(i) / float(steps)
 		var p: Vector3 = rod_tip_world.lerp(_bobber_pos, u)
-		var sag: float = sin(u * PI) * (0.28 if current_state == State.WAITING else 0.08)
+		var sag: float = sin(u * PI) * (0.28 if (current_state == State.WAITING and not strike_active) else 0.06)
 		p.y -= sag
 		if shocked and i > 0 and i < steps:
 			p.x += sin(elapsed * 42.0 + float(i) * 2.7) * 0.09
@@ -1386,23 +2030,59 @@ func _find_best_fish_for_cast(target: Vector3) -> int:
 
 func _start_battle() -> void:
 	current_state = State.BATTLE
+	strike_active = false
 	_bite_marker.visible = false
-	battle_combo_streak = 0
-	battle_sinc = minf(52.0, 20.0 + float(wait_tech_level) * 7.0)
-	battle_tension = maxf(10.0, 20.0 - float(wait_tech_level) * 2.0)
-	battle_timer = 16.0 + get_reaction_bonus() * 4.0
 	if _attracted_fish_idx >= 0 and _attracted_fish_idx < _fish_agents.size():
-		var ag: Dictionary = _fish_agents[_attracted_fish_idx]
-		hooked_species = ag["species"]
+		hooked_species = (_fish_agents[_attracted_fish_idx] as Dictionary)["species"]
+	elif not strike_target_species.is_empty():
+		hooked_species = strike_target_species
 	else:
 		hooked_species = _all_species[0]
-	var order: Array = hooked_species.get("tech_order", ["TWITCHING"])
-	battle_total_rounds = maxi(1, order.size())
+
+	var dx: float = _bobber_pos.x - _cast_start.x
+	var dz: float = _bobber_pos.z - _cast_start.z
+	var w_dist: float = maxf(2.0, sqrt(dx * dx + dz * dz))
+	_battle_caster_pos = _cast_start
+	_battle_dir_xz = Vector2(dx / w_dist, dz / w_dist)
+	battle_start_world_dist = w_dist
+	battle_dist = maxf(3.6, w_dist * 1.25 * (0.85 if tech_perfect_seq else 1.0))
+	battle_start_dist = battle_dist
+	battle_total_rounds = _compute_battle_rounds(hooked_species, w_dist)
 	battle_round_idx = 1
-	battle_round_tech = str(order[0])
-	var keys: Array = hooked_species.get("keys", ["W", "D"])
-	battle_prompt = str(keys[0])
+	battle_swaps_in_round = 0
+	var r_idx: int = _get_rarity_index(hooked_species)
+	battle_req_swaps_in_round = 1 + mini(3, floori(float(r_idx) * 0.8))
+	battle_round_target_dist = _get_round_target_dist()
+	battle_tension = 12.0 if tech_perfect_seq else 20.0
+	battle_fish_dir = -1 if randf() < 0.5 else 1
+	battle_dir_timer = _get_dir_change_interval(hooked_species, 1)
+	battle_hook_slow_timer = 1.15
+	battle_grace_timer = maxf(0.45, _get_reaction_window(hooked_species) + 0.20)
+	battle_calm_bonus = 0.0
+	battle_is_jumping = false
+	battle_air_t = 0.0
+	battle_jump_timer = randf_range(2.2, 4.4)
+	battle_jump_crit_used = false
+	battle_heavy_dive = false
+	battle_dive_timer = 0.0
+	battle_dive_cd = randf_range(4.2, 6.0)
+	battle_runic_shock = false
+	battle_shock_timer = 0.0
+	battle_armor_brace = false
+	battle_brace_timer = 0.0
+	battle_special_cd = randf_range(3.6, 5.4)
+	battle_is_relieving = false
+	battle_wrong_tilt = false
+	battle_last_ok_tilt = false
+	battle_side_offset = 0.0
+	battle_side_vel = 0.0
+	voltaic_charging = false
+	voltaic_charge = 0.0
+	_voltaic_last_key = ""
 	_trigger_splash_vfx(_bobber_pos, Color(1.0, 0.92, 0.38, 0.95))
+	if _sfx_big_splash != null:
+		_sfx_big_splash.play()
+	emit_signal("battle_feedback", "🐟 FISGADO: %s! Segure [Espaço/Clique] quando CALMO • Incline [A/D] ao puxar!" % str(hooked_species.get("name", "Peixe")))
 	emit_signal("state_changed", "BATTLE")
 
 func _finish_catch() -> void:
@@ -1420,6 +2100,8 @@ func _finish_catch() -> void:
 	var wt_kg: float = snappedf(lerpf(float(sp.get("min_kg", 0.4)), float(sp.get("max_kg", 2.1)), ratio), 0.01)
 	var grade: String = "Troféu 👑" if ratio >= 0.88 else ("Grande ★" if ratio >= 0.64 else "Normal")
 	var base_val: float = float(sp.get("val", 45)) + ratio * float(sp.get("val", 45)) * 0.45
+	if tech_perfect_seq:
+		base_val *= 1.20
 	var val: int = roundi(base_val * get_value_mult())
 
 	var is_new_sp: bool = not records.has(sname)
@@ -1444,7 +2126,7 @@ func _finish_catch() -> void:
 	var grade_xp: int = 24 if grade == "Troféu 👑" else (10 if grade == "Grande ★" else 0)
 	var type_xp: int = 65 if stype == "LENDÁRIO" else (28 if stype == "ÚNICO" else (12 if stype == "RARO" else 0))
 	var xp_gain: int = 22 + grade_xp + type_xp + (40 if is_new_sp else 0) + (15 if is_rec else 0)
-	if wait_tech_level > 0 or battle_combo_streak >= 3:
+	if wait_tech_level > 0 or tech_perfect_seq:
 		xp_gain = roundi(float(xp_gain) * 1.20)
 	grant_xp(xp_gain)
 	_advance_order_on_catch(sid, stype, grade)
@@ -1460,6 +2142,9 @@ func _finish_catch() -> void:
 		"xp_gain": xp_gain,
 		"is_new": is_new_sp,
 		"is_record": is_rec,
+		"prev_rec": prev_rec,
+		"perfect_seq": tech_perfect_seq,
+		"lore": str(sp.get("lore", "")),
 	}
 
 	if _sfx_chime != null:
@@ -1721,21 +2406,28 @@ func _update_fish_ai(delta: float, elapsed: float) -> void:
 			spd = 4.6
 		elif i == _attracted_fish_idx and (current_state == State.WAITING or current_state == State.BITE or current_state == State.BATTLE):
 			var fish_y: float = maxf(float(sp.get("y", -0.45)) * 0.55, -0.85)
-			if current_state == State.WAITING and stalk_stage == "OBSERVE":
+			if current_state == State.BATTLE:
+				if battle_is_jumping:
+					fish_y = _bobber_pos.y
+				else:
+					fish_y = minf(-0.18, _bobber_pos.y - 0.14)
+				goal = Vector3(_bobber_pos.x, fish_y, _bobber_pos.z)
+				spd = 1.6 if voltaic_stun_timer > 0.0 else 9.5
+			elif current_state == State.WAITING and stalk_stage == "OBSERVE":
 				var r_orb: float = 0.72
 				goal = Vector3(_bobber_pos.x + cos(_stalk_orbit_angle) * r_orb, fish_y, _bobber_pos.z + sin(_stalk_orbit_angle) * r_orb)
 				spd = float(_stalk_behavior.get("approach_mult", 1.0)) * 1.65
 			else:
 				goal = Vector3(_bobber_pos.x, fish_y, _bobber_pos.z)
 				var app_m: float = float(_stalk_behavior.get("approach_mult", 1.0))
-				spd = (3.0 * app_m) if current_state != State.BATTLE else (0.9 if voltaic_stun_timer > 0.0 else 5.2)
+				spd = 3.4 * app_m
 
 		var diff: Vector3 = goal - pos
-		if diff.length() > 0.15:
+		if diff.length() > 0.12:
 			var dir: Vector3 = diff.normalized()
-			pos += dir * spd * delta
+			pos += dir * minf(diff.length(), spd * delta)
 			var target_yaw: float = atan2(dir.x, dir.z)
-			ag["yaw"] = lerp_angle(float(ag["yaw"]), target_yaw, minf(1.0, delta * 5.0))
+			ag["yaw"] = lerp_angle(float(ag["yaw"]), target_yaw, minf(1.0, delta * 7.0))
 		ag["pos"] = pos
 		node.position = pos
 		node.rotation.y = float(ag["yaw"])
