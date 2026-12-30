@@ -1438,6 +1438,131 @@ func sell_all_bag() -> Dictionary:
 		_sfx_bucket.play()
 	return {"count": count, "total": total}
 
+func export_state() -> Dictionary:
+	return {
+		"coins": coins,
+		"xp": xp,
+		"rank_lv": rank_lv,
+		"story_step": story_step,
+		"order_id": order_id,
+		"order_prog": order_prog,
+		"order_done": order_done,
+		"campaign_flags": campaign_flags.duplicate(true),
+		"upgrades": upgrades.duplicate(true),
+		"owned_rods": Array(owned_rods),
+		"equipped_rod_id": equipped_rod_id,
+		"owned_lures": Array(owned_lures),
+		"equipped_lure_id": equipped_lure_id,
+		"owned_artifacts": Array(owned_artifacts),
+		"equipped_artifact_id": equipped_artifact_id,
+		"sonar_enabled": sonar_enabled,
+		"materials": materials.duplicate(true),
+		"pantry": pantry.duplicate(true),
+		"camp_buff": camp_buff,
+		"records": records.duplicate(true),
+		"caught_bag": caught_bag.duplicate(true),
+	}
+
+func restore_state(d: Dictionary) -> void:
+	coins = maxi(0, int(d.get("coins", 120)))
+	xp = maxi(0, int(d.get("xp", 0)))
+	var rk_info: Dictionary = get_rank_info()
+	rank_lv = int((rk_info["cur"] as Dictionary).get("lv", 1))
+	story_step = clampi(int(d.get("story_step", 0)), 0, story_contracts.size())
+	order_id = str(d.get("order_id", "c1_canal"))
+	order_prog = maxi(0, int(d.get("order_prog", 0)))
+	order_done = bool(d.get("order_done", false))
+
+	var cf_raw: Variant = d.get("campaign_flags", {})
+	if cf_raw is Dictionary:
+		for k in campaign_flags.keys():
+			if (cf_raw as Dictionary).has(k):
+				campaign_flags[k] = bool((cf_raw as Dictionary)[k])
+
+	var up_raw: Variant = d.get("upgrades", {})
+	if up_raw is Dictionary:
+		for k in upgrades.keys():
+			if (up_raw as Dictionary).has(k):
+				upgrades[k] = maxi(0, int((up_raw as Dictionary)[k]))
+
+	var r_raw: Variant = d.get("owned_rods", ["bamboo"])
+	if r_raw is Array and not (r_raw as Array).is_empty():
+		owned_rods.clear()
+		for item in (r_raw as Array):
+			owned_rods.append(str(item))
+	equipped_rod_id = str(d.get("equipped_rod_id", "bamboo"))
+
+	var l_raw: Variant = d.get("owned_lures", ["popper", "minnow"])
+	if l_raw is Array and not (l_raw as Array).is_empty():
+		owned_lures.clear()
+		for item in (l_raw as Array):
+			owned_lures.append(str(item))
+	equipped_lure_id = str(d.get("equipped_lure_id", "popper"))
+	_refresh_bobber_tint()
+
+	var a_raw: Variant = d.get("owned_artifacts", [])
+	owned_artifacts.clear()
+	if a_raw is Array:
+		for item in (a_raw as Array):
+			owned_artifacts.append(str(item))
+	equipped_artifact_id = str(d.get("equipped_artifact_id", ""))
+	sonar_enabled = bool(d.get("sonar_enabled", true))
+
+	var mat_raw: Variant = d.get("materials", {})
+	if mat_raw is Dictionary:
+		for k in materials.keys():
+			if (mat_raw as Dictionary).has(k):
+				materials[k] = maxi(0, int((mat_raw as Dictionary)[k]))
+
+	pantry.clear()
+	var pan_raw: Variant = d.get("pantry", {})
+	if pan_raw is Dictionary:
+		for k in (pan_raw as Dictionary).keys():
+			pantry[str(k)] = maxi(0, int((pan_raw as Dictionary)[k]))
+
+	camp_buff = str(d.get("camp_buff", ""))
+
+	records.clear()
+	record_cm.clear()
+	var rec_raw: Variant = d.get("records", {})
+	if rec_raw is Dictionary:
+		for k in (rec_raw as Dictionary).keys():
+			var cm_val: int = int((rec_raw as Dictionary)[k])
+			records[str(k)] = cm_val
+			record_cm[str(k)] = cm_val
+
+	caught_bag.clear()
+	var bag_raw: Variant = d.get("caught_bag", [])
+	if bag_raw is Array:
+		for item in (bag_raw as Array):
+			if item is Dictionary:
+				caught_bag.append(item)
+	_sync_special_contract()
+
+func reset_state() -> void:
+	restore_state({
+		"coins": 120,
+		"xp": 0,
+		"story_step": 0,
+		"order_id": "c1_canal",
+		"order_prog": 0,
+		"order_done": false,
+		"campaign_flags": {"c7_riscafio": false, "c7_cascudo": false, "vesper_met": false, "c9_amber": false, "golem_awake": false},
+		"upgrades": {"bucket": 0, "reel": 0, "line": 0, "lure": 0, "value": 0, "sonar": 0},
+		"owned_rods": ["bamboo"],
+		"equipped_rod_id": "bamboo",
+		"owned_lures": ["popper", "minnow"],
+		"equipped_lure_id": "popper",
+		"owned_artifacts": [],
+		"equipped_artifact_id": "",
+		"sonar_enabled": true,
+		"materials": {"coffee_beans": 0, "frontier_herbs": 0, "ether_salt": 0},
+		"pantry": {},
+		"camp_buff": "",
+		"records": {},
+		"caught_bag": [],
+	})
+
 func get_sonar_snapshot(origin_pos: Vector3) -> Dictionary:
 	var lure: Dictionary = get_equipped_lure()
 	var min_y: float = float(lure.get("min_y", -1.0))

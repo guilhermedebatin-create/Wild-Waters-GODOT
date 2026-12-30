@@ -13,6 +13,7 @@ var reverse_speed: float = -2.8
 
 var is_turbo_mode: bool = false
 var turbo_unlocked: bool = false
+var wood_boat_repaired: bool = false
 
 var _toon_shader: Shader
 var _wave_fn: Callable
@@ -228,7 +229,8 @@ func get_seat_world_position() -> Vector3:
 	return pos + Vector3(0.0, 0.26, 0.0)
 
 func update_boat(delta: float, elapsed: float, is_piloted: bool, throttle_input: float, steer_input: float) -> void:
-	var active_max: float = turbo_max_speed if is_turbo_mode else max_speed
+	var wooden_max: float = max_speed if wood_boat_repaired else 4.9
+	var active_max: float = turbo_max_speed if is_turbo_mode else wooden_max
 	if is_piloted:
 		if absf(throttle_input) > 0.05:
 			var target_v: float = active_max if throttle_input > 0.0 else reverse_speed

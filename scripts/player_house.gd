@@ -19,6 +19,14 @@ var _tex_stone: Texture2D
 var _mats: Array[ShaderMaterial] = []
 var _lantern_pivot: Node3D
 var _lantern_light: OmniLight3D
+var house_lv: int = 1
+
+func set_house_level(lv: int) -> void:
+	var clamped: int = clampi(lv, 1, 3)
+	if clamped == house_lv and get_node_or_null("HouseVisuals") != null:
+		return
+	house_lv = clamped
+	_build_architecture()
 
 func _ready() -> void:
 	if _toon_shader == null:
@@ -258,3 +266,35 @@ func _build_architecture() -> void:
 	mesh_root.add_child(_lantern_pivot)
 	_add_cyl(_lantern_pivot, Vector3(0.0, -0.14, 0.0), 0.08, 0.10, 0.20, 8, win_mat)
 	_add_box(_lantern_pivot, Vector3(0.0, -0.02, 0.0), Vector3(0.18, 0.04, 0.18), m_brass)
+
+	# Nível 2: Oficina de Pesca na Varanda (toldo frontal, varas, barril de iscas & emblema dourado)
+	if house_lv >= 2:
+		var m_awning_r: ShaderMaterial = _make_mat(Color(0.80, 0.30, 0.22))
+		var m_awning_w: ShaderMaterial = _make_mat(Color(0.92, 0.84, 0.68))
+		for s_i in range(5):
+			var ax: float = -1.6 + float(s_i) * 0.80
+			_add_box(mesh_root, Vector3(ax, 2.02, 2.38), Vector3(0.78, 0.05, 0.56), m_awning_r if s_i % 2 == 0 else m_awning_w, Vector3(18.0, 0.0, 0.0))
+		# Barril de equipamentos & caixote + 2 varas apoiadas na varanda
+		_add_cyl(mesh_root, Vector3(-1.85, 0.66, 1.48), 0.22, 0.24, 0.52, 10, m_beam)
+		_add_cyl(mesh_root, Vector3(-1.85, 0.66, 1.48), 0.25, 0.25, 0.06, 10, m_brass)
+		_add_cyl(mesh_root, Vector3( 1.92, 1.18, 1.32), 0.025, 0.035, 1.68, 6, m_deck)
+		_add_cyl(mesh_root, Vector3( 1.78, 1.16, 1.28), 0.022, 0.032, 1.62, 6, m_wall)
+		# Emblema de peixe em latão no alto do oitão
+		_add_box(mesh_root, Vector3(0.0, 3.66, 1.18), Vector3(0.56, 0.18, 0.08), m_brass)
+
+	# Nível 3: Torre de Observação Filgaia & Farol de Éter
+	if house_lv >= 3:
+		_add_box(mesh_root, Vector3(-0.72, 4.18, -0.35), Vector3(1.52, 1.05, 1.42), m_wall)
+		_add_box(mesh_root, Vector3(-0.72, 4.78, -0.35), Vector3(1.88, 0.16, 1.78), m_roof, Vector3(8.0, 0.0, 0.0))
+		_add_box(mesh_root, Vector3(-0.72, 4.18, 0.37), Vector3(0.58, 0.54, 0.08), m_beam)
+		var cup_w: MeshInstance3D = _add_box(mesh_root, Vector3(-0.72, 4.18, 0.38), Vector3(0.44, 0.40, 0.08), win_mat)
+		cup_w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var aether_mat: StandardMaterial3D = StandardMaterial3D.new()
+		aether_mat.albedo_color = Color(0.24, 0.96, 0.92)
+		aether_mat.emission_enabled = true
+		aether_mat.emission = Color(0.20, 0.94, 0.90)
+		aether_mat.emission_energy_multiplier = 2.0
+		_add_box(mesh_root, Vector3(-0.72, 5.12, -0.35), Vector3(0.22, 0.36, 0.22), aether_mat, Vector3(0.0, 45.0, 0.0))
+		# Segunda lanterna simétrica à direita da varanda
+		_add_cyl(mesh_root, Vector3(0.82, 1.90, 2.18), 0.08, 0.10, 0.20, 8, win_mat)
+		_add_box(mesh_root, Vector3(0.82, 2.02, 2.18), Vector3(0.18, 0.04, 0.18), m_brass)

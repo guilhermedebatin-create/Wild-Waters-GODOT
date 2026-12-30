@@ -23,7 +23,11 @@ var _golem_timer: float = 0.0
 var planks_collected: int = 0
 var total_planks: int = 6
 var fragments_collected: int = 0
+var fragments_installed: int = 0
 var total_fragments: int = 10
+var old_wood: int = 0
+var old_wood_collected: int = 0
+var total_wood_spots: int = 8
 
 var _toon_shader: Shader
 var _waterfall_shader: Shader
@@ -49,6 +53,7 @@ var _sfx_pickup: AudioStreamPlayer
 
 var _plank_nodes: Array = [] # {node, pos, collected}
 var _frag_nodes: Array = []  # {node, ring, name, pos, collected}
+var _wood_nodes: Array = []  # {node, pos, phase, collected}
 var _lilypads: Array = []
 var _seaweeds: Array = []
 var _ambient_fish: Array = []
@@ -96,6 +101,7 @@ func setup(
 	_build_lever_and_golem(gear_stream, splash_stream)
 	_build_floating_planks()
 	_build_past_fragments()
+	_build_old_wood_spots()
 	_build_ambient_life()
 
 func get_boat_obstacles() -> Array:
@@ -599,6 +605,121 @@ func _build_past_fragments() -> void:
 
 		_frag_nodes.append({"node": root, "ring": ring, "name": str(d["name"]), "pos": p, "phase": float(i) * 0.9, "collected": false})
 
+func _build_old_wood_spots() -> void:
+	var spots: Array = [
+		Vector2(4.2, -7.8),
+		Vector2(13.2, -8.5),
+		Vector2(18.0, -2.2),
+		Vector2(17.8, 2.2),
+		Vector2(17.4, 9.2),
+		Vector2(14.5, 13.4),
+		Vector2(4.6, 9.2),
+		Vector2(10.6, 1.8),
+	]
+	total_wood_spots = spots.size()
+	var m_wood: ShaderMaterial = _make_mat(Color(0.58, 0.38, 0.22), _tex_wood, 0.62)
+	var m_glow_band := StandardMaterial3D.new()
+	m_glow_band.albedo_color = Color(0.98, 0.80, 0.32)
+	m_glow_band.emission_enabled = true
+	m_glow_band.emission = Color(0.95, 0.74, 0.22)
+	m_glow_band.emission_energy_multiplier = 1.25
+	for i in range(spots.size()):
+		var pt: Vector2 = spots[i]
+		var ty: float = _sample_bed_y(pt.x, pt.y)
+		var root: Node3D = Node3D.new()
+		root.position = Vector3(pt.x, ty + 0.08, pt.y)
+		root.rotation_degrees.y = float(i) * 37.0
+		add_child(root)
+		_add_box(root, Vector3(0.0, 0.06, -0.06), Vector3(0.72, 0.12, 0.14), m_wood)
+		_add_box(root, Vector3(0.0, 0.06, 0.09), Vector3(0.68, 0.11, 0.13), m_wood, Vector3(0.0, 12.0, 0.0))
+		_add_box(root, Vector3(0.0, 0.15, 0.01), Vector3(0.64, 0.11, 0.13), m_wood, Vector3(0.0, -8.0, 0.0))
+		_add_box(root, Vector3(0.0, 0.11, 0.01), Vector3(0.10, 0.22, 0.30), m_glow_band)
+		_wood_nodes.append({"node": root, "pos": Vector3(pt.x, ty + 0.08, pt.y), "phase": float(i) * 0.8, "collected": false})
+
+func export_state() -> Dictionary:
+	var c_planks: Array = []
+	for i in range(_plank_nodes.size()):
+		if bool((_plank_nodes[i] as Dictionary)["collected"]):
+			c_planks.append(i)
+	var c_frags: Array = []
+	for i in range(_frag_nodes.size()):
+		if bool((_frag_nodes[i] as Dictionary)["collected"]):
+			c_frags.append(i)
+	var c_wood: Array = []
+	for i in range(_wood_nodes.size()):
+		if bool((_wood_nodes[i] as Dictionary)["collected"]):
+			c_wood.append(i)
+	return {
+		"golem_awake": (golem_state != GolemState.SLEEPING),
+		"collected_planks": c_planks,
+		"collected_fragments": c_frags,
+		"collected_wood_spots": c_wood,
+		"old_wood": old_wood,
+		"fragments_installed": fragments_installed,
+	}
+
+func restore_state(d: Dictionary) -> void:
+	var c_planks: Array = d.get("collected_planks", [])
+	planks_collected = 0
+	for i in range(_plank_nodes.size()):
+		var p: Dictionary = _plank_nodes[i]
+		var got: bool = (i in c_planks)
+		p["collected"] = got
+		(p["node"] as Node3D).visible = not got
+		if got:
+			planks_collected += 1
+
+	var c_frags: Array = d.get("collected_fragments", [])
+	fragments_collected = 0
+	for i in range(_frag_nodes.size()):
+		var f: Dictionary = _frag_nodes[i]
+		var got: bool = (i in c_frags)
+		f["collected"] = got
+		(f["node"] as Node3D).visible = not got
+		if got:
+			fragments_collected += 1
+
+	var c_wood: Array = d.get("collected_wood_spots", [])
+	old_wood_collected = 0
+	for i in range(_wood_nodes.size()):
+		var w: Dictionary = _wood_nodes[i]
+		var got: bool = (i in c_wood)
+		w["collected"] = got
+		(w["node"] as Node3D).visible = not got
+		if got:
+			old_wood_collected += 1
+
+	old_wood = maxi(0, int(d.get("old_wood", 0)))
+	fragments_installed = clampi(int(d.get("fragments_installed", 0)), 0, fragments_collected)
+
+	if bool(d.get("golem_awake", false)):
+		golem_state = GolemState.AWAKE
+		if _lever_arm != null:
+			_lever_arm.rotation_degrees.x = -34.0
+		if _lever_rune_mat != null:
+			_lever_rune_mat.emission_energy_multiplier = 2.2
+		if _golem_eye_mat != null:
+			_golem_eye_mat.emission_energy_multiplier = 2.2
+		if _golem_root != null:
+			_golem_root.position.y = 0.52
+		if _golem_arm_l != null and _golem_arm_r != null:
+			_golem_arm_l.rotation.z = -0.22
+			_golem_arm_r.rotation.z = 0.22
+		if _golem_splash != null:
+			_golem_splash.emitting = false
+	else:
+		reset_golem()
+
+func reset_collectibles() -> void:
+	restore_state({
+		"golem_awake": false,
+		"collected_planks": [],
+		"collected_fragments": [],
+		"collected_wood_spots": [],
+		"old_wood": 0,
+		"fragments_installed": 0,
+	})
+
 func _build_ambient_life() -> void:
 	var m_pad: ShaderMaterial = _make_mat(Color(0.24, 0.56, 0.34))
 	var m_flower: ShaderMaterial = _make_mat(Color(0.95, 0.78, 0.86))
@@ -676,6 +797,24 @@ func update_world(delta: float, elapsed: float, player_pos: Vector3, player_on_b
 			if _sfx_pickup != null:
 				_sfx_pickup.play()
 			emit_signal("collectible_picked", "plank", "Tábua de Madeira", planks_collected, total_planks)
+
+	# Old Wood bundles on camp shore: auto-collect when walking over them on foot
+	if not player_on_boat:
+		for w_raw in _wood_nodes:
+			var w: Dictionary = w_raw
+			if bool(w["collected"]):
+				continue
+			var wnode: Node3D = w["node"] as Node3D
+			var wpos: Vector3 = w["pos"]
+			wnode.position.y = wpos.y + sin(elapsed * 2.0 + float(w["phase"])) * 0.03
+			if Vector2(player_pos.x - wpos.x, player_pos.z - wpos.z).length() < 1.55:
+				w["collected"] = true
+				wnode.visible = false
+				old_wood += 1
+				old_wood_collected += 1
+				if _sfx_pickup != null:
+					_sfx_pickup.play()
+				emit_signal("collectible_picked", "wood", "Madeira Antiga", old_wood_collected, total_wood_spots)
 
 	# Past fragment crystals bob & rotate
 	for f_raw in _frag_nodes:

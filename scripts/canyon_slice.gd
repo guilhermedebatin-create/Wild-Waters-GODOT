@@ -8,6 +8,7 @@ const TOON_SHADER_PATH := "res://shaders/wa_toon.gdshader"
 const WATER_SHADER_PATH := "res://shaders/wa_water.gdshader"
 const OUTLINE_SHADER_PATH := "res://shaders/wa_outline_post.gdshader"
 const WATERFALL_SHADER_PATH := "res://shaders/wa_waterfall.gdshader"
+const SAVE_PATH := "user://wild_waters_save.json"
 
 const PlayerCtrlScript := preload("res://scripts/player_controller.gd")
 const BoatCtrlScript := preload("res://scripts/boat_controller.gd")
@@ -201,6 +202,7 @@ func _ready() -> void:
 	_setup_hud()
 	_apply_time_phase(1)
 	_apply_weather(0)
+	_load_progress()
 
 func _setup_environment_and_sun() -> void:
 	_world_env = WorldEnvironment.new()
@@ -1153,6 +1155,7 @@ func _on_fish_caught(species_name: String, length_cm: int, coins_earned: int, is
 	var rec_tag: String = "  * NOVO RECORDE!" if is_record else ""
 	_toast_text = "CAPTURA! %s — %d cm  (+%d Gella na loja)%s" % [species_name, length_cm, coins_earned, rec_tag]
 	_toast_timer = 4.2
+	_save_progress()
 
 func _on_golem_awakened() -> void:
 	if _fishing != null:
@@ -1160,6 +1163,7 @@ func _on_golem_awakened() -> void:
 		_fishing.notify_golem_awakened()
 	_toast_text = "O Golem Ancestral despertou! Guardião Abissal liberado no lago."
 	_toast_timer = 4.5
+	_save_progress()
 
 func _on_rank_up(new_lv: int, rank_name: String, bonus_coins: int) -> void:
 	var coin_txt: String = " (+%d Gella)" % bonus_coins if bonus_coins > 0 else ""
@@ -1175,14 +1179,95 @@ func _on_ether_rain_requested() -> void:
 	_apply_weather(2)
 	_toast_text = "Chuva de Éter invocada pelo Caldo Real de Éter!"
 	_toast_timer = 3.8
+	_save_progress()
 
 func _on_cinematic_focus(target_pos: Vector3, active: bool) -> void:
 	_cinematic_active = active
 	_cinematic_target = target_pos
 
 func _on_collectible_picked(kind: String, label: String, count_now: int, max_count: int) -> void:
-	var prefix: String = "FRAGMENTO" if kind == "fragment" else "TÁBUA"
-	_toast_text = "%s COLETADO: %s (%d/%d)" % [prefix, label, count_now, max_count]
+	var prefix: String = "FRAGMENTO"
+	var xp_amt: int = 35
+	if kind == "plank":
+		prefix = "TÁBUA"
+		xp_amt = 18
+	elif kind == "wood":
+		prefix = "MADEIRA ANTIGA"
+		xp_amt = 15
+	if _fishing != null:
+		_fishing.grant_xp(xp_amt)
+	_toast_text = "%s COLETADA: %s (%d/%d)  +%d XP" % [prefix, label, count_now, max_count, xp_amt]
+	_toast_timer = 3.5
+	_save_progress()
+
+func _save_progress() -> void:
+	if Engine.is_editor_hint() or _fishing == null or _lake_props == null or _boat_ctrl == null:
+		return
+	var data: Dictionary = {
+		"version": 1,
+		"phase_idx": _phase_idx,
+		"weather_idx": _weather_idx,
+		"fishing": _fishing.export_state(),
+		"world": _lake_props.export_state(),
+		"wood_boat_repaired": _boat_ctrl.wood_boat_repaired,
+		"turbo_unlocked": _boat_ctrl.turbo_unlocked,
+		"is_turbo_mode": _boat_ctrl.is_turbo_mode,
+		"house_lv": _player_house.house_lv if _player_house != null else 1,
+	}
+	var f: FileAccess = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(data))
+		f.close()
+
+func _load_progress() -> void:
+	if Engine.is_editor_hint() or not FileAccess.file_exists(SAVE_PATH):
+		return
+	var f: FileAccess = FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var txt: String = f.get_as_text()
+	f.close()
+	var parsed: Variant = JSON.parse_string(txt)
+	if not (parsed is Dictionary):
+		return
+	var d: Dictionary = parsed
+	if d.has("fishing") and d["fishing"] is Dictionary and _fishing != null:
+		_fishing.restore_state(d["fishing"] as Dictionary)
+	if d.has("world") and d["world"] is Dictionary and _lake_props != null:
+		_lake_props.restore_state(d["world"] as Dictionary)
+	if _boat_ctrl != null:
+		_boat_ctrl.wood_boat_repaired = bool(d.get("wood_boat_repaired", false))
+		_boat_ctrl.turbo_unlocked = bool(d.get("turbo_unlocked", false))
+		var use_turbo: bool = bool(d.get("is_turbo_mode", false)) and _boat_ctrl.turbo_unlocked
+		_boat_ctrl.set_turbo_mode(use_turbo)
+	if _player_house != null:
+		_player_house.set_house_level(int(d.get("house_lv", 1)))
+	if _shipyard_node != null and _lake_props != null:
+		_shipyard_node.set_assembly_stage(_lake_props.fragments_installed)
+	_apply_time_phase(int(d.get("phase_idx", 1)))
+	_apply_weather(int(d.get("weather_idx", 0)))
+	_refresh_hud()
+
+func _reset_progress() -> void:
+	if FileAccess.file_exists(SAVE_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+	if _fishing != null:
+		_fishing.reset_state()
+	if _lake_props != null:
+		_lake_props.reset_collectibles()
+	if _boat_ctrl != null:
+		_boat_ctrl.wood_boat_repaired = false
+		_boat_ctrl.turbo_unlocked = false
+		_boat_ctrl.set_turbo_mode(false)
+	if _player_house != null:
+		_player_house.set_house_level(1)
+	if _shipyard_node != null:
+		_shipyard_node.set_assembly_stage(0)
+	_cinematic_active = false
+	_apply_time_phase(1)
+	_apply_weather(0)
+	_refresh_hud()
+	_toast_text = "Progresso reiniciado para um novo jogo!"
 	_toast_timer = 3.5
 
 func _spawn_loop_audio(file_name: String, volume_db_val: float) -> AudioStreamPlayer:
@@ -1563,6 +1648,8 @@ func _on_shop_buy_upgrade(upg_key: String) -> void:
 	_toast_timer = 3.2
 	_refresh_shop_text()
 	_refresh_hud()
+	if bool(res.get("ok", false)):
+		_save_progress()
 
 func _on_shop_buy_material(mat_id: String) -> void:
 	var res: Dictionary = _fishing.buy_material(mat_id)
@@ -1570,24 +1657,32 @@ func _on_shop_buy_material(mat_id: String) -> void:
 	_toast_timer = 3.2
 	_refresh_shop_text()
 	_refresh_hud()
+	if bool(res.get("ok", false)):
+		_save_progress()
 
 func _on_shop_buy_rod(rod_id: String) -> void:
 	var res: Dictionary = _fishing.buy_or_equip_rod(rod_id)
 	_toast_text = str(res.get("msg", ""))
 	_toast_timer = 3.2
 	_refresh_shop_text()
+	if bool(res.get("ok", false)):
+		_save_progress()
 
 func _on_shop_buy_lure(lure_id: String) -> void:
 	var res: Dictionary = _fishing.buy_or_equip_lure(lure_id)
 	_toast_text = str(res.get("msg", ""))
 	_toast_timer = 3.2
 	_refresh_shop_text()
+	if bool(res.get("ok", false)):
+		_save_progress()
 
 func _on_shop_toggle_voltaic() -> void:
 	var res: Dictionary = _fishing.buy_or_toggle_voltaic()
 	_toast_text = str(res.get("msg", ""))
 	_toast_timer = 3.2
 	_refresh_shop_text()
+	if bool(res.get("ok", false)):
+		_save_progress()
 
 func _on_sell_bag_pressed() -> void:
 	if _fishing == null:
@@ -1598,6 +1693,7 @@ func _on_sell_bag_pressed() -> void:
 	if cnt > 0:
 		_toast_text = "Vendeu %d peixe(s) por +%d Gella (guardados na despensa da fogueira)!" % [cnt, tot]
 		_toast_timer = 3.6
+		_save_progress()
 	else:
 		_toast_text = "Nenhum peixe no balde para vender."
 		_toast_timer = 2.5
@@ -1620,7 +1716,10 @@ func _open_info_modal(title: String, body: String, show_shipyard: bool = false) 
 	if _shipyard_action_btn != null:
 		_shipyard_action_btn.visible = show_shipyard
 		if show_shipyard and _boat_ctrl != null:
-			_shipyard_action_btn.text = ("Alternar p/ Barco Madeira" if _boat_ctrl.is_turbo_mode else "Equipar Barco Turbo (2 Turbinas)")
+			if _boat_ctrl.turbo_unlocked:
+				_shipyard_action_btn.text = ("Alternar p/ Barco Madeira" if _boat_ctrl.is_turbo_mode else "Equipar Barco Turbo (2 Turbinas)")
+			else:
+				_shipyard_action_btn.text = "Prévia Livre: Testar Barco Turbo [F8]"
 	if _info_panel != null:
 		_info_panel.visible = true
 
@@ -1636,6 +1735,7 @@ func _on_shipyard_action_pressed() -> void:
 	_boat_ctrl.set_turbo_mode(not _boat_ctrl.is_turbo_mode)
 	_toast_text = "Barco Turbo (2 Turbinas) equipado! Use [B] para alternar." if _boat_ctrl.is_turbo_mode else "Barco Artesanal equipado!"
 	_toast_timer = 3.5
+	_save_progress()
 	_close_info_modal()
 
 func _get_context_action() -> Dictionary:
@@ -1670,7 +1770,7 @@ func _get_context_action() -> Dictionary:
 		return {"action": "CAMPFIRE", "label": "[E] Fogueira do Acampamento (Descansar & Culinária)"}
 	var house_p: Vector3 = _player_house.get_interact_world_pos() if _player_house != null else Vector3(9.8, 1.3, 6.2)
 	if Vector2(_player.pos.x - house_p.x, _player.pos.z - house_p.z).length() < 3.1:
-		return {"action": "REST", "label": "[E] Descansar na Casa (Mudar Dia / Tarde / Noite)"}
+		return {"action": "REST", "label": "[E] Casa do Pescador (Dormir, Expandir & Salvar)"}
 	var ark_p: Vector3 = _ark_node.get_interact_world_pos() if _ark_node != null else CampLandmarks.ARK_POS
 	if Vector2(_player.pos.x - ark_p.x, _player.pos.z - ark_p.z).length() < 2.8:
 		var ark_lbl: String = "[E] Falar com ARK (Resgatar Recompensa!)" if (_fishing != null and _fishing.order_done) else "[E] Falar com ARK (Patente & Contratos)"
@@ -1683,7 +1783,7 @@ func _get_context_action() -> Dictionary:
 		return {"action": "BESTIARY", "label": "[E] Consultar Estante do Bestiário"}
 	var yard_p: Vector3 = _shipyard_node.get_interact_world_pos() if _shipyard_node != null else CampLandmarks.SHIPYARD_POS
 	if Vector2(_player.pos.x - yard_p.x, _player.pos.z - yard_p.z).length() < 2.9:
-		return {"action": "SHIPYARD", "label": "[E] Estaleiro (Construir / Equipar Barco Turbo)"}
+		return {"action": "SHIPYARD", "label": "[E] Estaleiro (Reparar Barco / Montar Turbinas)"}
 	return {"action": "", "label": ""}
 
 func _refresh_hud() -> void:
@@ -1691,11 +1791,12 @@ func _refresh_hud() -> void:
 		return
 	var phases := ["Amanhecer", "Dia Dourado", "Entardecer WA3", "Noite na Fronteira"]
 	var weathers := ["Sol", "Chuva", "Chuva de Éter"]
-	var boat_tag: String = "Barco Turbo" if (_boat_ctrl != null and _boat_ctrl.is_turbo_mode) else "Barco"
+	var boat_tag: String = "Barco Turbo" if (_boat_ctrl != null and _boat_ctrl.is_turbo_mode) else ("Barco" if _boat_ctrl.wood_boat_repaired else "Barco (Avariado)")
 	var mode_str: String = boat_tag if _player.is_on_boat else ("Vara Equipada" if _player.is_fishing_equipped else "A Pé")
 	var cam_str: String = "Livre [1-5]" if _free_cam_mode else "Seguir"
 	var pl_cnt: int = _lake_props.planks_collected if _lake_props != null else 0
 	var fr_cnt: int = _lake_props.fragments_collected if _lake_props != null else 0
+	var wd_cnt: int = _lake_props.old_wood if _lake_props != null else 0
 	var rod_s: String = str(_fishing.get_equipped_rod().get("short", "Bambu"))
 	var lure_s: String = str(_fishing.get_equipped_lure().get("short", "Popper"))
 	var total_sp: int = _fishing.get_species_catalog().size()
@@ -1709,11 +1810,11 @@ func _refresh_hud() -> void:
 	var buff_name: String = _fishing.get_camp_buff_name()
 	var buff_txt: String = "  |  Buff: %s" % buff_name if buff_name != "" else ""
 	_hud_label.text = (
-		"WILD WATERS • FILGAIA  |  Nv.%d %s (%d XP)  |  %d Gella  |  Balde: %d/%d  |  Bestiário: %d/%d  |  Tábuas: %d/6  |  Frag: %d/10\n"
+		"WILD WATERS • FILGAIA  |  Nv.%d %s (%d XP)  |  %d Gella  |  Balde: %d/%d  |  Bestiário: %d/%d  |  Tábuas: %d/6  |  Frag: %d/10  |  Mad: %d\n"
 		+ "Vara: %s  |  Isca: %s  |  Modo: %s%s%s  |  [Q] Vara  [G] Loja  [X] Sonar  [T] %s  [K] %s  [C] %s  (%d FPS)"
 	) % [
 		_fishing.rank_lv, str(rk_cur.get("short", "Aprendiz")), _fishing.xp, _fishing.coins,
-		_fishing.caught_bag.size(), bag_max, _fishing.records.size(), total_sp, pl_cnt, fr_cnt,
+		_fishing.caught_bag.size(), bag_max, _fishing.records.size(), total_sp, pl_cnt, fr_cnt, wd_cnt,
 		rod_s, lure_s, mode_str, ord_txt, buff_txt, phases[_phase_idx], weathers[_weather_idx], cam_str, Engine.get_frames_per_second()
 	]
 
@@ -1966,12 +2067,7 @@ func _handle_interact_key() -> void:
 		if _shop_panel != null:
 			_shop_panel.visible = true
 	elif act == "REST":
-		if _fishing != null:
-			_fishing.clear_camp_buff()
-		_apply_time_phase(_phase_idx + 1)
-		var phases := ["Amanhecer", "Dia Dourado", "Entardecer WA3", "Noite na Fronteira"]
-		_toast_text = "Descansou na casa — Horário: %s" % phases[_phase_idx]
-		_toast_timer = 2.8
+		_open_house_modal()
 	elif act == "CAMPFIRE":
 		_open_campfire_modal()
 	elif act == "ARK":
@@ -1994,17 +2090,149 @@ func _handle_interact_key() -> void:
 				btxt += "  ? [%s] ??? — %s\n" % [stype, zhint]
 		_open_info_modal("ESTANTE DO BESTIÁRIO • 27 ESPÉCIES DE FILGAIA", btxt)
 	elif act == "SHIPYARD":
-		var pl_cnt: int = _lake_props.planks_collected if _lake_props != null else 0
-		var fr_cnt: int = _lake_props.fragments_collected if _lake_props != null else 0
-		var st_str: String = "EQUIPADO (2 Turbinas)" if _boat_ctrl.is_turbo_mode else "Pronto para Teste / Montagem"
-		var sbody: String = (
-			"Bancada de Engenharia do Barco Turbo:\n\n"
-			+ "- Tábuas Flutuantes recolhidas: %d / 6\n"
-			+ "- Fragmentos do Passado: %d / 10\n"
-			+ "- Estado do Barco Turbo: %s\n\n"
-			+ "Use o botão abaixo (ou a tecla [B] a qualquer momento) para alternar entre o Barco Artesanal e o Barco Turbo!"
-		) % [pl_cnt, fr_cnt, st_str]
-		_open_info_modal("ESTALEIRO DO CÂNION", sbody, true)
+		_open_shipyard_modal()
+
+func _open_house_modal() -> void:
+	if _fishing == null or _player_house == null or _lake_props == null:
+		return
+	var lv: int = _player_house.house_lv
+	var lv_names := ["", "Nv.1 • Cabana Inicial do Pescador", "Nv.2 • Varanda & Oficina de Pesca", "Nv.3 • Residência & Farol de Filgaia"]
+	var phases := ["Amanhecer", "Dia Dourado", "Entardecer WA3", "Noite na Fronteira"]
+	var wood_have: int = _lake_props.old_wood
+	var upg_txt: String = ""
+	var req_wood: int = 4
+	var req_gold: int = 180 if lv == 1 else 420
+	if lv == 1:
+		upg_txt = "Próxima Expansão (Nv.2): Varanda com Toldo Western, Varas, Barril & Emblema\n  Requer: %d Madeiras Antigas (Tem: %d)  •  %d Gella (Tem: %d)" % [req_wood, wood_have, req_gold, _fishing.coins]
+	elif lv == 2:
+		upg_txt = "Próxima Expansão (Nv.3): Torre de Observação, Cristal de Éter & Lanterna Dupla\n  Requer: %d Madeiras Antigas (Tem: %d)  •  %d Gella (Tem: %d)" % [req_wood, wood_have, req_gold, _fishing.coins]
+	else:
+		upg_txt = "Casa evoluída ao nível máximo (Nv.3)! Todos os cômodos e o Farol de Éter estão completos."
+	var body_h: String = (
+		"Estado Atual: %s\n"
+		+ "Horário do Cânion: %s\n"
+		+ "Recursos: %d Madeira(s) Antiga(s) (%d/%d coletadas no acampamento)  •  %d Gella\n\n"
+		+ "%s"
+	) % [lv_names[clampi(lv, 1, 3)], phases[_phase_idx], wood_have, _lake_props.old_wood_collected, _lake_props.total_wood_spots, _fishing.coins, upg_txt]
+	_open_info_modal("🏠 Casa do Pescador • Descanso & Expansão", body_h)
+	if _info_actions_box == null:
+		return
+
+	var btn_sleep := Button.new()
+	btn_sleep.text = "🛏️ Dormir & Avançar Horário (Salva Progresso)"
+	btn_sleep.pressed.connect(func() -> void:
+		_fishing.clear_camp_buff()
+		_apply_time_phase(_phase_idx + 1)
+		_save_progress()
+		_toast_text = "Descansou na casa (Progresso salvo!) — Horário: %s" % phases[_phase_idx]
+		_toast_timer = 3.0
+		_close_info_modal()
+	)
+	_info_actions_box.add_child(btn_sleep)
+
+	if lv < 3:
+		var can_upg: bool = (wood_have >= req_wood and _fishing.coins >= req_gold)
+		var btn_upg := Button.new()
+		btn_upg.disabled = not can_upg
+		btn_upg.text = ("🔨 Expandir Casa -> Nv.%d (%d Madeiras • %d Gella)" if can_upg else "🔒 Expandir -> Nv.%d (Falta Madeira ou Gella: %d/%d Mad • %d/%dG)") % (
+			[lv + 1, req_wood, req_gold] if can_upg else [lv + 1, wood_have, req_wood, _fishing.coins, req_gold]
+		)
+		btn_upg.pressed.connect(func() -> void:
+			_lake_props.old_wood -= req_wood
+			_fishing.coins -= req_gold
+			_player_house.set_house_level(lv + 1)
+			_fishing.grant_xp(120)
+			_save_progress()
+			_refresh_hud()
+			_toast_text = "CASA EXPANDIDA PARA Nv.%d! (+120 XP)" % (lv + 1)
+			_toast_timer = 3.8
+			_open_house_modal()
+		)
+		_info_actions_box.add_child(btn_upg)
+
+	var save_row := HBoxContainer.new()
+	save_row.add_theme_constant_override("separation", 10)
+	_info_actions_box.add_child(save_row)
+
+	var btn_save := Button.new()
+	btn_save.text = "💾 Salvar Agora"
+	btn_save.pressed.connect(func() -> void:
+		_save_progress()
+		_toast_text = "Progresso salvo com sucesso!"
+		_toast_timer = 2.6
+	)
+	save_row.add_child(btn_save)
+
+	var btn_reset := Button.new()
+	btn_reset.text = "🗑️ Reiniciar Save (Novo Jogo)"
+	btn_reset.pressed.connect(func() -> void:
+		_reset_progress()
+		_close_info_modal()
+	)
+	save_row.add_child(btn_reset)
+
+func _open_shipyard_modal() -> void:
+	if _lake_props == null or _boat_ctrl == null:
+		return
+	var pl_cnt: int = _lake_props.planks_collected
+	var fr_col: int = _lake_props.fragments_collected
+	var fr_inst: int = _lake_props.fragments_installed
+	var fr_carry: int = maxi(0, fr_col - fr_inst)
+	var wood_status: String = "✓ Calafetado (Velocidade Total: 6.8 m/s • Portal 1.1 pronto)" if _boat_ctrl.wood_boat_repaired else ("⚠️ Casco Avariado (4.9 m/s — Precisa de 4 Tábuas flutuantes: %d/4)" % mini(4, pl_cnt))
+	var turbo_status: String = "🚀 DESBLOQUEADO & ATIVO (2 Turbinas)" if _boat_ctrl.is_turbo_mode else ("✓ Desbloqueado (Aperte [B] ou botão abaixo p/ equipar)" if _boat_ctrl.turbo_unlocked else ("⚙️ Em Montagem (%d/10 Fragmentos instalados)" % fr_inst))
+	var sbody: String = (
+		"Bancada de Engenharia Naval do Cânion:\n\n"
+		+ "• Barco Artesanal de Madeira: %s\n"
+		+ "  Tábuas Flutuantes no Lago: %d/6 coletadas\n\n"
+		+ "• Barco Escalador (2 Turbinas): %s\n"
+		+ "  Fragmentos Coletados: %d/10  |  Na Bolsa p/ Instalar: %d\n\n"
+		+ "Cada fragmento instalado evolui o casco visível no berço do Estaleiro! Ao completar 10/10, as Turbinas Duplas são liberadas."
+	) % [wood_status, pl_cnt, turbo_status, fr_col, fr_carry]
+	_open_info_modal("ESTALEIRO DO CÂNION • MONTAGEM NAVAL", sbody, true)
+	if _info_actions_box == null:
+		return
+
+	if not _boat_ctrl.wood_boat_repaired:
+		var can_repair: bool = (pl_cnt >= 4)
+		var btn_rep := Button.new()
+		btn_rep.disabled = not can_repair
+		btn_rep.text = ("🔨 Calafetar Barco de Madeira (4 Tábuas prontas!)" if can_repair else "🪵 Calafetar Barco de Madeira (%d/4 Tábuas flutuantes)" % pl_cnt)
+		btn_rep.pressed.connect(func() -> void:
+			_boat_ctrl.wood_boat_repaired = true
+			if _fishing != null:
+				_fishing.grant_xp(90)
+			_save_progress()
+			_refresh_hud()
+			_toast_text = "Barco de Madeira reparado! Velocidade restaurada para 6.8 m/s (+90 XP)!"
+			_toast_timer = 3.8
+			_open_shipyard_modal()
+		)
+		_info_actions_box.add_child(btn_rep)
+
+	if fr_carry > 0:
+		var btn_inst := Button.new()
+		btn_inst.text = "⚙️ Instalar +%d Fragmento(s) no Barco Turbo (%d -> %d/10)" % [fr_carry, fr_inst, fr_col]
+		btn_inst.pressed.connect(func() -> void:
+			var new_stage: int = fr_col
+			var just_finished: bool = (_lake_props.fragments_installed < 10 and new_stage >= 10)
+			_lake_props.fragments_installed = new_stage
+			if _shipyard_node != null:
+				_shipyard_node.set_assembly_stage(new_stage)
+			var xp_rew: int = fr_carry * 45 + (250 if just_finished else 0)
+			if _fishing != null:
+				_fishing.grant_xp(xp_rew)
+			if new_stage >= 10:
+				_boat_ctrl.turbo_unlocked = true
+				_boat_ctrl.set_turbo_mode(true)
+				_toast_text = "BARCO TURBO 10/10 COMPLETO! 2 Turbinas equipadas (+%d XP)!" % xp_rew
+			else:
+				_toast_text = "Instalou %d peça(s) no Estaleiro (%d/10) +%d XP!" % [fr_carry, new_stage, xp_rew]
+			_toast_timer = 4.0
+			_save_progress()
+			_refresh_hud()
+			_open_shipyard_modal()
+		)
+		_info_actions_box.add_child(btn_inst)
 
 func _open_ark_modal() -> void:
 	if _fishing == null:
@@ -2048,6 +2276,7 @@ func _open_ark_modal() -> void:
 			var res: Dictionary = _fishing.claim_order_reward()
 			_toast_text = str(res.get("msg", ""))
 			_toast_timer = 3.8
+			_save_progress()
 			_refresh_hud()
 			_open_ark_modal()
 		)
@@ -2057,6 +2286,8 @@ func _open_vesper_modal() -> void:
 	if _fishing == null:
 		return
 	var first_met: bool = _fishing.notify_vesper_met()
+	if first_met:
+		_save_progress()
 	var met_note: String = "  (✓ Pista registrada! +50 XP de exploração)" if first_met else "  (✓ Pista já anotada no contrato)"
 	var body_vesper: String = (
 		"Vesper: \"Boas águas, viajante! Mapeamos toda a Bacia do Cânion 1.0 e suas correntes ocultas.\"%s\n\n"
@@ -2077,6 +2308,7 @@ func _open_vesper_modal() -> void:
 		dusk_btn.pressed.connect(func() -> void:
 			_fishing.clear_camp_buff()
 			_apply_time_phase(2)
+			_save_progress()
 			_toast_text = "Entardecer Dourado WA3! Coroa de Âmbar & Lúcio ativos."
 			_toast_timer = 3.2
 			_close_info_modal()
@@ -2121,6 +2353,7 @@ func _open_campfire_modal() -> void:
 		pb.pressed.connect(func() -> void:
 			_fishing.clear_camp_buff()
 			_apply_time_phase(idx)
+			_save_progress()
 			_toast_text = "Descansou na fogueira — Horário: %s" % phases[idx]
 			_toast_timer = 2.8
 			_open_campfire_modal()
@@ -2150,6 +2383,7 @@ func _open_campfire_modal() -> void:
 			var res: Dictionary = _fishing.cook_campfire_recipe(rid)
 			_toast_text = str(res.get("msg", ""))
 			_toast_timer = 3.6
+			_save_progress()
 			_refresh_hud()
 			_open_campfire_modal()
 		)
@@ -2246,15 +2480,30 @@ func _unhandled_input(event: InputEvent) -> void:
 			_handle_interact_key()
 		elif ek.keycode == KEY_B:
 			if not modal_open and _boat_ctrl != null:
-				_boat_ctrl.set_turbo_mode(not _boat_ctrl.is_turbo_mode)
-				_toast_text = "Barco Turbo (2 Turbinas) ativado!" if _boat_ctrl.is_turbo_mode else "Barco Artesanal ativado!"
-				_toast_timer = 2.8
+				if not _boat_ctrl.turbo_unlocked:
+					var inst_c: int = _lake_props.fragments_installed if _lake_props != null else 0
+					_toast_text = "Barco Turbo bloqueado (%d/10 Fragmentos instalados no Estaleiro). Aperte [F8] p/ teste!" % inst_c
+					_toast_timer = 3.2
+				else:
+					_boat_ctrl.set_turbo_mode(not _boat_ctrl.is_turbo_mode)
+					_toast_text = "Barco Turbo (2 Turbinas) ativado!" if _boat_ctrl.is_turbo_mode else "Barco Artesanal ativado!"
+					_toast_timer = 2.8
+					_save_progress()
+		elif ek.keycode == KEY_F8:
+			if _boat_ctrl != null:
+				_boat_ctrl.turbo_unlocked = true
+				_boat_ctrl.set_turbo_mode(true)
+				_save_progress()
+				_toast_text = "[F8] Modo Teste: Barco Turbo (2 Turbinas) liberado!"
+				_toast_timer = 3.0
 		elif ek.keycode == KEY_F9:
 			if _lake_props != null:
 				_lake_props.reset_golem()
 				_cinematic_active = false
 				if _fishing != null:
 					_fishing.set_world_conditions(_phase_idx, false, _weather_idx)
+					_fishing.campaign_flags["golem_awake"] = false
+				_save_progress()
 				_toast_text = "[F9] Alavanca e Golem resetados!"
 				_toast_timer = 2.6
 		elif ek.keycode == KEY_Q or ek.keycode == KEY_F:
@@ -2270,8 +2519,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				_cam_pitch = deg_to_rad(26.0)
 		elif ek.keycode == KEY_T:
 			_apply_time_phase(_phase_idx + 1)
+			_save_progress()
 		elif ek.keycode == KEY_K:
 			_apply_weather(_weather_idx + 1)
+			_save_progress()
 			var wnames := ["Céu Limpo", "Chuva no Cânion", "Chuva de Éter"]
 			_toast_text = "Clima alterado: %s" % wnames[_weather_idx]
 			_toast_timer = 2.6
