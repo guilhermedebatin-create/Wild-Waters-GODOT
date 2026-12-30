@@ -9,6 +9,7 @@ uniform float edge_strength : hint_range(0.0, 1.0) = 0.62;
 uniform float depth_threshold : hint_range(0.0005, 0.05) = 0.0085;
 uniform float normal_threshold : hint_range(0.05, 1.5) = 0.44;
 uniform float outline_thickness : hint_range(0.5, 2.5) = 0.85;
+uniform float ps1_mode : hint_range(0.0, 1.0) = 0.0;
 
 void vertex() {
 	POSITION = vec4(VERTEX.xy, 1.0, 1.0);
@@ -21,7 +22,8 @@ float linearize_depth(float raw_d, mat4 inv_proj, vec2 uv) {
 
 void fragment() {
 	vec2 uv = SCREEN_UV;
-	vec2 px = (1.0 / VIEWPORT_SIZE) * outline_thickness;
+	float thick = mix(outline_thickness, 1.25, ps1_mode);
+	vec2 px = (1.0 / VIEWPORT_SIZE) * thick;
 
 	float d_c = linearize_depth(texture(depth_tex, uv).r, INV_PROJECTION_MATRIX, uv);
 	float d_l = linearize_depth(texture(depth_tex, uv + vec2(-px.x, 0.0)).r, INV_PROJECTION_MATRIX, uv + vec2(-px.x, 0.0));
@@ -42,11 +44,11 @@ void fragment() {
 	float sky_mask = 1.0 - smoothstep(130.0, 240.0, d_c);
 	float depth_edge = smoothstep(depth_threshold, depth_threshold * 2.8, d_grad);
 	float normal_edge = smoothstep(normal_threshold, normal_threshold * 2.0, n_grad);
-	float edge = clamp(max(depth_edge, normal_edge * 0.65) * sky_mask, 0.0, 1.0) * edge_strength;
+	float edge = clamp(max(depth_edge, normal_edge * 0.65) * sky_mask, 0.0, 1.0) * mix(edge_strength, 0.82, ps1_mode);
 
 	vec2 vig_uv = uv * (1.0 - uv.yx);
 	float vig = pow(clamp(vig_uv.x * vig_uv.y * 16.0, 0.0, 1.0), 0.14);
-	float vig_alpha = (1.0 - vig) * 0.08;
+	float vig_alpha = (1.0 - vig) * mix(0.08, 0.14, ps1_mode);
 
 	ALBEDO = mix(vec3(0.08, 0.06, 0.10), outline_color.rgb, clamp(edge * 4.0, 0.0, 1.0));
 	ALPHA = clamp(max(edge, vig_alpha), 0.0, 1.0);

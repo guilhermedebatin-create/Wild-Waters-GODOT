@@ -35,6 +35,9 @@ uniform float rim_power : hint_range(1.0, 8.0) = 3.2;
 
 uniform vec4 emissive_color : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform float emissive_strength : hint_range(0.0, 8.0) = 0.0;
+uniform float peeling_strength : hint_range(0.0, 0.5) = 0.0;
+uniform bool interior_window = false;
+uniform float ps1_dither : hint_range(0.0, 1.0) = 0.0;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_nrm;
@@ -103,6 +106,25 @@ void fragment() {
 
 		// Very subtle cold-pressed paper tooth anchored in 3D space
 		col *= 1.0 + (paper - 0.5) * watercolor_paper_strength;
+
+		// Pintura descascada discreta ancorada no espaço 3D (quando peeling_strength > 0)
+		if (peeling_strength > 0.005) {
+			float peel_m = sample_triplanar_r(wash_tex, v_world_pos * 1.4, v_world_nrm, 0.28);
+			float flake = smoothstep(0.66, 0.78, peel_m + (paper - 0.5) * 0.35);
+			col = mix(col, col * vec3(0.64, 0.56, 0.48), flake * peeling_strength);
+		}
+	}
+
+	if (interior_window) {
+		float parallax_g = clamp(abs(dot(v_world_nrm, VIEW)), 0.0, 1.0);
+		vec3 room_warm = mix(vec3(0.28, 0.16, 0.12), vec3(1.0, 0.80, 0.42), pow(parallax_g, 1.4));
+		col = mix(col, room_warm, 0.52);
+	}
+
+	if (ps1_dither > 0.05) {
+		float q = mix(255.0, 26.0, clamp(ps1_dither, 0.0, 1.0));
+		float bayer = fract(sin(dot(FRAGCOORD.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+		col = clamp(floor(col * q + bayer * 0.35) / q, vec3(0.0), vec3(1.0));
 	}
 
 	ALBEDO = col;

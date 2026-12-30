@@ -32,6 +32,11 @@ func bind_existing(ark: ArkScript, vesper: VesperScript, bestiary: BestiaryScrip
 	_windmill = windmill
 	_shipyard = shipyard
 
+const GUILD_POLE_POS: Vector3 = Vector3(5.6, 1.32, 8.6)
+
+var _guild_flag_pivot: Node3D
+var _guild_pole_world: Vector3 = GUILD_POLE_POS
+
 func setup(
 	toon_shader: Shader,
 	terrain_fn: Callable,
@@ -83,6 +88,83 @@ func setup(
 			_shipyard.rotation_degrees.y = 58.0
 			add_child(_shipyard)
 
+	_build_guild_pole(toon_shader, terrain_fn, tex_wood, tex_stone, paper_tex, wash_tex)
+
+func _build_guild_pole(
+	toon_shader: Shader,
+	terrain_fn: Callable,
+	tex_wood: Texture2D,
+	tex_stone: Texture2D,
+	paper_tex: Texture2D,
+	wash_tex: Texture2D
+) -> void:
+	var old_pole: Node = get_node_or_null("FilgaiaGuildPole")
+	if old_pole != null:
+		remove_child(old_pole)
+		old_pole.free()
+	var gp_root := Node3D.new()
+	gp_root.name = "FilgaiaGuildPole"
+	var gy: float = float(terrain_fn.call(GUILD_POLE_POS.x, GUILD_POLE_POS.z))
+	_guild_pole_world = Vector3(GUILD_POLE_POS.x, gy, GUILD_POLE_POS.z)
+	gp_root.position = _guild_pole_world
+	add_child(gp_root)
+
+	var _mk := func(col: Color, tex: Texture2D = null) -> ShaderMaterial:
+		var m := ShaderMaterial.new()
+		m.shader = toon_shader
+		m.set_shader_parameter("base_color", col)
+		m.set_shader_parameter("shadow_tint", Color(0.32, 0.28, 0.52, 1.0))
+		if paper_tex != null and wash_tex != null:
+			m.set_shader_parameter("paper_tex", paper_tex)
+			m.set_shader_parameter("wash_tex", wash_tex)
+			m.set_shader_parameter("use_wc_maps", true)
+		if tex != null:
+			m.set_shader_parameter("albedo_tex", tex)
+			m.set_shader_parameter("use_texture", true)
+			m.set_shader_parameter("use_triplanar", true)
+			m.set_shader_parameter("triplanar_scale", 0.52)
+		return m
+
+	var m_stone: ShaderMaterial = _mk.call(Color(0.84, 0.72, 0.58), tex_stone)
+	var m_wood: ShaderMaterial = _mk.call(Color(0.58, 0.38, 0.24), tex_wood)
+	var m_brass: ShaderMaterial = _mk.call(Color(0.88, 0.68, 0.28), null)
+	var m_flag: ShaderMaterial = _mk.call(Color(0.80, 0.24, 0.22), null)
+	var m_trim: ShaderMaterial = _mk.call(Color(0.95, 0.84, 0.46), null)
+
+	var plinth := MeshInstance3D.new()
+	var pm := CylinderMesh.new(); pm.top_radius = 0.46; pm.bottom_radius = 0.58; pm.height = 0.34; pm.radial_segments = 8
+	plinth.mesh = pm; plinth.position = Vector3(0.0, 0.17, 0.0); plinth.material_override = m_stone
+	gp_root.add_child(plinth)
+
+	var mast := MeshInstance3D.new()
+	var mm := CylinderMesh.new(); mm.top_radius = 0.065; mm.bottom_radius = 0.095; mm.height = 4.20; mm.radial_segments = 8
+	mast.mesh = mm; mast.position = Vector3(0.0, 2.25, 0.0); mast.material_override = m_wood
+	gp_root.add_child(mast)
+
+	var cross := MeshInstance3D.new()
+	var cm := CylinderMesh.new(); cm.top_radius = 0.04; cm.bottom_radius = 0.04; cm.height = 0.96; cm.radial_segments = 8
+	cross.mesh = cm; cross.position = Vector3(0.32, 3.85, 0.0); cross.rotation.z = PI * 0.5; cross.material_override = m_brass
+	gp_root.add_child(cross)
+
+	var finial := MeshInstance3D.new()
+	var fm := SphereMesh.new(); fm.radius = 0.12; fm.height = 0.24
+	finial.mesh = fm; finial.position = Vector3(0.0, 4.42, 0.0); finial.material_override = m_brass
+	gp_root.add_child(finial)
+
+	_guild_flag_pivot = Node3D.new()
+	_guild_flag_pivot.position = Vector3(0.08, 3.82, 0.0)
+	gp_root.add_child(_guild_flag_pivot)
+
+	var banner := MeshInstance3D.new()
+	var bm := BoxMesh.new(); bm.size = Vector3(0.92, 1.38, 0.04)
+	banner.mesh = bm; banner.position = Vector3(0.46, -0.72, 0.0); banner.material_override = m_flag
+	_guild_flag_pivot.add_child(banner)
+
+	var emblem := MeshInstance3D.new()
+	var em := BoxMesh.new(); em.size = Vector3(0.42, 0.42, 0.06)
+	emblem.mesh = em; emblem.position = Vector3(0.46, -0.64, 0.0); emblem.rotation.z = PI * 0.25; emblem.material_override = m_trim
+	_guild_flag_pivot.add_child(emblem)
+
 func get_colliders() -> Array:
 	var ap: Vector3 = _ark.global_position if _ark != null else ARK_POS
 	var vp: Vector3 = _vesper.global_position if _vesper != null else VESPER_POS
@@ -95,6 +177,7 @@ func get_colliders() -> Array:
 		{"type": "circle", "x": bp.x, "z": bp.z, "r": 1.25},
 		{"type": "circle", "x": wp.x, "z": wp.z, "r": 1.85},
 		{"type": "circle", "x": sp.x, "z": sp.z, "r": 1.85},
+		{"type": "circle", "x": _guild_pole_world.x, "z": _guild_pole_world.z, "r": 0.65},
 	]
 
 func set_watercolor_params(wash_s: float, paper_s: float, edge_s: float, hatch_s: float = 0.08) -> void:
@@ -111,6 +194,9 @@ func set_phase_lighting(phase_idx: int) -> void:
 	if _windmill != null: _windmill.set_phase_lighting(phase_idx)
 	if _shipyard != null: _shipyard.set_phase_lighting(phase_idx)
 
-func update_animations(_delta: float, _elapsed: float, caught_species_count: int) -> void:
+func update_animations(_delta: float, elapsed: float, caught_species_count: int) -> void:
 	if _bestiary != null:
 		_bestiary.update_discovered_count(caught_species_count)
+	if _guild_flag_pivot != null:
+		_guild_flag_pivot.rotation.y = sin(elapsed * 2.1) * 0.16 + cos(elapsed * 3.7) * 0.06
+		_guild_flag_pivot.rotation.x = sin(elapsed * 2.8) * 0.07

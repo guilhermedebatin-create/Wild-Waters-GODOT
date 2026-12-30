@@ -16,6 +16,10 @@ uniform float wave_amp : hint_range(0.0, 0.25) = 0.044;
 uniform float wave_speed : hint_range(0.2, 3.0) = 1.15;
 uniform float caustic_strength : hint_range(0.0, 0.6) = 0.20;
 uniform float rain_intensity : hint_range(0.0, 1.0) = 0.0;
+uniform vec4 sky_reflect_top : source_color = vec4(0.22, 0.50, 0.84, 1.0);
+uniform vec4 sky_reflect_horizon : source_color = vec4(0.86, 0.85, 0.78, 1.0);
+uniform vec2 ripple_center = vec2(-999.0, -999.0);
+uniform float ripple_age = 99.0;
 
 varying vec3 v_world_pos;
 
@@ -48,15 +52,22 @@ void vertex() {
 	float p2 = dot(wp.xz, d2) * 1.15 - t * 1.8;
 	float p3 = dot(wp.xz, d3) * 1.85 + t * 2.3;
 
-	float h = sin(p1) * wave_amp
-		+ sin(p2) * (wave_amp * 0.55)
-		+ sin(p3) * (wave_amp * 0.30);
+	float a1 = wave_amp;
+	float a2 = wave_amp * 0.55;
+	float a3 = wave_amp * 0.30;
 
+	// Ondas Gerstner reais (deslocamento orbital XZ + Y)
+	vec2 xz_disp = d1 * (cos(p1) * a1 * 0.75)
+		+ d2 * (cos(p2) * a2 * 0.65)
+		+ d3 * (cos(p3) * a3 * 0.55);
+	float h = sin(p1) * a1 + sin(p2) * a2 + sin(p3) * a3;
+
+	VERTEX.xz += xz_disp;
 	VERTEX.y += h;
 
-	vec2 slope = cos(p1) * d1 * (wave_amp * 0.72)
-		+ cos(p2) * d2 * (wave_amp * 0.55 * 1.15)
-		+ cos(p3) * d3 * (wave_amp * 0.30 * 1.85);
+	vec2 slope = cos(p1) * d1 * (a1 * 0.72)
+		+ cos(p2) * d2 * (a2 * 1.15)
+		+ cos(p3) * d3 * (a3 * 1.85);
 	NORMAL = normalize(vec3(-slope.x, 1.0, -slope.y));
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
@@ -98,8 +109,18 @@ void fragment() {
 	float foam_ring = step(0.68, shore_wave) * (1.0 - smoothstep(foam_depth * 0.65, foam_depth * 1.45, water_depth)) * 0.42;
 	float foam_mask = clamp(max(foam_band * (0.72 + 0.28 * r2), foam_ring), 0.0, 1.0);
 
-	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.6);
-	col = mix(col, vec3(0.38, 0.76, 0.88), fresnel * 0.26);
+	// Reflexo Fresnel dinâmico sincronizado com céu de dia/entardecer/noite
+	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.2);
+	vec3 reflect_col = mix(sky_reflect_horizon.rgb, sky_reflect_top.rgb, clamp(fresnel * 1.35, 0.0, 1.0));
+	col = mix(col, reflect_col, fresnel * 0.34);
+
+	if (ripple_age < 2.2) {
+		float dist_r = length(v_world_pos.xz - ripple_center);
+		float ring_r = ripple_age * 3.6;
+		float ring_band = (1.0 - smoothstep(0.0, 0.45, abs(dist_r - ring_r))) * (1.0 - clamp(ripple_age / 2.2, 0.0, 1.0));
+		col = mix(col, foam_color.rgb, ring_band * 0.55);
+	}
+
 	if (rain_intensity > 0.01) {
 		float rain_p = ripple_noise(v_world_pos.xz * 4.8 + vec2(TIME * 3.1, -TIME * 2.4));
 		float rain_ring = smoothstep(0.84, 0.96, abs(sin((rain_p * 12.0) - TIME * 7.5)));

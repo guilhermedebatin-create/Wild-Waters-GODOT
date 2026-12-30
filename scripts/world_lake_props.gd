@@ -10,6 +10,7 @@ const SOUTH_PORTAL_POS: Vector3 = Vector3(-9.0, 0.08, 17.5)
 const LEVER_POS: Vector3 = Vector3(-16.2, 0.35, -12.6)
 const GOLEM_POS: Vector3 = Vector3(-18.8, -1.75, -15.8)
 const MOON_ISLET_POS: Vector3 = Vector3(-19.5, 0.08, 2.6)
+const RUIN_CLUE_POS: Vector3 = Vector3(-14.3, 0.08, 10.4)
 
 enum GolemState {
 	SLEEPING,
@@ -19,6 +20,8 @@ enum GolemState {
 
 var golem_state: int = GolemState.SLEEPING
 var _golem_timer: float = 0.0
+var _golem_bolt_step: int = 0
+var ruin_stele_read: bool = false
 
 var planks_collected: int = 0
 var total_planks: int = 6
@@ -39,14 +42,21 @@ var _terrain_fn: Callable
 
 var _lever_arm: Node3D
 var _lever_rune_mat: StandardMaterial3D
+var _conduit_mats: Array = []
 var _golem_root: Node3D
 var _golem_head: Node3D
 var _golem_arm_l: Node3D
 var _golem_arm_r: Node3D
 var _golem_eye_mat: StandardMaterial3D
 var _golem_splash: CPUParticles3D
+var _golem_debris: CPUParticles3D
 var _golem_wave_ring: MeshInstance3D
 var _golem_wave_mat: StandardMaterial3D
+var _golem_wave_ring2: MeshInstance3D
+var _golem_wave_mat2: StandardMaterial3D
+var _golem_lightning: Node3D
+var _golem_bolt_mat: StandardMaterial3D
+var _stele_rune_mat: StandardMaterial3D
 
 var _sfx_gear: AudioStreamPlayer3D
 var _sfx_splash: AudioStreamPlayer3D
@@ -59,7 +69,12 @@ var _wood_nodes: Array = []  # {node, pos, phase, collected}
 var _lilypads: Array = []
 var _seaweeds: Array = []
 var _ambient_fish: Array = []
+var _leaping_fish: Array = []
+var _dragonflies: Array = []
+var _fireflies: Array = []
 var _birds: Array = []
+var _flying_golem: Node3D
+var _flying_golem_ang: float = 0.4
 
 var _nav_obstacles: Array = [] # Array of {x, z, r} for boat collisions
 var _wc_paper_tex: Texture2D
@@ -182,7 +197,7 @@ func _build_submerged_ruins() -> void:
 	_add_cyl(stair_root, Vector3(-2.1, -0.2, 0.8), 0.48, 0.55, 2.2, 8, m_ruin, Vector3(12.0, 0.0, -18.0))
 	_add_cyl(stair_root, Vector3( 2.2, -0.8, 1.4), 0.44, 0.52, 2.6, 8, m_ruin, Vector3(72.0, 15.0, 10.0))
 
-	# Broken hydraulic aqueduct arch at (-15.5, 4.5)
+	# Broken hydraulic aqueduct arch at (-15.5, 4.8)
 	var arch: Node3D = Node3D.new()
 	arch.position = Vector3(-15.5, 0.08, 4.8)
 	arch.rotation_degrees.y = -34.0
@@ -194,12 +209,70 @@ func _build_submerged_ruins() -> void:
 	_nav_obstacles.append({"x": -15.5 - 2.0, "z": 4.8 - 1.3, "r": 1.3})
 	_nav_obstacles.append({"x": -15.5 + 2.0, "z": 4.8 + 1.3, "r": 1.3})
 
+	# NW Collapsed Hydraulic Viaduct (-22.5, -9.2)
+	var arch_nw: Node3D = Node3D.new()
+	arch_nw.position = Vector3(-22.5, 0.08, -9.2)
+	arch_nw.rotation_degrees.y = 28.0
+	add_child(arch_nw)
+	_add_cyl(arch_nw, Vector3(-2.2, 0.15, 0.0), 0.52, 0.70, 3.4, 6, m_ruin)
+	_add_cyl(arch_nw, Vector3( 2.2, -0.25, 0.0), 0.48, 0.66, 2.6, 6, m_ruin, Vector3(0.0, 0.0, -10.0))
+	_add_box(arch_nw, Vector3(-0.9, 1.88, 0.0), Vector3(3.4, 0.58, 1.10), m_ruin, Vector3(0.0, 0.0, -6.0))
+	_add_box(arch_nw, Vector3(-1.2, 2.22, 0.0), Vector3(2.0, 0.14, 0.95), m_moss)
+	_nav_obstacles.append({"x": -22.5, "z": -9.2, "r": 2.35})
+
+	# SW Collapsed Hydraulic Viaduct (-22.0, 12.2)
+	var arch_sw: Node3D = Node3D.new()
+	arch_sw.position = Vector3(-22.0, 0.08, 12.2)
+	arch_sw.rotation_degrees.y = -24.0
+	add_child(arch_sw)
+	_add_cyl(arch_sw, Vector3(-2.1, 0.20, 0.0), 0.52, 0.68, 3.5, 6, m_ruin)
+	_add_cyl(arch_sw, Vector3( 2.1, -0.15, 0.0), 0.50, 0.66, 2.9, 6, m_ruin, Vector3(0.0, 0.0, 7.0))
+	_add_box(arch_sw, Vector3(0.6, 1.95, 0.0), Vector3(3.6, 0.58, 1.10), m_ruin, Vector3(0.0, 0.0, 5.0))
+	_add_box(arch_sw, Vector3(0.8, 2.28, 0.0), Vector3(2.1, 0.14, 0.95), m_moss)
+	_nav_obstacles.append({"x": -22.0, "z": 12.2, "r": 2.35})
+
 	# Tilted ruin column cluster in deep west (-21.0, -3.5)
 	var west_ruin: Node3D = Node3D.new()
 	west_ruin.position = Vector3(-21.0, 0.08, -3.5)
 	add_child(west_ruin)
 	_add_cyl(west_ruin, Vector3(0.0, 0.35, 0.0), 0.62, 0.80, 4.2, 6, m_ruin, Vector3(8.0, 0.0, 14.0))
 	_nav_obstacles.append({"x": -21.0, "z": -3.5, "r": 1.45})
+
+	# Barcaça Mercante Submersa & Caixotes no Leito Sul (-11.2, 10.8)
+	var m_barge: ShaderMaterial = _make_mat(Color(0.46, 0.30, 0.20), _tex_wood, 0.50)
+	var m_brass_sunk: ShaderMaterial = _make_mat(Color(0.64, 0.54, 0.28))
+	var by: float = _sample_bed_y(-11.2, 10.8)
+	var barge := Node3D.new()
+	barge.name = "SunkenMerchantBarge"
+	barge.position = Vector3(-11.2, by + 0.12, 10.8)
+	barge.rotation_degrees = Vector3(6.0, 32.0, -14.0)
+	add_child(barge)
+	_add_box(barge, Vector3(0.0, 0.18, 0.0), Vector3(1.55, 0.16, 3.60), m_barge)
+	for rib_z in [-1.2, -0.4, 0.4, 1.2]:
+		_add_box(barge, Vector3(-0.74, 0.52, rib_z), Vector3(0.12, 0.68, 0.18), m_barge, Vector3(0.0, 0.0, -18.0))
+		_add_box(barge, Vector3( 0.74, 0.52, rib_z), Vector3(0.12, 0.68, 0.18), m_barge, Vector3(0.0, 0.0, 18.0))
+	_add_cyl(barge, Vector3(0.15, 0.95, -0.35), 0.09, 0.12, 1.75, 8, m_barge, Vector3(12.0, 0.0, -8.0))
+	_add_box(barge, Vector3(1.15, 0.22, 0.95), Vector3(0.62, 0.48, 0.56), m_barge, Vector3(0.0, 22.0, 0.0))
+	_add_box(barge, Vector3(-0.98, 0.20, -1.10), Vector3(0.54, 0.42, 0.50), m_brass_sunk, Vector3(0.0, -18.0, 0.0))
+	_nav_obstacles.append({"x": -11.2, "z": 10.8, "r": 1.65})
+
+	# Estela Ancestral Interativa (RUIN_CLUE_POS: -14.3, 10.4)
+	var stele := Node3D.new()
+	stele.name = "AncientRuinStele"
+	stele.position = Vector3(RUIN_CLUE_POS.x, 0.08, RUIN_CLUE_POS.z)
+	stele.rotation_degrees.y = -26.0
+	add_child(stele)
+	_add_cyl(stele, Vector3(0.0, -0.45, 0.0), 0.92, 1.15, 1.35, 8, m_ruin)
+	_add_box(stele, Vector3(0.0, 0.62, 0.0), Vector3(0.95, 1.55, 0.34), m_ruin)
+	_add_box(stele, Vector3(0.0, 1.44, 0.0), Vector3(0.66, 0.24, 0.28), m_brass_sunk)
+	_add_box(stele, Vector3(0.0, 0.35, 0.20), Vector3(0.55, 0.20, 0.14), m_moss)
+	_stele_rune_mat = StandardMaterial3D.new()
+	_stele_rune_mat.albedo_color = Color(0.24, 0.94, 0.88)
+	_stele_rune_mat.emission_enabled = true
+	_stele_rune_mat.emission = Color(0.22, 0.92, 0.88)
+	_stele_rune_mat.emission_energy_multiplier = 1.65
+	_add_box(stele, Vector3(0.0, 0.78, 0.18), Vector3(0.44, 0.56, 0.05), _stele_rune_mat)
+	_nav_obstacles.append({"x": RUIN_CLUE_POS.x, "z": RUIN_CLUE_POS.z, "r": 1.35})
 
 func _sample_bed_y(x: float, z: float) -> float:
 	if _terrain_fn.is_valid():
@@ -229,6 +302,14 @@ func _build_moon_islet() -> void:
 	_add_cyl(root, Vector3(0.0, 0.16, 0.0), 2.25, 2.65, 0.36, 10, m_sand)
 	_add_cyl(root, Vector3(0.0, 0.38, 0.0), 1.35, 1.55, 0.14, 8, m_ruin)
 
+	# Escadaria escalonada de 4 degraus descendo para Leste em direção à lagoa
+	for st_i in range(4):
+		var sx: float = 1.48 + float(st_i) * 0.46
+		var sy: float = 0.26 - float(st_i) * 0.20
+		_add_box(root, Vector3(sx, sy, 0.0), Vector3(0.54, 0.22, 1.45 - float(st_i) * 0.10), m_ruin)
+	_add_cyl(root, Vector3(1.55, 0.52, -0.78), 0.14, 0.18, 0.65, 6, m_ruin)
+	_add_cyl(root, Vector3(1.55, 0.82, -0.78), 0.16, 0.16, 0.08, 6, rune_mat)
+
 	# Obelisco Lunar central com anel rúnico turquesa
 	_add_cyl(root, Vector3(0.0, 1.25, 0.0), 0.30, 0.46, 1.75, 6, m_ruin)
 	_add_cyl(root, Vector3(0.0, 1.55, 0.0), 0.38, 0.38, 0.16, 6, rune_mat)
@@ -240,7 +321,7 @@ func _build_moon_islet() -> void:
 		var a: float = float(i) * (TAU / 4.0) + 0.5
 		_add_box(root, Vector3(cos(a) * 1.45, 0.42, sin(a) * 1.45), Vector3(0.45, 0.36, 0.42), m_shrub, Vector3(8.0, a * 57.0, 0.0))
 
-	_nav_obstacles.append({"x": MOON_ISLET_POS.x, "z": MOON_ISLET_POS.z, "r": 2.95})
+	_nav_obstacles.append({"x": MOON_ISLET_POS.x, "z": MOON_ISLET_POS.z, "r": 3.10})
 
 func _build_wrecked_boat() -> void:
 	var root: Node3D = Node3D.new()
@@ -526,6 +607,66 @@ func _build_lever_and_golem(gear_stream: AudioStream, splash_stream: AudioStream
 	_golem_wave_ring.visible = false
 	add_child(_golem_wave_ring)
 
+	_golem_wave_mat2 = _golem_wave_mat.duplicate() as StandardMaterial3D
+	_golem_wave_ring2 = MeshInstance3D.new()
+	_golem_wave_ring2.mesh = wave_tm
+	_golem_wave_ring2.material_override = _golem_wave_mat2
+	_golem_wave_ring2.position = Vector3(GOLEM_POS.x, 0.16, GOLEM_POS.z)
+	_golem_wave_ring2.visible = false
+	add_child(_golem_wave_ring2)
+
+	# 4 Pedras Condutoras de Energia ligando Alavanca ao Golem (Fase 2)
+	_conduit_mats.clear()
+	for ci in range(4):
+		var ct: float = float(ci + 1) / 5.0
+		var cp: Vector3 = LEVER_POS.lerp(Vector3(GOLEM_POS.x, 0.08, GOLEM_POS.z), ct)
+		var cmat := StandardMaterial3D.new()
+		cmat.albedo_color = Color(0.24, 0.56, 0.60)
+		cmat.emission_enabled = true
+		cmat.emission = Color(0.28, 0.96, 0.92)
+		cmat.emission_energy_multiplier = 0.0
+		_conduit_mats.append(cmat)
+		_add_cyl(self, Vector3(cp.x, -0.05, cp.z), 0.34, 0.44, 0.45, 6, m_ruin)
+		_add_box(self, Vector3(cp.x, 0.22, cp.z), Vector3(0.28, 0.12, 0.28), cmat, Vector3(0.0, float(ci) * 28.0, 0.0))
+
+	# Fragmentos de rocha Voronoi arremessados na emersão (Fase 3)
+	_golem_debris = CPUParticles3D.new()
+	_golem_debris.position = Vector3(GOLEM_POS.x, 0.35, GOLEM_POS.z)
+	_golem_debris.amount = 24
+	_golem_debris.lifetime = 1.6
+	_golem_debris.one_shot = true
+	_golem_debris.explosiveness = 0.85
+	_golem_debris.emitting = false
+	var deb_m := BoxMesh.new(); deb_m.size = Vector3(0.28, 0.24, 0.22)
+	var deb_mat := StandardMaterial3D.new(); deb_mat.albedo_color = Color(0.56, 0.60, 0.66)
+	deb_m.material = deb_mat
+	_golem_debris.mesh = deb_m
+	_golem_debris.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_golem_debris.emission_box_extents = Vector3(1.5, 0.3, 1.4)
+	_golem_debris.direction = Vector3(0.0, 1.0, 0.0)
+	_golem_debris.spread = 48.0
+	_golem_debris.initial_velocity_min = 3.2
+	_golem_debris.initial_velocity_max = 6.2
+	_golem_debris.gravity = Vector3(0.0, -9.8, 0.0)
+	_golem_debris.angular_velocity_min = -4.0
+	_golem_debris.angular_velocity_max = 4.0
+	add_child(_golem_debris)
+
+	# Relâmpago fractal breve acima do Golem (Fase 3)
+	_golem_lightning = Node3D.new()
+	_golem_lightning.position = Vector3(GOLEM_POS.x, 3.2, GOLEM_POS.z)
+	_golem_lightning.visible = false
+	add_child(_golem_lightning)
+	_golem_bolt_mat = StandardMaterial3D.new()
+	_golem_bolt_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_golem_bolt_mat.albedo_color = Color(0.62, 0.98, 1.0)
+	_golem_bolt_mat.emission_enabled = true
+	_golem_bolt_mat.emission = Color(0.45, 0.96, 1.0)
+	_golem_bolt_mat.emission_energy_multiplier = 3.2
+	_add_box(_golem_lightning, Vector3(-0.35, 3.2, 0.0), Vector3(0.12, 2.2, 0.12), _golem_bolt_mat, Vector3(0.0, 0.0, -18.0))
+	_add_box(_golem_lightning, Vector3(0.22, 1.5, 0.15), Vector3(0.11, 2.0, 0.11), _golem_bolt_mat, Vector3(8.0, 0.0, 22.0))
+	_add_box(_golem_lightning, Vector3(-0.15, -0.1, -0.05), Vector3(0.10, 1.8, 0.10), _golem_bolt_mat, Vector3(-6.0, 0.0, -14.0))
+
 	_sfx_splash = AudioStreamPlayer3D.new()
 	if splash_stream != null:
 		_sfx_splash.stream = splash_stream
@@ -540,25 +681,37 @@ func trigger_golem_awakening() -> bool:
 		return false
 	golem_state = GolemState.WAKING
 	_golem_timer = 0.0
+	_golem_bolt_step = 0
 	if _sfx_gear != null:
 		_sfx_gear.play()
 	if _sfx_splash != null:
 		_sfx_splash.play()
 	if _golem_splash != null:
 		_golem_splash.emitting = true
+	if _golem_debris != null:
+		_golem_debris.restart()
+		_golem_debris.emitting = true
 	if _golem_wave_ring != null:
 		_golem_wave_ring.visible = false
 		_golem_wave_ring.scale = Vector3.ONE
+	if _golem_wave_ring2 != null:
+		_golem_wave_ring2.visible = false
+		_golem_wave_ring2.scale = Vector3.ONE
 	emit_signal("cinematic_focus_requested", Vector3(GOLEM_POS.x, 1.4, GOLEM_POS.z), true)
 	return true
 
 func reset_golem() -> void:
 	golem_state = GolemState.SLEEPING
 	_golem_timer = 0.0
+	_golem_bolt_step = 0
 	if _lever_arm != null:
 		_lever_arm.rotation_degrees.x = 34.0
 	if _lever_rune_mat != null:
 		_lever_rune_mat.emission_energy_multiplier = 0.0
+	for cm_raw in _conduit_mats:
+		var cm := cm_raw as StandardMaterial3D
+		if cm != null:
+			cm.emission_energy_multiplier = 0.0
 	if _golem_eye_mat != null:
 		_golem_eye_mat.emission_energy_multiplier = 0.0
 	if _golem_root != null:
@@ -570,9 +723,16 @@ func reset_golem() -> void:
 		_golem_arm_r.rotation = Vector3.ZERO
 	if _golem_splash != null:
 		_golem_splash.emitting = false
+	if _golem_debris != null:
+		_golem_debris.emitting = false
+	if _golem_lightning != null:
+		_golem_lightning.visible = false
 	if _golem_wave_ring != null:
 		_golem_wave_ring.visible = false
 		_golem_wave_ring.scale = Vector3.ONE
+	if _golem_wave_ring2 != null:
+		_golem_wave_ring2.visible = false
+		_golem_wave_ring2.scale = Vector3.ONE
 	emit_signal("cinematic_focus_requested", Vector3.ZERO, false)
 
 func _build_floating_planks() -> void:
@@ -780,6 +940,64 @@ func _build_ambient_life() -> void:
 		_add_box(broot, Vector3( 0.42, 0.04, 0.0), Vector3(0.76, 0.04, 0.22), m_bird, Vector3(0.0, 0.0, -10.0))
 		_birds.append({"node": broot, "ang": float(b_idx) * PI, "rad": 11.0 + float(b_idx) * 4.0, "y": 11.5 + float(b_idx) * 2.4})
 
+	# Libélulas perto dos juncos / vitórias-régias
+	var m_dfly := _make_mat(Color(0.28, 0.88, 0.82))
+	var dfly_bases := [Vector3(1.2, 0.55, -3.8), Vector3(1.5, 0.58, 7.8), Vector3(-3.5, 0.54, 13.8), Vector3(-12.0, 0.55, 11.8)]
+	for di in range(dfly_bases.size()):
+		var df_root := Node3D.new()
+		df_root.position = dfly_bases[di]
+		add_child(df_root)
+		_add_box(df_root, Vector3.ZERO, Vector3(0.04, 0.04, 0.24), m_dfly)
+		_add_box(df_root, Vector3(0.0, 0.03, 0.02), Vector3(0.26, 0.015, 0.07), _make_mat(Color(0.86, 0.96, 1.0)))
+		_dragonflies.append({"node": df_root, "base": dfly_bases[di], "phase": float(di) * 1.7})
+
+	# Peixes saltadores ocasionais na superfície da lagoa
+	var leap_centers := [Vector3(-7.2, 0.0, -2.5), Vector3(-13.8, 0.0, 5.2), Vector3(-5.0, 0.0, 8.6)]
+	for li in range(leap_centers.size()):
+		var l_fish := _add_box(self, leap_centers[li], Vector3(0.11, 0.14, 0.38), m_minnow)
+		l_fish.visible = false
+		_leaping_fish.append({"node": l_fish, "center": leap_centers[li], "timer": float(li) * 2.8, "period": 7.5 + float(li) * 1.8})
+
+	# Vagalumes noturnos discretos perto da margem e do acampamento
+	var ff_mat := StandardMaterial3D.new()
+	ff_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ff_mat.albedo_color = Color(0.82, 0.98, 0.42)
+	ff_mat.emission_enabled = true
+	ff_mat.emission = Color(0.76, 0.98, 0.38)
+	ff_mat.emission_energy_multiplier = 2.0
+	for fi in range(18):
+		var fx: float = 3.2 + sin(float(fi) * 2.3) * 4.5
+		var fz: float = -7.5 + float(fi) * 1.15
+		var fy: float = 1.65 + cos(float(fi) * 1.9) * 0.45
+		var f_mi := _add_box(self, Vector3(fx, fy, fz), Vector3(0.06, 0.06, 0.06), ff_mat)
+		f_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		f_mi.visible = false
+		_fireflies.append({"node": f_mi, "base": Vector3(fx, fy, fz), "phase": float(fi) * 0.85})
+
+	# Golem Voador Distante cruzando o horizonte do cânion
+	_flying_golem = Node3D.new()
+	_flying_golem.name = "DistantFlyingGolem"
+	_flying_golem.position = Vector3(-16.0, 21.0, -34.0)
+	add_child(_flying_golem)
+	var m_fg := _make_mat(Color(0.58, 0.62, 0.70), _tex_ruin, 0.35)
+	var m_fg_core := StandardMaterial3D.new()
+	m_fg_core.albedo_color = Color(0.28, 0.96, 0.92)
+	m_fg_core.emission_enabled = true
+	m_fg_core.emission = Color(0.28, 0.96, 0.92)
+	m_fg_core.emission_energy_multiplier = 1.8
+	_add_box(_flying_golem, Vector3.ZERO, Vector3(1.2, 0.8, 2.4), m_fg)
+	_add_box(_flying_golem, Vector3(-2.1, 0.1, 0.1), Vector3(3.2, 0.16, 0.95), m_fg, Vector3(0.0, 12.0, 8.0))
+	_add_box(_flying_golem, Vector3( 2.1, 0.1, 0.1), Vector3(3.2, 0.16, 0.95), m_fg, Vector3(0.0, -12.0, -8.0))
+	_add_box(_flying_golem, Vector3(0.0, -0.35, -0.4), Vector3(0.45, 0.45, 0.45), m_fg_core, Vector3(0.0, 0.0, 45.0))
+
+func set_ambient_time(phase_idx: int) -> void:
+	var night_or_dusk: bool = (phase_idx == 2 or phase_idx == 3)
+	for ff_raw in _fireflies:
+		var ff: Dictionary = ff_raw
+		var fn := ff.get("node", null) as Node3D
+		if fn != null:
+			fn.visible = night_or_dusk
+
 func try_collect_nearby_fragment(boat_pos: Vector3) -> bool:
 	for f_raw in _frag_nodes:
 		var f: Dictionary = f_raw
@@ -855,40 +1073,72 @@ func update_world(delta: float, elapsed: float, player_pos: Vector3, player_on_b
 		node.rotation.y += delta * 1.1
 		ring.rotation.x += delta * 1.8
 
-	# Golem awakening sequence
+	# Sequência de Despertar do Golem em 5 Fases
 	if golem_state == GolemState.WAKING:
 		_golem_timer += delta
+		# Fase 1 (0.0-0.7s): Acionamento da Alavanca
 		var lever_t: float = clampf(_golem_timer / 0.7, 0.0, 1.0)
 		_lever_arm.rotation_degrees.x = lerpf(34.0, -34.0, lever_t)
 		_lever_rune_mat.emission_energy_multiplier = lever_t * 2.2
 
-		var rise_t: float = smoothstep(0.5, 2.7, _golem_timer)
+		# Fase 2 (0.35-1.35s): Energia percorre pedras condutoras em sequência
+		for ci in range(_conduit_mats.size()):
+			var cmat := _conduit_mats[ci] as StandardMaterial3D
+			if cmat != null:
+				var c_start: float = 0.35 + float(ci) * 0.22
+				cmat.emission_energy_multiplier = clampf((_golem_timer - c_start) / 0.25, 0.0, 1.0) * 2.4
+
+		# Fase 3 (0.85-2.95s): Emersão do Golem, estilhaços, relâmpago fractal e 2 ondas expansivas
+		var rise_t: float = smoothstep(0.85, 2.85, _golem_timer)
 		_golem_root.position.y = lerpf(GOLEM_POS.y, 0.52, rise_t)
-		_golem_root.position.x = GOLEM_POS.x + sin(_golem_timer * 28.0) * 0.05 * (1.0 - rise_t)
+		_golem_root.position.x = GOLEM_POS.x + sin(_golem_timer * 28.0) * 0.06 * (1.0 - rise_t)
+
+		if _golem_lightning != null:
+			var bolt_on: bool = ((_golem_timer >= 1.15 and _golem_timer <= 1.28) or (_golem_timer >= 1.68 and _golem_timer <= 1.80) or (_golem_timer >= 2.18 and _golem_timer <= 2.30))
+			_golem_lightning.visible = bolt_on
+			if bolt_on:
+				_golem_lightning.rotation.y = _golem_timer * 19.0
 
 		if _golem_wave_ring != null and _golem_wave_mat != null:
-			if _golem_timer >= 0.55 and _golem_timer <= 2.95:
-				var wt: float = clampf((_golem_timer - 0.55) / 2.4, 0.0, 1.0)
+			if _golem_timer >= 0.85 and _golem_timer <= 3.15:
+				var wt: float = clampf((_golem_timer - 0.85) / 2.3, 0.0, 1.0)
 				_golem_wave_ring.visible = true
-				var ws: float = lerpf(1.0, 3.6, wt)
+				var ws: float = lerpf(1.0, 4.0, wt)
 				_golem_wave_ring.scale = Vector3(ws, 1.0, ws)
-				var alpha: float = (1.0 - wt) * 0.78
+				var alpha: float = (1.0 - wt) * 0.80
 				_golem_wave_mat.albedo_color = Color(0.32, 0.96, 0.94, alpha)
 				_golem_wave_mat.emission_energy_multiplier = 2.2 * (1.0 - wt * 0.7)
 			else:
 				_golem_wave_ring.visible = false
 
-		var wake_t: float = smoothstep(2.4, 4.0, _golem_timer)
+		if _golem_wave_ring2 != null and _golem_wave_mat2 != null:
+			if _golem_timer >= 1.45 and _golem_timer <= 3.75:
+				var wt2: float = clampf((_golem_timer - 1.45) / 2.3, 0.0, 1.0)
+				_golem_wave_ring2.visible = true
+				var ws2: float = lerpf(1.0, 4.6, wt2)
+				_golem_wave_ring2.scale = Vector3(ws2, 1.0, ws2)
+				_golem_wave_mat2.albedo_color = Color(0.45, 0.98, 0.98, (1.0 - wt2) * 0.65)
+				_golem_wave_mat2.emission_energy_multiplier = 1.9 * (1.0 - wt2 * 0.7)
+			else:
+				_golem_wave_ring2.visible = false
+
+		# Fase 4 (2.5-4.1s): Revelação (cabeça ergue, olhos acendem, braços assumem postura)
+		var wake_t: float = smoothstep(2.5, 4.1, _golem_timer)
 		_golem_eye_mat.emission_energy_multiplier = wake_t * 2.6
 		_golem_head.rotation.x = lerpf(0.28, 0.0, wake_t)
 		_golem_arm_l.rotation.z = lerpf(0.0, -0.22, wake_t)
 		_golem_arm_r.rotation.z = lerpf(0.0, 0.22, wake_t)
 
-		if _golem_timer >= 4.2:
+		# Fase 5 (>= 4.3s): Estado ativo
+		if _golem_timer >= 4.3:
 			golem_state = GolemState.AWAKE
 			_golem_splash.emitting = false
+			if _golem_lightning != null:
+				_golem_lightning.visible = false
 			if _golem_wave_ring != null:
 				_golem_wave_ring.visible = false
+			if _golem_wave_ring2 != null:
+				_golem_wave_ring2.visible = false
 			emit_signal("cinematic_focus_requested", Vector3.ZERO, false)
 			emit_signal("golem_awakened")
 	elif golem_state == GolemState.AWAKE:
@@ -896,7 +1146,7 @@ func update_world(delta: float, elapsed: float, player_pos: Vector3, player_on_b
 		_golem_eye_mat.emission_energy_multiplier = 2.2 + sin(elapsed * 3.0) * 0.35
 		_golem_head.rotation.y = sin(elapsed * 0.55) * 0.16
 
-	# Lilypads, minnows, and canyon birds
+	# Lilypads, minnows, dragonflies, leaping fish, fireflies, birds, and flying golem
 	for lp_raw in _lilypads:
 		var lp: Dictionary = lp_raw
 		var ln: Node3D = lp["node"] as Node3D
@@ -920,6 +1170,38 @@ func update_world(delta: float, elapsed: float, player_pos: Vector3, player_on_b
 		fn.position = Vector3(c.x + cos(a) * rad, c.y, c.z + sin(a) * rad)
 		fn.rotation.y = -a
 
+	for df_raw in _dragonflies:
+		var df: Dictionary = df_raw
+		var dn := df["node"] as Node3D
+		var bp: Vector3 = df["base"]
+		var ph: float = float(df["phase"])
+		dn.position = bp + Vector3(sin(elapsed * 2.1 + ph) * 0.85, sin(elapsed * 5.2 + ph) * 0.12, cos(elapsed * 1.7 + ph) * 0.85)
+		dn.rotation.y = atan2(cos(elapsed * 2.1 + ph), -sin(elapsed * 1.7 + ph))
+
+	for lf_raw in _leaping_fish:
+		var lf: Dictionary = lf_raw
+		var lfn := lf["node"] as Node3D
+		var t_l: float = fmod(float(lf["timer"]) + delta, float(lf["period"]))
+		lf["timer"] = t_l
+		if t_l < 0.95:
+			var u: float = t_l / 0.95
+			var arc_y: float = sin(u * PI) * 1.15 - 0.12
+			var lc: Vector3 = lf["center"]
+			lfn.visible = true
+			lfn.position = Vector3(lc.x + (u - 0.5) * 1.4, arc_y, lc.z)
+			lfn.rotation.x = (0.5 - u) * 1.8
+			lfn.rotation.y = PI * 0.5
+		else:
+			lfn.visible = false
+
+	for ff_raw in _fireflies:
+		var ff: Dictionary = ff_raw
+		var ffn := ff["node"] as Node3D
+		if ffn != null and ffn.visible:
+			var fb: Vector3 = ff["base"]
+			var ph: float = float(ff["phase"])
+			ffn.position = fb + Vector3(sin(elapsed * 1.3 + ph) * 0.45, sin(elapsed * 2.2 + ph * 1.3) * 0.25, cos(elapsed * 1.1 + ph) * 0.45)
+
 	for b_raw in _birds:
 		var b: Dictionary = b_raw
 		var ang: float = float(b["ang"]) + delta * 0.28
@@ -928,3 +1210,9 @@ func update_world(delta: float, elapsed: float, player_pos: Vector3, player_on_b
 		var bn: Node3D = b["node"] as Node3D
 		bn.position = Vector3(-6.0 + cos(ang) * rad, float(b["y"]) + sin(elapsed * 1.8) * 0.35, sin(ang) * rad)
 		bn.rotation.y = -ang
+
+	if _flying_golem != null:
+		_flying_golem_ang += delta * 0.12
+		var fg_r: float = 34.0
+		_flying_golem.position = Vector3(-8.0 + cos(_flying_golem_ang) * fg_r, 20.5 + sin(elapsed * 0.8) * 1.4, -4.0 + sin(_flying_golem_ang) * fg_r)
+		_flying_golem.rotation.y = -_flying_golem_ang

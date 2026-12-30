@@ -194,12 +194,12 @@ func _is_on_pier(x: float, z: float) -> bool:
 	var lp: Vector2 = _pier_local_xz(x, z)
 	var lx: float = lp.x
 	var lz: float = lp.y
-	if lx >= -0.05 and lx <= 5.45 and lz >= -1.05 and lz <= 1.05:
+	if lx >= -0.05 and lx <= 5.45 and lz >= -1.08 and lz <= 1.08:
 		return true
-	# Passarelas & Mirantes Norte (lz -5.9..4.9) e Sul
-	if lx >= 1.25 and lx <= 2.35 and lz >= -5.3 and lz <= 4.9:
+	# Passarelas & Mirantes Norte (lz -6.00..4.95) e Sul
+	if lx >= 1.22 and lx <= 2.38 and lz >= -5.45 and lz <= 5.05:
 		return true
-	if lx >= 0.92 and lx <= 2.60 and ((lz >= -5.95 and lz <= -4.50) or (lz >= 4.25 and lz <= 5.50)):
+	if lx >= 0.98 and lx <= 2.66 and ((lz >= -6.02 and lz <= -4.45) or (lz >= 4.10 and lz <= 5.58)):
 		return true
 	return false
 

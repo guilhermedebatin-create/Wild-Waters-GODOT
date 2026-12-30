@@ -103,6 +103,11 @@ var _time_elapsed := 0.0
 var _phase_idx := 1 # 0 = Amanhecer, 1 = Dia Dourado, 2 = Entardecer WA3, 3 = Noite na Fronteira
 var _weather_idx := 0 # 0 = Sol, 1 = Chuva, 2 = Chuva de Éter
 var _outline_enabled := true
+var _ps1_mode := false
+var _cloud_ring: Node3D
+var _area_banner_panel: PanelContainer
+var _area_banner_timer := 4.8
+var _water_ripple_age := 99.0
 
 var _path_lantern_lights: Array[OmniLight3D] = []
 var _rain_particles: CPUParticles3D
@@ -291,6 +296,32 @@ func _setup_environment_and_sun() -> void:
 	_sun.rotation_degrees = Vector3(-58.0, 144.0, 0.0)
 	_build_backdrop_container.add_child(_sun)
 
+	# Nuvens estilizadas Wild Arms 3 deslizando no horizonte do cânion
+	var old_clouds: Node = _build_backdrop_container.get_node_or_null("FilgaiaSkyClouds")
+	if old_clouds != null:
+		_build_backdrop_container.remove_child(old_clouds)
+		old_clouds.free()
+	_cloud_ring = Node3D.new()
+	_cloud_ring.name = "FilgaiaSkyClouds"
+	_build_backdrop_container.add_child(_cloud_ring)
+	var cloud_mat := StandardMaterial3D.new()
+	cloud_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cloud_mat.albedo_color = Color(0.98, 0.95, 0.90, 0.48)
+	cloud_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	for ci in range(10):
+		var c_ang: float = (TAU * float(ci)) / 10.0
+		var c_rad: float = 58.0 + float(ci % 3) * 9.0
+		var c_grp := Node3D.new()
+		c_grp.position = Vector3(cos(c_ang) * c_rad - 6.0, 27.0 + float(ci % 2) * 4.5, sin(c_ang) * c_rad)
+		c_grp.rotation.y = -c_ang
+		_cloud_ring.add_child(c_grp)
+		for p_off in [Vector3(-3.2, -0.3, 0.0), Vector3(0.0, 0.6, 0.4), Vector3(3.4, -0.2, -0.3)]:
+			var puff := MeshInstance3D.new()
+			var sm := SphereMesh.new(); sm.radius = 4.2; sm.height = 3.2; sm.radial_segments = 10; sm.rings = 6
+			puff.mesh = sm; puff.position = p_off; puff.scale = Vector3(1.6, 0.62, 0.95); puff.material_override = cloud_mat
+			puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			c_grp.add_child(puff)
+
 func _setup_camera_and_outline() -> void:
 	_cam = Camera3D.new()
 	_cam.fov = 46.0
@@ -413,9 +444,18 @@ func _build_terrain_and_lakebed() -> void:
 					col = col.lerp(Color(0.55, 0.37, 0.23), p_k * 0.78)
 				var house_z := lerpf(3.6, 5.4, clampf((x - 4.2) / 5.6, 0.0, 1.0))
 				var d_house := absf(z - house_z)
-				if x >= 4.0 and x <= 11.0 and d_house < 1.55:
+				if x >= 4.0 and x <= 12.8 and d_house < 1.55:
 					var h_k := 1.0 - smoothstep(0.40, 1.55, d_house)
 					col = col.lerp(Color(0.54, 0.36, 0.22), h_k * 0.75)
+				# Trilha Norte (Vesper / Loja / Estaleiro) e Trilha Sul (Fogueira / Bestiário / Moinho)
+				var d_north := absf(z - (-5.35))
+				if x >= 5.5 and x <= 16.2 and d_north < 1.65:
+					var n_k := 1.0 - smoothstep(0.35, 1.65, d_north)
+					col = col.lerp(Color(0.53, 0.35, 0.21), n_k * 0.70)
+				var d_south := absf(x - 6.6)
+				if z >= 3.8 and z <= 12.4 and d_south < 1.45:
+					var s_k := 1.0 - smoothstep(0.30, 1.45, d_south)
+					col = col.lerp(Color(0.53, 0.35, 0.21), s_k * 0.68)
 
 			st.set_color(col)
 			st.set_uv(Vector2(ux * 14.0, vz * 14.0))
@@ -611,6 +651,114 @@ func _build_canyon_cliffs_and_ruins() -> void:
 	ring.rotation.y = 0.25
 	ring.material_override = rune_mat
 	ruin_root.add_child(ring)
+
+	# Mureta de arenito e cerca de fronteira na borda oeste do acampamento (abertura livre no Píer!)
+	var rim_root := Node3D.new()
+	rim_root.name = "CampCliffCoping"
+	_build_backdrop_container.add_child(rim_root)
+	var m_fence := _make_toon_mat(Color(0.54, 0.36, 0.22), Color(0.34, 0.27, 0.48), 0.12, 0.0, false, 1)
+	var rim_spans := [
+		[-11.2, -7.8, -4.4, -1.0],
+		[6.1, 9.2, 12.2],
+	]
+	for span_idx in range(rim_spans.size()):
+		var z_list: Array = rim_spans[span_idx]
+		for zi in range(z_list.size()):
+			var rz: float = float(z_list[zi])
+			var rx: float = 4.25 + sin(rz * 0.42) * 0.25
+			var ry: float = _terrain_height(rx, rz)
+			_add_box_beveled(rim_root, Vector3(rx, ry + 0.16, rz), Vector3(0.46, 0.34, 2.65), Color(0.84, 0.68, 0.52), Vector3(0.0, sin(rz * 0.3) * 4.5, 0.0), Color(0.36, 0.28, 0.52), 3)
+			var post := MeshInstance3D.new()
+			var pm_r := CylinderMesh.new(); pm_r.top_radius = 0.065; pm_r.bottom_radius = 0.085; pm_r.height = 0.88; pm_r.radial_segments = 6
+			post.mesh = pm_r
+			post.position = Vector3(rx + 0.16, ry + 0.44, rz - 1.05)
+			post.material_override = m_fence
+			rim_root.add_child(post)
+			if zi < z_list.size() - 1:
+				var next_z: float = float(z_list[zi + 1])
+				var mid_z: float = (rz + next_z) * 0.5 - 1.05
+				var rail := MeshInstance3D.new()
+				var rb := BoxMesh.new(); rb.size = Vector3(0.06, 0.07, absf(next_z - rz) + 0.15)
+				rail.mesh = rb
+				rail.position = Vector3(rx + 0.16, ry + 0.72, mid_z)
+				rail.material_override = m_fence
+				rim_root.add_child(rail)
+
+	# Camadas Distantes do Cânion de Filgaia (Torres Gêmeas da Cachoeira, Aqueduto Sul, Arcos Naturais & Raios de Sol)
+	var horizon_root := Node3D.new()
+	horizon_root.name = "FilgaiaHorizonLayers"
+	_build_backdrop_container.add_child(horizon_root)
+	var m_dist_ruin := _make_toon_mat(Color(0.68, 0.70, 0.76), Color(0.36, 0.34, 0.58), 0.10, 0.0, false, 3)
+	var m_dist_sand := _make_toon_mat(Color(0.80, 0.56, 0.44), Color(0.38, 0.30, 0.54), 0.10, 0.0, true)
+
+	# Portal das Torres Gêmeas da Cachoeira (corredor z=-34)
+	for tx in [-12.2, -0.8]:
+		_add_box_beveled(horizon_root, Vector3(tx, 5.2, -33.8), Vector3(3.2, 11.2, 3.2), Color(0.66, 0.68, 0.74), Vector3(0.0, 6.0 if tx < -6.0 else -6.0, 0.0), Color(0.34, 0.32, 0.58), 3)
+		_add_box_beveled(horizon_root, Vector3(tx, 10.6, -33.8), Vector3(3.8, 1.1, 3.8), Color(0.76, 0.64, 0.44), Vector3.ZERO, Color(0.34, 0.32, 0.58), 3)
+	_add_box_beveled(horizon_root, Vector3(-10.2, 10.2, -33.8), Vector3(3.6, 0.9, 1.8), Color(0.66, 0.68, 0.74), Vector3(0.0, 0.0, -7.0), Color(0.34, 0.32, 0.58), 3)
+	_add_box_beveled(horizon_root, Vector3(-2.8, 10.0, -33.8), Vector3(3.4, 0.9, 1.8), Color(0.66, 0.68, 0.74), Vector3(0.0, 0.0, 6.0), Color(0.34, 0.32, 0.58), 3)
+
+	# Ponte-Aqueduto Distante ao Sul (z = +36.5)
+	_add_box_beveled(horizon_root, Vector3(-11.0, 7.6, 36.5), Vector3(28.0, 1.25, 2.2), Color(0.66, 0.62, 0.58), Vector3.ZERO, Color(0.36, 0.32, 0.56), 3)
+	for ax in [-22.5, -16.8, -11.0, -5.2, 0.5]:
+		_add_box_beveled(horizon_root, Vector3(ax, 3.2, 36.5), Vector3(1.65, 8.2, 1.85), Color(0.62, 0.58, 0.56), Vector3.ZERO, Color(0.36, 0.32, 0.56), 3)
+
+	# 3 Arcos Naturais de Arenito + Mesas Distantes no Horizonte
+	var arch_defs := [
+		{"pos": Vector3(-31.0, 3.5, -16.5), "yaw": 28.0, "sc": 1.0},
+		{"pos": Vector3(-34.5, 4.2, 10.5), "yaw": -22.0, "sc": 1.15},
+		{"pos": Vector3(17.5, 4.0, -25.0), "yaw": 48.0, "sc": 0.95},
+	]
+	for ad in arch_defs:
+		var a_node := Node3D.new()
+		a_node.position = ad["pos"]
+		a_node.rotation_degrees.y = float(ad["yaw"])
+		var sc: float = float(ad["sc"])
+		a_node.scale = Vector3(sc, sc, sc)
+		horizon_root.add_child(a_node)
+		var l_col := MeshInstance3D.new(); var lb := BoxMesh.new(); lb.size = Vector3(2.2, 7.5, 2.4); l_col.mesh = lb; l_col.position = Vector3(-3.2, 0.0, 0.0); l_col.material_override = m_dist_sand; a_node.add_child(l_col)
+		var r_col := MeshInstance3D.new(); var rb2 := BoxMesh.new(); rb2.size = Vector3(2.2, 7.5, 2.4); r_col.mesh = rb2; r_col.position = Vector3(3.2, 0.0, 0.0); r_col.material_override = m_dist_sand; a_node.add_child(r_col)
+		var span := MeshInstance3D.new(); var sb2 := BoxMesh.new(); sb2.size = Vector3(8.6, 1.8, 2.2); span.mesh = sb2; span.position = Vector3(0.0, 3.6, 0.0); span.material_override = m_dist_sand; a_node.add_child(span)
+
+	var far_st := SurfaceTool.new()
+	far_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for fi in range(12):
+		var fa: float = (TAU * float(fi)) / 12.0 + 0.18
+		var dist_r: float = 54.0 + sin(float(fi) * 2.3) * 8.0
+		var fp := Vector3(cos(fa) * dist_r - 6.0, -3.5, sin(fa) * dist_r)
+		_add_sculpted_butte(far_st, fp, 14.5, 8.2, 19.0 + sin(float(fi) * 1.7) * 5.0, float(fi) * 0.9)
+	far_st.generate_normals()
+	var far_mesas := MeshInstance3D.new()
+	far_mesas.name = "DistantMesaRanges"
+	far_mesas.mesh = far_st.commit()
+	far_mesas.material_override = m_dist_ruin
+	horizon_root.add_child(far_mesas)
+
+	# 2 Cachoeiras Secundárias nos Paredões Norte + Feixes Volumétricos na Cachoeira Principal
+	if _waterfall_shader != null:
+		var wf2_mat := ShaderMaterial.new()
+		wf2_mat.shader = _waterfall_shader
+		for swf in [Vector3(-19.5, 5.8, -28.8), Vector3(4.8, 5.4, -27.5)]:
+			var pm := PlaneMesh.new(); pm.size = Vector2(2.2, 11.5); pm.subdivide_width = 4; pm.subdivide_depth = 10
+			var wfm := MeshInstance3D.new(); wfm.mesh = pm; wfm.position = swf; wfm.rotation_degrees.x = 76.0; wfm.material_override = wf2_mat
+			horizon_root.add_child(wfm)
+
+	var beam_mat := StandardMaterial3D.new()
+	beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	beam_mat.albedo_color = Color(1.0, 0.95, 0.78, 0.11)
+	beam_mat.emission_enabled = true
+	beam_mat.emission = Color(1.0, 0.90, 0.68)
+	beam_mat.emission_energy_multiplier = 0.65
+	beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	beam_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	beam_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for bi in range(3):
+		var bm := CylinderMesh.new(); bm.top_radius = 0.45; bm.bottom_radius = 1.65; bm.height = 14.5; bm.radial_segments = 10
+		var b_mi := MeshInstance3D.new(); b_mi.mesh = bm; b_mi.material_override = beam_mat
+		b_mi.position = Vector3(-8.2 + float(bi) * 1.9, 5.6, -19.2 + float(bi) * 0.6)
+		b_mi.rotation_degrees = Vector3(18.0, 0.0, -24.0)
+		b_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		horizon_root.add_child(b_mi)
 
 func _add_box_beveled(parent: Node3D, pos: Vector3, size: Vector3, col: Color, rot_deg := Vector3.ZERO, shadow_tint := Color(0.38, 0.32, 0.56), paint_mode := 0) -> MeshInstance3D:
 	var bm := BoxMesh.new()
@@ -813,7 +961,7 @@ func _build_path_lanterns() -> void:
 				_path_lantern_lights.append(ol)
 
 func _build_starter_boat() -> void:
-	# Barco artesanal com casco curvo (proa afilada, popa larga, bancos e lampião) — zero caixas!
+	# Barco artesanal WA3 (~35% maior, casco curvo, baú de tralhas, boias, corda, remo articulado, bandeirola & lampião)
 	_boat_pivot = Node3D.new()
 	_boat_pivot.name = "StarterWoodenSkiff"
 	_boat_pivot.position = _boat_base_pos
@@ -823,13 +971,13 @@ func _build_starter_boat() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	# Seções transversais ao longo do eixo Z (-Z = proa, +Z = popa)
+	# Seções transversais ao longo do eixo Z (-Z = proa, +Z = popa), ~35% maior
 	var sections := [
-		{ "z": -1.65, "w": 0.05, "bw": 0.02, "keel": 0.02, "gun": 0.52 },
-		{ "z": -1.05, "w": 0.48, "bw": 0.26, "keel": -0.14, "gun": 0.44 },
-		{ "z": -0.20, "w": 0.78, "bw": 0.52, "keel": -0.20, "gun": 0.38 },
-		{ "z":  0.75, "w": 0.80, "bw": 0.54, "keel": -0.20, "gun": 0.38 },
-		{ "z":  1.48, "w": 0.62, "bw": 0.42, "keel": -0.12, "gun": 0.42 },
+		{ "z": -2.05, "w": 0.06, "bw": 0.02, "keel": 0.05, "gun": 0.62 },
+		{ "z": -1.32, "w": 0.60, "bw": 0.34, "keel": -0.15, "gun": 0.50 },
+		{ "z": -0.25, "w": 0.94, "bw": 0.64, "keel": -0.22, "gun": 0.44 },
+		{ "z":  0.95, "w": 0.96, "bw": 0.66, "keel": -0.22, "gun": 0.44 },
+		{ "z":  1.82, "w": 0.74, "bw": 0.50, "keel": -0.13, "gun": 0.48 },
 	]
 	var hull_out := Color(0.68, 0.43, 0.25)
 	var hull_keel := Color(0.46, 0.28, 0.17)
@@ -840,28 +988,27 @@ func _build_starter_boat() -> void:
 		var s1 = sections[i + 1]
 		var pts0 := [
 			Vector3(-s0.w, s0.gun, s0.z),
-			Vector3(-s0.bw, s0.keel + 0.08, s0.z),
+			Vector3(-s0.bw, s0.keel + 0.09, s0.z),
 			Vector3(0.0, s0.keel, s0.z),
-			Vector3(s0.bw, s0.keel + 0.08, s0.z),
+			Vector3(s0.bw, s0.keel + 0.09, s0.z),
 			Vector3(s0.w, s0.gun, s0.z),
 		]
 		var pts1 := [
 			Vector3(-s1.w, s1.gun, s1.z),
-			Vector3(-s1.bw, s1.keel + 0.08, s1.z),
+			Vector3(-s1.bw, s1.keel + 0.09, s1.z),
 			Vector3(0.0, s1.keel, s1.z),
-			Vector3(s1.bw, s1.keel + 0.08, s1.z),
+			Vector3(s1.bw, s1.keel + 0.09, s1.z),
 			Vector3(s1.w, s1.gun, s1.z),
 		]
 		var cols := [hull_out, hull_keel, hull_keel, hull_keel, hull_out]
 		for j in range(4):
-			# Face externa (sentido horário visto de fora)
 			st.set_color(cols[j]); st.add_vertex(pts0[j])
 			st.set_color(cols[j]); st.add_vertex(pts1[j])
 			st.set_color(cols[j + 1]); st.add_vertex(pts0[j + 1])
 			st.set_color(cols[j + 1]); st.add_vertex(pts0[j + 1])
 			st.set_color(cols[j]); st.add_vertex(pts1[j])
 			st.set_color(cols[j + 1]); st.add_vertex(pts1[j + 1])
-			# Face interna (voltada para cima dentro do barco)
+
 			st.set_color(hull_in); st.add_vertex(pts0[j] + Vector3(0.0, 0.04, 0.0))
 			st.set_color(hull_in); st.add_vertex(pts0[j + 1] + Vector3(0.0, 0.04, 0.0))
 			st.set_color(hull_in); st.add_vertex(pts1[j] + Vector3(0.0, 0.04, 0.0))
@@ -875,10 +1022,65 @@ func _build_starter_boat() -> void:
 	hull.material_override = _make_toon_mat(Color.WHITE, Color(0.36, 0.30, 0.56), 0.22, 0.0, false, 1)
 	_boat_pivot.add_child(hull)
 
-	# Banco de popa, convés central e pequeno leme
-	_add_box_beveled(_boat_pivot, Vector3(0.0, 0.12, 0.25), Vector3(1.10, 0.07, 1.35), Color(0.75, 0.54, 0.34), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
-	_add_box_beveled(_boat_pivot, Vector3(0.0, 0.28, 1.05), Vector3(1.18, 0.08, 0.36), Color(0.66, 0.42, 0.24), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
-	_add_box_beveled(_boat_pivot, Vector3(0.0, 0.05, 1.62), Vector3(0.08, 0.42, 0.32), Color(0.50, 0.30, 0.18), Vector3(-12.0, 0.0, 0.0), Color(0.38, 0.32, 0.56), 1)
+	# Convés central, castelo de proa, banco de popa e bordas laterais reforçadas
+	_add_box_beveled(_boat_pivot, Vector3(0.0, 0.14, 0.28), Vector3(1.36, 0.08, 1.75), Color(0.76, 0.55, 0.35), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
+	_add_box_beveled(_boat_pivot, Vector3(0.0, 0.34, 1.28), Vector3(1.42, 0.09, 0.44), Color(0.64, 0.40, 0.22), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
+	_add_box_beveled(_boat_pivot, Vector3(0.0, 0.34, -1.05), Vector3(0.84, 0.08, 0.58), Color(0.64, 0.40, 0.22), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
+
+	# Compartimento / baú de pesca com fecho em latão + rolo de corda na proa
+	_add_box_beveled(_boat_pivot, Vector3(-0.36, 0.28, -0.32), Vector3(0.42, 0.24, 0.34), Color(0.56, 0.34, 0.20), Vector3(0.0, 12.0, 0.0), Color(0.36, 0.30, 0.54), 1)
+	_add_box_beveled(_boat_pivot, Vector3(-0.36, 0.34, -0.15), Vector3(0.14, 0.08, 0.04), Color(0.86, 0.66, 0.28), Vector3(0.0, 12.0, 0.0))
+	var rope_mi := MeshInstance3D.new()
+	var rope_tm := TorusMesh.new(); rope_tm.inner_radius = 0.09; rope_tm.outer_radius = 0.20; rope_tm.rings = 12; rope_tm.ring_segments = 6
+	rope_mi.mesh = rope_tm; rope_mi.position = Vector3(0.18, 0.41, -1.10)
+	rope_mi.material_override = _make_toon_mat(Color(0.82, 0.72, 0.50), Color(0.38, 0.32, 0.54), 0.14)
+	_boat_pivot.add_child(rope_mi)
+
+	# Boias laterais (vermelho queimado & creme)
+	var buoy_tm := TorusMesh.new(); buoy_tm.inner_radius = 0.10; buoy_tm.outer_radius = 0.19; buoy_tm.rings = 12; buoy_tm.ring_segments = 6
+	var buoy_mat := _make_toon_mat(Color(0.78, 0.26, 0.20), Color(0.36, 0.24, 0.48), 0.12)
+	for side_b in [-1.0, 1.0]:
+		var b_mi := MeshInstance3D.new()
+		b_mi.mesh = buoy_tm
+		b_mi.position = Vector3(side_b * 0.96, 0.28, 0.35)
+		b_mi.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+		b_mi.material_override = buoy_mat
+		_boat_pivot.add_child(b_mi)
+
+	# Remo / Leme articulado na popa (animado por BoatController via OarPivot)
+	var oar_piv := Node3D.new()
+	oar_piv.name = "OarPivot"
+	oar_piv.position = Vector3(0.0, 0.34, 1.80)
+	_boat_pivot.add_child(oar_piv)
+	_add_box_beveled(oar_piv, Vector3(0.0, -0.08, 0.32), Vector3(0.07, 0.07, 0.85), Color(0.54, 0.34, 0.20), Vector3(-22.0, 0.0, 0.0), Color(0.36, 0.30, 0.52), 1)
+	_add_box_beveled(oar_piv, Vector3(0.0, -0.26, 0.70), Vector3(0.10, 0.34, 0.28), Color(0.74, 0.28, 0.22), Vector3(-16.0, 0.0, 0.0), Color(0.36, 0.26, 0.50), 1)
+
+	# Pequeno mastro de popa com bandeirola WA3 balançando (PennantPivot)
+	var mast_mi := MeshInstance3D.new()
+	var mast_cm := CylinderMesh.new(); mast_cm.top_radius = 0.03; mast_cm.bottom_radius = 0.045; mast_cm.height = 1.45; mast_cm.radial_segments = 8
+	mast_mi.mesh = mast_cm; mast_mi.position = Vector3(0.56, 1.05, 1.50)
+	mast_mi.material_override = _make_toon_mat(Color(0.54, 0.34, 0.20), Color(0.36, 0.30, 0.52), 0.12)
+	_boat_pivot.add_child(mast_mi)
+	var pen_piv := Node3D.new()
+	pen_piv.name = "PennantPivot"
+	pen_piv.position = Vector3(0.56, 1.66, 1.50)
+	_boat_pivot.add_child(pen_piv)
+	_add_box_beveled(pen_piv, Vector3(0.0, -0.08, 0.28), Vector3(0.03, 0.22, 0.56), Color(0.82, 0.24, 0.22), Vector3(0.0, 0.0, 0.0))
+
+	# Lampião suspenso na proa (LanternPivot)
+	_add_box_beveled(_boat_pivot, Vector3(0.0, 0.88, -1.78), Vector3(0.07, 0.62, 0.07), Color(0.46, 0.28, 0.18), Vector3(-14.0, 0.0, 0.0), Color(0.36, 0.30, 0.52), 1)
+	var lan_piv := Node3D.new()
+	lan_piv.name = "LanternPivot"
+	lan_piv.position = Vector3(0.0, 1.15, -1.90)
+	_boat_pivot.add_child(lan_piv)
+	var lan_mat := StandardMaterial3D.new()
+	lan_mat.albedo_color = Color(1.0, 0.84, 0.42)
+	lan_mat.emission_enabled = true
+	lan_mat.emission = Color(1.0, 0.74, 0.30)
+	lan_mat.emission_energy_multiplier = 2.0
+	var l_mi := MeshInstance3D.new(); var l_cm := CylinderMesh.new(); l_cm.top_radius = 0.07; l_cm.bottom_radius = 0.09; l_cm.height = 0.18; l_cm.radial_segments = 8
+	l_mi.mesh = l_cm; l_mi.position = Vector3(0.0, -0.14, 0.0); l_mi.material_override = lan_mat
+	lan_piv.add_child(l_mi)
 
 func _apply_toon_recursive(node: Node, _wind_amp: float, fallback_foliage: bool = false) -> void:
 	if node is MeshInstance3D and node.mesh != null:
@@ -1084,6 +1286,7 @@ func _setup_gameplay_systems() -> void:
 		]
 		for cc in _camp.get_colliders():
 			colliders.append(cc)
+	colliders.append({"type": "circle", "x": CampLandmarksScript.GUILD_POLE_POS.x, "z": CampLandmarksScript.GUILD_POLE_POS.z, "r": 0.65})
 	_player.set_colliders(colliders)
 
 	_lake_props = WorldLakePropsScript.new() as WorldLakeProps
@@ -1513,6 +1716,22 @@ func _setup_hud() -> void:
 	_hud_label.add_theme_color_override("font_color", Color(0.96, 0.93, 0.84))
 	_hud_label.add_theme_font_size_override("font_size", 14)
 	panel.add_child(_hud_label)
+
+	_area_banner_panel = PanelContainer.new()
+	_area_banner_panel.anchor_left = 0.5
+	_area_banner_panel.anchor_right = 0.5
+	_area_banner_panel.offset_left = -220
+	_area_banner_panel.offset_right = 220
+	_area_banner_panel.offset_top = 88
+	_area_banner_panel.offset_bottom = 136
+	_area_banner_panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.06, 0.08, 0.14, 0.86), Color(0.92, 0.74, 0.34, 0.95)))
+	cl.add_child(_area_banner_panel)
+	var b_lbl := Label.new()
+	b_lbl.text = "CÂNION DE FILGAIA  •  ÁREA 1.0  •  BACIA DAS RUÍNAS"
+	b_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b_lbl.add_theme_color_override("font_color", Color(0.98, 0.92, 0.74))
+	b_lbl.add_theme_font_size_override("font_size", 14)
+	_area_banner_panel.add_child(b_lbl)
 
 	# Top-right Depth Sonar Radar [X]
 	_sonar_panel = PanelContainer.new()
@@ -2287,6 +2506,8 @@ func _get_context_action() -> Dictionary:
 				if _boat_ctrl.is_turbo_mode:
 					return {"action": "WATERFALL", "label": "[E] Acionar Turbinas na Cachoeira (Subida p/ Área 2.0)"}
 				return {"action": "WATERFALL_LOCKED", "label": "Cachoeira Norte — Requer Barco Turbo (2 Turbinas) no Estaleiro"}
+			if Vector2(_player.pos.x - WorldLakeProps.RUIN_CLUE_POS.x, _player.pos.z - WorldLakeProps.RUIN_CLUE_POS.z).length() < 4.2:
+				return {"action": "RUIN_CLUE", "label": "[E] Ler Estela Ancestral das Ruínas"}
 			if Vector2(_player.pos.x - WorldLakeProps.SOUTH_PORTAL_POS.x, _player.pos.z - WorldLakeProps.SOUTH_PORTAL_POS.z).length() < 4.4:
 				return {"action": "SOUTH_PORTAL", "label": "[E] Portal Sul — Passagem para Área 1.1 (Santuário do Sino)"}
 		var pier_bp: Vector3 = _pier.get_board_world_pos() if _pier != null else Vector3(1.2, 0.6, 3.5)
@@ -2343,13 +2564,14 @@ func _refresh_hud() -> void:
 		ord_txt = "  |  Contrato: [ARK!]" if _fishing.order_done else "  |  %s (%d/%d)" % [str(odef.get("title", "Contrato")), _fishing.order_prog, otgt]
 	var buff_name: String = _fishing.get_camp_buff_name()
 	var buff_txt: String = "  |  Buff: %s" % buff_name if buff_name != "" else ""
+	var v_mode: String = "PS1 Clássico" if _ps1_mode else "WA3 Aquarela"
 	_hud_label.text = (
 		"WILD WATERS • FILGAIA  |  Nv.%d %s (%d XP)  |  %d Gella  |  Balde: %d/%d  |  Bestiário: %d/%d  |  Tábuas: %d/6  |  Frag: %d/10  |  Mad: %d\n"
-		+ "Vara: %s  |  Isca: %s  |  Modo: %s%s%s  |  [Q] Vara  [R] Isca  [G] Loja  [X] Sonar  [T] %s  [K] %s  [C] %s  (%d FPS)"
+		+ "Vara: %s  |  Isca: %s  |  Modo: %s%s%s  |  [Q] Vara  [R] Isca  [G] Loja  [X] Sonar  [T] %s  [K] %s  [P] %s  [C] %s  (%d FPS)"
 	) % [
 		_fishing.rank_lv, str(rk_cur.get("short", "Aprendiz")), _fishing.xp, _fishing.coins,
 		_fishing.caught_bag.size(), bag_max, _fishing.records.size(), total_sp, pl_cnt, fr_cnt, wd_cnt,
-		rod_s, lure_s, mode_str, ord_txt, buff_txt, phases[_phase_idx], weathers[_weather_idx], cam_str, Engine.get_frames_per_second()
+		rod_s, lure_s, mode_str, ord_txt, buff_txt, phases[_phase_idx], weathers[_weather_idx], v_mode, cam_str, Engine.get_frames_per_second()
 	]
 
 	# Depth Sonar Panel (Gráfico de Coluna D'Água + Resumo)
@@ -2707,6 +2929,10 @@ func _sync_lighting_and_weather() -> void:
 
 	if _water_mat != null:
 		_water_mat.set_shader_parameter("rain_intensity", 1.0 if _weather_idx > 0 else 0.0)
+		_water_mat.set_shader_parameter("sky_reflect_top", Color(sky_mat.sky_top_color.r, sky_mat.sky_top_color.g, sky_mat.sky_top_color.b, 1.0))
+		_water_mat.set_shader_parameter("sky_reflect_horizon", Color(sky_mat.sky_horizon_color.r, sky_mat.sky_horizon_color.g, sky_mat.sky_horizon_color.b, 1.0))
+	if _lake_props != null:
+		_lake_props.set_ambient_time(_phase_idx)
 	if _rain_particles != null:
 		_rain_particles.emitting = (_weather_idx == 1)
 	if _ether_particles != null:
@@ -2791,6 +3017,7 @@ func _handle_interact_key() -> void:
 		_toast_timer = 2.2
 	elif act == "LEVER" and _lake_props != null:
 		if _lake_props.trigger_golem_awakening():
+			_trigger_water_ripple(Vector2(WorldLakeProps.GOLEM_POS.x, WorldLakeProps.GOLEM_POS.z))
 			_toast_text = "Alavanca acionada! Algo colossal desperta sob o lago..."
 			_toast_timer = 3.8
 	elif act == "FRAGMENT" and _lake_props != null:
@@ -2803,6 +3030,18 @@ func _handle_interact_key() -> void:
 	elif act == "WATERFALL_LOCKED":
 		_toast_text = "A correnteza é forte demais! Visite o Estaleiro (ou aperte [B]) para usar o Barco Turbo."
 		_toast_timer = 3.5
+	elif act == "RUIN_CLUE" and _lake_props != null:
+		var xp_note: String = ""
+		if not _lake_props.ruin_stele_read:
+			_lake_props.ruin_stele_read = true
+			if _fishing != null:
+				_fishing.add_xp(25)
+				xp_note = "\n\n(+25 XP de Exploração Ancestral!)"
+			_save_progress()
+		_open_info_modal(
+			"ESTELA ANCESTRAL • CRÔNICA DE FILGAIA",
+			"\"Quando a alavanca de éter despertar o Guardião Submerso no canal noroeste, as águas abissais revelarão o Guardião Abissal e as engrenagens adormecidas.\n\nSomente uma embarcação de duas turbinas vencerá a Cachoeira Norte rumo à Gruta Celestial.\"" + xp_note
+		)
 	elif act == "SOUTH_PORTAL":
 		_open_info_modal(
 			"PORTAL SUL • PILARES ANCESTRAIS",
@@ -3305,6 +3544,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif ek.keycode == KEY_O:
 			_outline_enabled = not _outline_enabled
 			_outline_quad.visible = _outline_enabled
+		elif ek.keycode == KEY_P:
+			_toggle_visual_mode()
 		elif ek.keycode == KEY_1:
 			_free_cam_mode = true
 			_apply_camera_preset(0)
@@ -3321,12 +3562,51 @@ func _unhandled_input(event: InputEvent) -> void:
 			_free_cam_mode = true
 			_apply_camera_preset(4)
 
+func _set_ps1_dither_recursive(node: Node, d_val: float) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.material_override is ShaderMaterial:
+			var sm := mi.material_override as ShaderMaterial
+			if sm.shader == _toon_shader:
+				sm.set_shader_parameter("ps1_dither", d_val)
+	for ch in node.get_children():
+		_set_ps1_dither_recursive(ch, d_val)
+
+func _toggle_visual_mode() -> void:
+	_ps1_mode = not _ps1_mode
+	var vp := get_viewport()
+	if vp != null:
+		vp.scaling_3d_scale = 0.56 if _ps1_mode else 1.0
+	if _outline_mat != null:
+		_outline_mat.set_shader_parameter("ps1_mode", 1.0 if _ps1_mode else 0.0)
+	_set_ps1_dither_recursive(self, 1.0 if _ps1_mode else 0.0)
+	_toast_text = "Modo Visual [P]: PS1 Clássico (Pixelado/Dither)" if _ps1_mode else "Modo Visual [P]: Aquarela Wild Arms 3"
+	_toast_timer = 2.8
+
+func _trigger_water_ripple(pos_xz: Vector2) -> void:
+	_water_ripple_age = 0.0
+	if _water_mat != null:
+		_water_mat.set_shader_parameter("ripple_center", pos_xz)
+		_water_mat.set_shader_parameter("ripple_age", 0.0)
+
 func _process(delta: float) -> void:
 	if Engine.is_editor_hint():
 		return
 	_time_elapsed += delta
 	if _toast_timer > 0.0:
 		_toast_timer = maxf(0.0, _toast_timer - delta)
+	if _cloud_ring != null:
+		_cloud_ring.rotation.y += delta * 0.012
+	if _area_banner_panel != null and _area_banner_timer > 0.0:
+		_area_banner_timer -= delta
+		if _area_banner_timer <= 0.0:
+			_area_banner_panel.visible = false
+		elif _area_banner_timer < 1.0:
+			_area_banner_panel.modulate.a = clampf(_area_banner_timer, 0.0, 1.0)
+	if _water_ripple_age < 3.0:
+		_water_ripple_age += delta
+		if _water_mat != null:
+			_water_mat.set_shader_parameter("ripple_age", _water_ripple_age)
 
 	var modal_open: bool = _shop_modal_open or _info_modal_open or _catch_modal_open
 	var in_battle: bool = _fishing != null and _fishing.current_state == FishingSystem.State.BATTLE
