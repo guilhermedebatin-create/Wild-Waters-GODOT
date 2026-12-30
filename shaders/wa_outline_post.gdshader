@@ -1,14 +1,13 @@
 shader_type spatial;
 render_mode unshaded, fog_disabled, depth_test_disabled, depth_draw_never, cull_disabled;
 
-uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 uniform sampler2D normal_tex : hint_normal_roughness_texture, filter_nearest;
 
 uniform vec4 outline_color : source_color = vec4(0.18, 0.11, 0.08, 1.0);
-uniform float edge_strength : hint_range(0.0, 1.0) = 0.82;
+uniform float edge_strength : hint_range(0.0, 1.0) = 0.84;
 uniform float depth_threshold : hint_range(0.0005, 0.05) = 0.0065;
-uniform float normal_threshold : hint_range(0.05, 1.5) = 0.36;
+uniform float normal_threshold : hint_range(0.05, 1.5) = 0.38;
 uniform float outline_thickness : hint_range(0.5, 2.5) = 1.15;
 
 void vertex() {
@@ -24,7 +23,6 @@ float linearize_depth(float raw_d, mat4 inv_proj, vec2 uv) {
 void fragment() {
 	vec2 uv = SCREEN_UV;
 	vec2 px = (1.0 / VIEWPORT_SIZE) * outline_thickness;
-	vec3 col = texture(screen_tex, uv).rgb;
 
 	float d_c = linearize_depth(texture(depth_tex, uv).r, INV_PROJECTION_MATRIX, uv);
 	float d_l = linearize_depth(texture(depth_tex, uv + vec2(-px.x, 0.0)).r, INV_PROJECTION_MATRIX, uv + vec2(-px.x, 0.0));
@@ -48,13 +46,11 @@ void fragment() {
 	float normal_edge = smoothstep(normal_threshold, normal_threshold * 2.1, n_grad);
 	float edge = clamp(max(depth_edge, normal_edge * 0.72) * sky_mask, 0.0, 1.0) * edge_strength;
 
-	col = mix(col, outline_color.rgb, edge);
-
-	// Very subtle warm vignette framing
+	// Subtle warm vignette framing via alpha blend so transparent water renders cleanly underneath
 	vec2 vig_uv = uv * (1.0 - uv.yx);
 	float vig = pow(clamp(vig_uv.x * vig_uv.y * 16.0, 0.0, 1.0), 0.14);
-	col *= mix(0.91, 1.0, vig);
+	float vig_alpha = (1.0 - vig) * 0.12;
 
-	ALBEDO = col;
-	ALPHA = 1.0;
+	ALBEDO = mix(vec3(0.05, 0.03, 0.02), outline_color.rgb, clamp(edge * 4.0, 0.0, 1.0));
+	ALPHA = clamp(max(edge, vig_alpha), 0.0, 1.0);
 }

@@ -25,6 +25,7 @@ var caught_bag: Array = [] # Array of {name, length_cm, value}
 var records: Dictionary = {}
 
 var _species_pool: Array = [
+	{"id": "lambari", "name": "Lambari do Cânion", "value": 25, "min_cm": 14, "max_cm": 24, "keys": ["W", "A"], "color": Color(0.76, 0.82, 0.88), "scale": 0.72},
 	{"id": "trout", "name": "Truta do Cânion", "value": 45, "min_cm": 32, "max_cm": 58, "keys": ["W", "D"], "color": Color(0.88, 0.56, 0.34), "scale": 1.0},
 	{"id": "catfish", "name": "Bagre Ancestral", "value": 85, "min_cm": 56, "max_cm": 98, "keys": ["A", "S", "D"], "color": Color(0.32, 0.48, 0.56), "scale": 1.38},
 	{"id": "perch", "name": "Perca Dourada", "value": 65, "min_cm": 28, "max_cm": 46, "keys": ["W", "A", "S"], "color": Color(0.92, 0.78, 0.28), "scale": 0.92},
@@ -262,6 +263,9 @@ func is_aim_valid() -> bool:
 
 func get_aim_pos() -> Vector3:
 	return _aim_pos
+
+func get_species_catalog() -> Array:
+	return _species_pool
 
 func handle_action_press(rod_tip_world: Vector3) -> bool:
 	# Returns true if action consumed

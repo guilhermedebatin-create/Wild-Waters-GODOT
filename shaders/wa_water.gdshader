@@ -1,20 +1,20 @@
 shader_type spatial;
-render_mode blend_mix, depth_draw_opaque, cull_back;
+render_mode blend_mix, depth_draw_never, cull_back;
 
 // Água estilizada Wild Waters PC (Forward+): ondas Gerstner + refração + absorção + espuma + luz calibrada
 uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
 uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear_mipmap;
 
-uniform vec4 shallow_color : source_color = vec4(0.16, 0.68, 0.66, 0.58);
-uniform vec4 deep_color : source_color = vec4(0.04, 0.22, 0.38, 0.95);
-uniform vec4 foam_color : source_color = vec4(0.93, 0.95, 0.90, 0.92);
+uniform vec4 shallow_color : source_color = vec4(0.14, 0.70, 0.68, 0.72);
+uniform vec4 deep_color : source_color = vec4(0.04, 0.24, 0.44, 0.96);
+uniform vec4 foam_color : source_color = vec4(0.94, 0.96, 0.92, 0.94);
 
-uniform float depth_distance : hint_range(0.5, 10.0) = 2.8;
-uniform float foam_depth : hint_range(0.05, 1.5) = 0.45;
-uniform float refraction_strength : hint_range(0.0, 0.06) = 0.016;
+uniform float depth_distance : hint_range(0.5, 10.0) = 2.6;
+uniform float foam_depth : hint_range(0.05, 1.5) = 0.55;
+uniform float refraction_strength : hint_range(0.0, 0.06) = 0.018;
 uniform float wave_amp : hint_range(0.0, 0.25) = 0.048;
 uniform float wave_speed : hint_range(0.2, 3.0) = 1.15;
-uniform float caustic_strength : hint_range(0.0, 0.6) = 0.26;
+uniform float caustic_strength : hint_range(0.0, 0.6) = 0.34;
 
 varying vec3 v_world_pos;
 
@@ -86,19 +86,19 @@ void fragment() {
 	// Cáusticas estilizadas visíveis no raso
 	float caus_a = sin(v_world_pos.x * 2.4 + r1 * 4.2 + t * 2.0);
 	float caus_b = sin(v_world_pos.z * 2.6 + r2 * 4.2 - t * 1.7);
-	float caustics = smoothstep(0.55, 0.92, abs(caus_a * caus_b));
-	vec3 shallow_lit = refr_bg + vec3(0.32, 0.78, 0.74) * caustics * caustic_strength * (1.0 - depth_k);
+	float caustics = smoothstep(0.50, 0.90, abs(caus_a * caus_b));
+	vec3 shallow_lit = refr_bg + vec3(0.32, 0.80, 0.76) * caustics * caustic_strength * (1.0 - depth_k);
 
 	vec3 col = mix(shallow_lit, water_tint, opacity);
 
 	// Espuma estilizada nas margens, píer, pilares e barco
 	float shore_wave = sin(water_depth * 18.0 - TIME * 2.8 + r1 * 3.0) * 0.5 + 0.5;
 	float foam_band = 1.0 - smoothstep(foam_depth * 0.22, foam_depth, water_depth);
-	float foam_ring = step(0.58, shore_wave) * (1.0 - smoothstep(foam_depth * 0.55, foam_depth * 1.30, water_depth)) * 0.60;
-	float foam_mask = clamp(max(foam_band * (0.76 + 0.24 * r2), foam_ring), 0.0, 1.0);
+	float foam_ring = step(0.56, shore_wave) * (1.0 - smoothstep(foam_depth * 0.55, foam_depth * 1.35, water_depth)) * 0.65;
+	float foam_mask = clamp(max(foam_band * (0.78 + 0.22 * r2), foam_ring), 0.0, 1.0);
 
-	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.6);
-	col = mix(col, vec3(0.45, 0.72, 0.80), fresnel * 0.22);
+	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.2);
+	col = mix(col, vec3(0.42, 0.78, 0.86), fresnel * 0.30);
 	col = mix(col, foam_color.rgb, foam_mask * foam_color.a);
 
 	ALBEDO = col;
@@ -108,13 +108,12 @@ void fragment() {
 }
 
 void light() {
-	// Luz controlada igual ao wa_toon (sem multiplicar por PI) para manter o turquesa/cobalto vivo!
 	vec3 norm_light = LIGHT_COLOR / 3.14159;
 	float ndl = max(dot(NORMAL, LIGHT), 0.0);
-	float sky_wrap = 0.48 + 0.52 * smoothstep(0.05, 0.55, ndl * ATTENUATION);
-	DIFFUSE_LIGHT += norm_light * sky_wrap * 0.72;
+	float sky_wrap = 0.50 + 0.50 * smoothstep(0.05, 0.55, ndl * ATTENUATION);
+	DIFFUSE_LIGHT += norm_light * sky_wrap * 0.76;
 
 	vec3 h_vec = normalize(LIGHT + VIEW);
-	float spec = smoothstep(0.96, 0.985, dot(NORMAL, h_vec)) * ATTENUATION;
-	SPECULAR_LIGHT += norm_light * vec3(1.0, 0.95, 0.82) * spec * 0.35;
+	float spec = smoothstep(0.955, 0.985, dot(NORMAL, h_vec)) * ATTENUATION;
+	SPECULAR_LIGHT += norm_light * vec3(1.0, 0.95, 0.82) * spec * 0.42;
 }
