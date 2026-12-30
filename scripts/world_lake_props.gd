@@ -9,6 +9,7 @@ const WATERFALL_POS: Vector3 = Vector3(-6.5, 0.08, -21.8)
 const SOUTH_PORTAL_POS: Vector3 = Vector3(-9.0, 0.08, 17.5)
 const LEVER_POS: Vector3 = Vector3(-16.2, 0.35, -12.6)
 const GOLEM_POS: Vector3 = Vector3(-18.8, -1.75, -15.8)
+const MOON_ISLET_POS: Vector3 = Vector3(-19.5, 0.08, 2.6)
 
 enum GolemState {
 	SLEEPING,
@@ -30,6 +31,7 @@ var _tex_ruin: Texture2D
 var _tex_cliff: Texture2D
 var _tex_wood: Texture2D
 var _wave_fn: Callable
+var _terrain_fn: Callable
 
 var _lever_arm: Node3D
 var _lever_rune_mat: StandardMaterial3D
@@ -69,7 +71,8 @@ func setup(
 	pickup_stream: AudioStream,
 	waterfall_stream: AudioStream,
 	paper_tex: Texture2D = null,
-	wash_tex: Texture2D = null
+	wash_tex: Texture2D = null,
+	terrain_fn: Callable = Callable()
 ) -> void:
 	_toon_shader = toon_shader
 	_waterfall_shader = waterfall_shader
@@ -77,6 +80,7 @@ func setup(
 	_tex_cliff = tex_cliff
 	_tex_wood = tex_wood
 	_wave_fn = wave_fn
+	_terrain_fn = terrain_fn
 	_wc_paper_tex = paper_tex
 	_wc_wash_tex = wash_tex
 
@@ -84,6 +88,9 @@ func setup(
 	_sfx_pickup = _make_2d_sfx(pickup_stream, -8.0)
 
 	_build_submerged_ruins()
+	_build_moon_islet()
+	_build_wrecked_boat()
+	_build_lakebed_life()
 	_build_south_portal()
 	_build_waterfall(waterfall_stream)
 	_build_lever_and_golem(gear_stream, splash_stream)
@@ -185,6 +192,119 @@ func _build_submerged_ruins() -> void:
 	add_child(west_ruin)
 	_add_cyl(west_ruin, Vector3(0.0, 0.35, 0.0), 0.62, 0.80, 4.2, 6, m_ruin, Vector3(8.0, 0.0, 14.0))
 	_nav_obstacles.append({"x": -21.0, "z": -3.5, "r": 1.45})
+
+func _sample_bed_y(x: float, z: float) -> float:
+	if _terrain_fn.is_valid():
+		return float(_terrain_fn.call(x, z))
+	return -2.1
+
+func _build_moon_islet() -> void:
+	var root: Node3D = Node3D.new()
+	root.name = "MoonSanctuaryIslet"
+	root.position = MOON_ISLET_POS
+	add_child(root)
+
+	var m_sand: ShaderMaterial = _make_mat(Color(0.84, 0.68, 0.48), _tex_cliff, 0.25)
+	var m_ruin: ShaderMaterial = _make_mat(Color.WHITE, _tex_ruin, 0.42)
+	var m_brass: ShaderMaterial = _make_mat(Color(0.84, 0.66, 0.28))
+	var m_shrub: ShaderMaterial = _make_mat(Color(0.36, 0.54, 0.32))
+	var m_wood: ShaderMaterial = _make_mat(Color(0.56, 0.36, 0.22), _tex_wood, 0.52)
+
+	var rune_mat: StandardMaterial3D = StandardMaterial3D.new()
+	rune_mat.albedo_color = Color(0.24, 0.94, 0.88)
+	rune_mat.emission_enabled = true
+	rune_mat.emission = Color(0.22, 0.92, 0.88)
+	rune_mat.emission_energy_multiplier = 1.6
+
+	# Banco de areia e terraço rochoso emergindo da água
+	_add_cyl(root, Vector3(0.0, -0.42, 0.0), 2.75, 3.35, 1.05, 12, m_sand)
+	_add_cyl(root, Vector3(0.0, 0.16, 0.0), 2.25, 2.65, 0.36, 10, m_sand)
+	_add_cyl(root, Vector3(0.0, 0.38, 0.0), 1.35, 1.55, 0.14, 8, m_ruin)
+
+	# Obelisco Lunar central com anel rúnico turquesa
+	_add_cyl(root, Vector3(0.0, 1.25, 0.0), 0.30, 0.46, 1.75, 6, m_ruin)
+	_add_cyl(root, Vector3(0.0, 1.55, 0.0), 0.38, 0.38, 0.16, 6, rune_mat)
+	_add_box(root, Vector3(0.0, 2.22, 0.0), Vector3(0.36, 0.36, 0.14), m_brass, Vector3(0.0, 0.0, 45.0))
+
+	# Pedras costeiras, pequeno poste de amarração e arbustos secos
+	_add_cyl(root, Vector3(1.65, 0.48, 0.85), 0.09, 0.11, 0.92, 8, m_wood)
+	for i in range(4):
+		var a: float = float(i) * (TAU / 4.0) + 0.5
+		_add_box(root, Vector3(cos(a) * 1.45, 0.42, sin(a) * 1.45), Vector3(0.45, 0.36, 0.42), m_shrub, Vector3(8.0, a * 57.0, 0.0))
+
+	_nav_obstacles.append({"x": MOON_ISLET_POS.x, "z": MOON_ISLET_POS.z, "r": 2.95})
+
+func _build_wrecked_boat() -> void:
+	var root: Node3D = Node3D.new()
+	root.name = "WreckedBoatWest"
+	var wx: float = -27.8
+	var wz: float = -9.8
+	root.position = Vector3(wx, -0.08, wz)
+	root.rotation_degrees = Vector3(14.0, 38.0, -18.0)
+	add_child(root)
+
+	var m_old_wood: ShaderMaterial = _make_mat(Color(0.42, 0.30, 0.22), _tex_wood, 0.56)
+	var m_moss: ShaderMaterial = _make_mat(Color(0.30, 0.48, 0.34))
+	_add_box(root, Vector3(0.0, 0.05, 0.0), Vector3(1.35, 0.42, 3.10), m_old_wood)
+	_add_box(root, Vector3(-0.62, 0.32, 0.0), Vector3(0.14, 0.48, 2.85), m_old_wood, Vector3(0.0, 0.0, -12.0))
+	_add_box(root, Vector3( 0.62, 0.32, 0.0), Vector3(0.14, 0.48, 2.85), m_old_wood, Vector3(0.0, 0.0,  12.0))
+	# Mastro partido & placas com musgo
+	_add_cyl(root, Vector3(0.0, 0.95, -0.25), 0.07, 0.10, 1.85, 8, m_old_wood, Vector3(16.0, 0.0, -22.0))
+	_add_box(root, Vector3(-0.35, 0.52, 0.55), Vector3(0.55, 0.12, 0.95), m_moss)
+	_nav_obstacles.append({"x": wx, "z": wz, "r": 1.95})
+
+func _build_lakebed_life() -> void:
+	var m_slate: ShaderMaterial = _make_mat(Color(0.48, 0.50, 0.54), _tex_ruin, 0.45)
+	var m_sand_rock: ShaderMaterial = _make_mat(Color(0.62, 0.56, 0.50), _tex_cliff, 0.34)
+	var m_kelp: ShaderMaterial = _make_mat(Color(0.22, 0.54, 0.40))
+	var m_kelp_deep: ShaderMaterial = _make_mat(Color(0.16, 0.42, 0.46))
+	var m_wood: ShaderMaterial = _make_mat(Color(0.44, 0.28, 0.18), _tex_wood, 0.55)
+
+	var c_glow: StandardMaterial3D = StandardMaterial3D.new()
+	c_glow.albedo_color = Color(0.24, 0.94, 0.88)
+	c_glow.emission_enabled = true
+	c_glow.emission = Color(0.20, 0.90, 0.86)
+	c_glow.emission_energy_multiplier = 1.45
+
+	# Rochas submersas variadas espalhadas por toda a bacia (+1m a +5m)
+	var rock_pts: Array = [
+		Vector3(-2.5, 0.8, 1.2), Vector3(-5.2, 1.1, 6.2), Vector3(-7.4, 0.95, -5.8),
+		Vector3(-11.2, 1.25, 8.5), Vector3(-13.8, 1.15, -1.4), Vector3(-16.2, 1.0, -7.2),
+		Vector3(-22.5, 1.4, -1.8), Vector3(-24.8, 1.5, 3.8), Vector3(-26.5, 1.35, -4.5),
+		Vector3(-29.0, 1.55, 6.2), Vector3(-14.5, 1.05, 13.8), Vector3(-6.2, 0.9, 13.2),
+		Vector3(-8.5, 1.1, -14.5), Vector3(-12.2, 1.2, -16.8), Vector3(-23.5, 1.3, 14.2),
+	]
+	for i in range(rock_pts.size()):
+		var rp: Vector3 = rock_pts[i]
+		var by: float = _sample_bed_y(rp.x, rp.z)
+		var sc: float = rp.y
+		_add_cyl(self, Vector3(rp.x, by + 0.18 * sc, rp.z), 0.45 * sc, 0.72 * sc, 0.52 * sc, 7, m_slate if i % 2 == 0 else m_sand_rock, Vector3(float(i % 5) * 4.0, float(i) * 28.0, 0.0))
+
+	# Algas submersas ondulantes em águas rasas, médias e fundo rochoso
+	var kelp_pts: Array = [
+		Vector2(-1.4, 0.8), Vector2(-2.2, 6.8), Vector2(-3.8, -4.5), Vector2(-5.4, 2.2),
+		Vector2(-6.8, -9.2), Vector2(-8.2, 8.8), Vector2(-10.5, -1.8), Vector2(-12.0, 5.2),
+		Vector2(-14.2, -11.5), Vector2(-16.5, 9.6), Vector2(-17.8, -6.4), Vector2(-21.2, 7.8),
+		Vector2(-24.0, -7.8), Vector2(-26.8, 1.2), Vector2(-28.4, -4.2), Vector2(-4.5, 12.2),
+		Vector2(-9.8, 14.5), Vector2(-13.5, -15.2), Vector2(-22.2, -12.8), Vector2(-7.2, -16.0),
+	]
+	for i in range(kelp_pts.size()):
+		var kp: Vector2 = kelp_pts[i]
+		var by: float = _sample_bed_y(kp.x, kp.y)
+		var h: float = clampf(absf(by) * 0.42, 0.45, 1.35)
+		var kroot: Node3D = Node3D.new()
+		kroot.position = Vector3(kp.x, by + 0.05, kp.y)
+		add_child(kroot)
+		for b in range(2):
+			_add_box(kroot, Vector3(float(b) * 0.14 - 0.07, h * 0.5, 0.0), Vector3(0.11, h, 0.04), m_kelp if i % 3 != 0 else m_kelp_deep, Vector3(0.0, float(b) * 55.0, float(b) * 8.0 - 4.0))
+		_seaweeds.append({"node": kroot, "phase": float(i) * 0.85})
+
+	# Destroços e cristais rúnicos nas fossas profundas (-4m..-5m)
+	var deep_spots: Array = [Vector2(-24.8, -2.2), Vector2(-26.2, 4.5), Vector2(-19.2, -14.2)]
+	for d in deep_spots:
+		var by: float = _sample_bed_y(d.x, d.y)
+		_add_box(self, Vector3(d.x, by + 0.18, d.y), Vector3(1.15, 0.16, 0.24), m_wood, Vector3(8.0, 24.0, -6.0))
+		_add_box(self, Vector3(d.x + 0.45, by + 0.24, d.y - 0.3), Vector3(0.16, 0.42, 0.16), c_glow, Vector3(12.0, 35.0, 14.0))
 
 func _build_south_portal() -> void:
 	var root: Node3D = Node3D.new()
@@ -602,6 +722,13 @@ func update_world(delta: float, elapsed: float, player_pos: Vector3, player_on_b
 		var ln: Node3D = lp["node"] as Node3D
 		var lpos: Vector3 = lp["pos"]
 		ln.position.y = 0.09 + float(_wave_fn.call(lpos.x, lpos.z, elapsed))
+
+	for sw_raw in _seaweeds:
+		var sw: Dictionary = sw_raw
+		var sn: Node3D = sw["node"] as Node3D
+		var ph: float = float(sw["phase"])
+		sn.rotation.z = sin(elapsed * 1.65 + ph) * 0.12
+		sn.rotation.x = cos(elapsed * 1.25 + ph) * 0.08
 
 	for af_raw in _ambient_fish:
 		var af: Dictionary = af_raw

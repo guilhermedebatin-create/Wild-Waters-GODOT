@@ -164,6 +164,30 @@ func _build_pier() -> void:
 	_add_box(vis, Vector3(0.58, pier_y + 0.18, -0.78), Vector3(0.46, 0.32, 0.36), m_beam, Vector3(0.0, 14.0, 0.0))
 	_add_box(vis, Vector3(0.58, pier_y + 0.36, -0.78), Vector3(0.48, 0.04, 0.38), m_brass, Vector3(0.0, 14.0, 0.0))
 
+	# Passarela & Mirante Norte (local z = -1.05 .. -5.8 -> world z = +2.45 .. -2.3)
+	_add_box(vis, Vector3(1.80, pier_y - 0.10, -3.15), Vector3(0.14, 0.12, 4.30), m_beam)
+	_add_box(vis, Vector3(1.80, pier_y, -3.15), Vector3(1.06, 0.08, 4.25), plank_mats[0])
+	_add_box(vis, Vector3(1.75, pier_y, -5.25), Vector3(1.75, 0.09, 1.45), plank_mats[2])
+	for nx in [1.05, 2.45]:
+		_add_cyl(vis, Vector3(nx, -0.35, -5.85), 0.12, 0.15, 2.75, 8, m_pile)
+		_add_cyl(vis, Vector3(nx, 0.02, -5.85), 0.135, 0.145, 0.48, 8, m_wet)
+	_add_box(vis, Vector3(1.75, pier_y + 0.56, -5.88), Vector3(1.55, 0.07, 0.08), m_beam)
+
+	# Passarela & Mirante Sul (local z = +1.05 .. +5.4 -> world z = +4.55 .. +8.9)
+	_add_box(vis, Vector3(1.80, pier_y - 0.10, 2.95), Vector3(0.14, 0.12, 3.85), m_beam)
+	_add_box(vis, Vector3(1.80, pier_y, 2.95), Vector3(1.06, 0.08, 3.80), plank_mats[1])
+	_add_box(vis, Vector3(1.75, pier_y, 4.85), Vector3(1.75, 0.09, 1.38), plank_mats[3])
+	for sx in [1.05, 2.45]:
+		_add_cyl(vis, Vector3(sx, -0.35, 5.42), 0.12, 0.15, 2.75, 8, m_pile)
+		_add_cyl(vis, Vector3(sx, 0.02, 5.42), 0.135, 0.145, 0.48, 8, m_wet)
+	_add_box(vis, Vector3(1.75, pier_y + 0.56, 5.46), Vector3(1.55, 0.07, 0.08), m_beam)
+
+	# Balde de Peixes no píer com água e aros de latão
+	_add_cyl(vis, Vector3(2.35, pier_y + 0.22, -0.72), 0.22, 0.18, 0.36, 10, m_beam)
+	_add_cyl(vis, Vector3(2.35, pier_y + 0.32, -0.72), 0.225, 0.225, 0.04, 10, m_brass)
+	_add_cyl(vis, Vector3(2.35, pier_y + 0.14, -0.72), 0.195, 0.195, 0.04, 10, m_brass)
+	_add_cyl(vis, Vector3(2.35, pier_y + 0.37, -0.72), 0.19, 0.19, 0.02, 10, _make_mat(Color(0.18, 0.62, 0.72)))
+
 	# Poste com lampião balançando na ponta do píer
 	_add_box(vis, Vector3(-0.02, pier_y + 0.95, -1.05), Vector3(0.11, 1.9, 0.11), m_pile)
 	_add_box(vis, Vector3(0.18, pier_y + 1.82, -1.05), Vector3(0.45, 0.08, 0.08), m_pile)

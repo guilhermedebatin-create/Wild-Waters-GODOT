@@ -114,9 +114,12 @@ func setup(
 	_build_fishing_line()
 	_spawn_canyon_ecosystem()
 
-func set_world_conditions(phase_idx: int, golem_awake: bool) -> void:
+var _weather_idx: int = 0
+
+func set_world_conditions(phase_idx: int, golem_awake: bool, weather_idx: int = 0) -> void:
 	_phase_idx = phase_idx
 	_golem_awake = golem_awake
+	_weather_idx = weather_idx
 
 func get_equipped_rod() -> Dictionary:
 	return Catalog.find_by_id(rods_catalog, equipped_rod_id)
@@ -694,7 +697,7 @@ func _find_best_fish_for_cast(target: Vector3) -> int:
 	var min_y: float = float(lure.get("min_y", -1.0))
 	var max_y: float = float(lure.get("max_y", 0.05))
 	var trait_kind: String = str(lure.get("trait", ""))
-	var is_night: bool = (_phase_idx == 2)
+	var is_night: bool = (_phase_idx == 3)
 
 	for i in range(_fish_agents.size()):
 		var ag: Dictionary = _fish_agents[i]
@@ -709,6 +712,8 @@ func _find_best_fish_for_cast(target: Vector3) -> int:
 		var sp_time: String = str(sp.get("time", "BOTH"))
 		if (is_night and sp_time == "NIGHT") or (not is_night and sp_time == "DAY"):
 			sc += 2.2
+		if _weather_idx == 2 and str(sp.get("type", "")) in ["ÚNICO", "LENDÁRIO"]:
+			sc += 3.2
 		if trait_kind == "DEEP_VIBRATION" and str(sp.get("type", "")) in ["ÚNICO", "LENDÁRIO"]:
 			sc += 2.6
 		elif trait_kind == "TRIGGER_PREDATOR" and str(sp.get("type", "")) == "COMUM":

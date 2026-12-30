@@ -9,12 +9,13 @@ uniform vec4 shallow_color : source_color = vec4(0.10, 0.68, 0.72, 0.24);
 uniform vec4 deep_color : source_color = vec4(0.04, 0.25, 0.46, 0.92);
 uniform vec4 foam_color : source_color = vec4(0.92, 0.96, 0.95, 0.85);
 
-uniform float depth_distance : hint_range(0.5, 10.0) = 2.8;
+uniform float depth_distance : hint_range(0.5, 10.0) = 4.2;
 uniform float foam_depth : hint_range(0.05, 1.0) = 0.18;
 uniform float refraction_strength : hint_range(0.0, 0.06) = 0.014;
 uniform float wave_amp : hint_range(0.0, 0.25) = 0.044;
 uniform float wave_speed : hint_range(0.2, 3.0) = 1.15;
 uniform float caustic_strength : hint_range(0.0, 0.6) = 0.20;
+uniform float rain_intensity : hint_range(0.0, 1.0) = 0.0;
 
 varying vec3 v_world_pos;
 
@@ -99,6 +100,11 @@ void fragment() {
 
 	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.6);
 	col = mix(col, vec3(0.38, 0.76, 0.88), fresnel * 0.26);
+	if (rain_intensity > 0.01) {
+		float rain_p = ripple_noise(v_world_pos.xz * 4.8 + vec2(TIME * 3.1, -TIME * 2.4));
+		float rain_ring = smoothstep(0.84, 0.96, abs(sin((rain_p * 12.0) - TIME * 7.5)));
+		col = mix(col, foam_color.rgb, rain_ring * rain_intensity * 0.34);
+	}
 	col = mix(col, foam_color.rgb, foam_mask * foam_color.a);
 
 	ALBEDO = col;

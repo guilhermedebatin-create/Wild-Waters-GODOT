@@ -80,8 +80,15 @@ var _cinematic_active := false
 var _cinematic_target := Vector3.ZERO
 
 var _time_elapsed := 0.0
-var _phase_idx := 0 # 0 = Dia Dourado, 1 = Entardecer WA3, 2 = Noite na Fronteira
+var _phase_idx := 1 # 0 = Amanhecer, 1 = Dia Dourado, 2 = Entardecer WA3, 3 = Noite na Fronteira
+var _weather_idx := 0 # 0 = Sol, 1 = Chuva, 2 = Chuva de Éter
 var _outline_enabled := true
+
+var _path_lantern_lights: Array[OmniLight3D] = []
+var _rain_particles: CPUParticles3D
+var _ether_particles: CPUParticles3D
+var _dust_particles: CPUParticles3D
+var _firefly_particles: CPUParticles3D
 
 var _shop_modal_open := false
 var _info_modal_open := false
@@ -145,12 +152,15 @@ func _ready() -> void:
 	_spawn_bait_shop_scene()
 	_spawn_player_house_scene()
 	_build_campfire_spot()
+	_build_path_lanterns()
 	_build_starter_boat()
 	_spawn_glb_nature()
 	_setup_gameplay_systems()
+	_setup_atmosphere_particles()
 	_setup_ambient_audio()
 	_setup_hud()
-	_apply_time_phase(0)
+	_apply_time_phase(1)
+	_apply_weather(0)
 
 func _setup_environment_and_sun() -> void:
 	_world_env = WorldEnvironment.new()
@@ -217,26 +227,30 @@ func _setup_camera_and_outline() -> void:
 	_outline_quad.material_override = _outline_mat
 	_cam.add_child(_outline_quad)
 
-# Altura exata do terreno e fundo do lago (usada para encaixar objetos e gerar profundidade da água)
+# Altura exata do terreno e fundo do lago (+1m raso na margem/ilhota até +5m no abismo oeste)
 func _terrain_height(x: float, z: float) -> float:
-	# Planalto leste do acampamento (x >= 4.2) -> encosta suave até o fundo do lago (x <= -1.0)
+	# Planalto leste do acampamento (x >= 4.2) -> encosta suave até o leito médio (-2.35m)
 	var bank_t := clampf((x - 1.5) / 3.4, 0.0, 1.0)
 	var shore := smoothstep(0.0, 1.0, bank_t)
-	var h := lerpf(-2.15, 1.32, shore)
+	var h := lerpf(-2.35, 1.32, shore)
 
-	# Fossa mais profunda no lado oeste e canal central para absorção turquesa -> azul escuro
-	var abyss := exp(-pow((x + 9.5) / 6.2, 2.0) - pow((z + 1.5) / 9.5, 2.0))
-	h -= abyss * 2.1
+	# Fossa profunda oeste (profundidade ~4.8m - 5.1m) + poço do Golem (~4.5m)
+	var abyss := exp(-pow((x + 25.5) / 6.8, 2.0) - pow((z + 1.5) / 10.5, 2.0))
+	var golem_pool := exp(-pow((x + 18.8) / 4.2, 2.0) - pow((z + 15.8) / 4.2, 2.0))
+	var central_trough := exp(-pow((x + 11.5) / 5.5, 2.0) - pow((z + 2.0) / 8.5, 2.0))
+	h -= abyss * 2.55 + golem_pool * 2.20 + central_trough * 0.95
 
-	# Banco de areia / recife submerso visível perto das ruínas (-4.5, 0.0)
-	var shoal := exp(-pow((x + 4.4) / 2.8, 2.0) - pow((z - 0.2) / 3.2, 2.0))
-	h += shoal * 1.35
+	# Banco raso perto do pilar leste (-4.4, 0.2) e elevação ao redor da Ilhota Lunar (-19.5, 2.6)
+	var shoal := exp(-pow((x + 4.4) / 3.0, 2.0) - pow((z - 0.2) / 3.5, 2.0))
+	var islet_shelf := exp(-pow((x + 19.5) / 3.6, 2.0) - pow((z - 2.6) / 3.6, 2.0))
+	var rapids_shelf := exp(-pow((x + 6.5) / 5.5, 2.0) - pow((z + 14.5) / 4.5, 2.0))
+	h += shoal * 1.30 + islet_shelf * 2.15 + rapids_shelf * 1.15
 
 	# Micro-relevo orgânico fora e dentro d'água
-	h += sin(x * 0.38 + z * 0.25) * 0.08 + cos(x * 0.72 - z * 0.61) * 0.04
+	h += sin(x * 0.38 + z * 0.25) * 0.09 + cos(x * 0.72 - z * 0.61) * 0.04
 	if x > 5.0:
 		h = 1.32 + sin(x * 0.25 + z * 0.3) * 0.04
-	return h
+	return clampf(h, -5.05, 3.0)
 
 func _make_toon_mat(color: Color, shadow_tint := Color(0.32, 0.30, 0.56), _watercolor := 0.22, _wind := 0.0, strata := false, paint_mode := 0) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
@@ -713,6 +727,45 @@ func _build_campfire_spot() -> void:
 	_campfire_light.omni_range = 8.0
 	camp.add_child(_campfire_light)
 
+func _build_path_lanterns() -> void:
+	var coords: Array = [
+		Vector2(6.2, 2.1),
+		Vector2(8.8, -0.8),
+		Vector2(9.6, 4.8),
+		Vector2(13.2, 1.8),
+	]
+	var lan_mat := StandardMaterial3D.new()
+	lan_mat.albedo_color = Color(1.0, 0.84, 0.42)
+	lan_mat.emission_enabled = true
+	lan_mat.emission = Color(1.0, 0.72, 0.28)
+	lan_mat.emission_energy_multiplier = 2.0
+	for i in range(coords.size()):
+		var pt: Vector2 = coords[i]
+		var gy: float = _terrain_height(pt.x, pt.y)
+		var post := Node3D.new()
+		post.name = "PathLantern_%d" % i
+		post.position = Vector3(pt.x, gy, pt.y)
+		add_child(post)
+		_add_box_beveled(post, Vector3(0.0, 0.90, 0.0), Vector3(0.11, 1.80, 0.11), Color(0.42, 0.26, 0.16), Vector3.ZERO, Color(0.34, 0.30, 0.54), 1)
+		_add_box_beveled(post, Vector3(0.16, 1.74, 0.0), Vector3(0.42, 0.08, 0.08), Color(0.42, 0.26, 0.16), Vector3.ZERO, Color(0.34, 0.30, 0.54), 1)
+		var l_m := CylinderMesh.new()
+		l_m.top_radius = 0.08
+		l_m.bottom_radius = 0.10
+		l_m.height = 0.20
+		l_m.radial_segments = 8
+		var l_mi := MeshInstance3D.new()
+		l_mi.mesh = l_m
+		l_mi.position = Vector3(0.32, 1.56, 0.0)
+		l_mi.material_override = lan_mat
+		post.add_child(l_mi)
+		var ol := OmniLight3D.new()
+		ol.position = Vector3(0.32, 1.56, 0.0)
+		ol.light_color = Color(1.0, 0.78, 0.38)
+		ol.omni_range = 6.0
+		ol.light_energy = 0.3
+		post.add_child(ol)
+		_path_lantern_lights.append(ol)
+
 func _build_starter_boat() -> void:
 	# Barco artesanal com casco curvo (proa afilada, popa larga, bancos e lampião) — zero caixas!
 	_boat_pivot = Node3D.new()
@@ -913,6 +966,10 @@ func _setup_gameplay_systems() -> void:
 		{"type": "circle", "x": 12.6, "z": 5.8, "r": 1.85}, # House Rear
 		{"type": "circle", "x": 7.8, "z": 4.2, "r": 1.05},  # Campfire
 		{"type": "circle", "x": -0.02, "z": 2.45, "r": 0.25}, # Pier Lantern Post
+		{"type": "circle", "x": 6.2, "z": 2.1, "r": 0.22}, # Path Lanterns
+		{"type": "circle", "x": 8.8, "z": -0.8, "r": 0.22},
+		{"type": "circle", "x": 9.6, "z": 4.8, "r": 0.22},
+		{"type": "circle", "x": 13.2, "z": 1.8, "r": 0.22},
 	]
 	for cc in _camp.get_colliders():
 		colliders.append(cc)
@@ -934,7 +991,8 @@ func _setup_gameplay_systems() -> void:
 		_load_audio_opt("fish_bucket_2.ogg"),
 		_load_audio_opt("waterfall.ogg"),
 		_wc_paper_tex,
-		_wc_wash_tex
+		_wc_wash_tex,
+		terrain_cb
 	)
 	_lake_props.golem_awakened.connect(_on_golem_awakened)
 	_lake_props.cinematic_focus_requested.connect(_on_cinematic_focus)
@@ -965,6 +1023,45 @@ func _setup_gameplay_systems() -> void:
 	_fishing.fish_caught.connect(_on_fish_caught)
 	_fishing.battle_feedback.connect(_on_battle_feedback)
 
+func _make_weather_particles(amt: int, col: Color, drop_size: Vector3, box_ext: Vector3, grav: Vector3, life: float, vel_min: float, vel_max: float) -> CPUParticles3D:
+	var em := CPUParticles3D.new()
+	em.amount = amt
+	em.lifetime = life
+	em.emitting = false
+	em.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	em.emission_box_extents = box_ext
+	em.direction = Vector3(0.12, -1.0, 0.05) if grav.y < 0.0 else Vector3(1.0, 0.15, 0.4)
+	em.spread = 18.0 if grav.y < 0.0 else 120.0
+	em.initial_velocity_min = vel_min
+	em.initial_velocity_max = vel_max
+	em.gravity = grav
+	var bm := BoxMesh.new()
+	bm.size = drop_size
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = col
+	mat.emission_enabled = true
+	mat.emission = col
+	mat.emission_energy_multiplier = 1.6
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bm.material = mat
+	em.mesh = bm
+	add_child(em)
+	return em
+
+func _setup_atmosphere_particles() -> void:
+	_rain_particles = _make_weather_particles(150, Color(0.76, 0.88, 0.98, 0.65), Vector3(0.03, 0.48, 0.03), Vector3(18.0, 1.0, 18.0), Vector3(0.0, -14.0, 0.0), 1.05, 8.0, 12.0)
+	_rain_particles.position = Vector3(0.0, 13.0, 0.0)
+
+	_ether_particles = _make_weather_particles(110, Color(0.28, 0.96, 0.92, 0.85), Vector3(0.07, 0.24, 0.07), Vector3(18.0, 1.0, 18.0), Vector3(0.0, -5.5, 0.0), 1.85, 2.5, 5.0)
+	_ether_particles.position = Vector3(0.0, 11.5, 0.0)
+
+	_dust_particles = _make_weather_particles(32, Color(0.92, 0.80, 0.58, 0.42), Vector3(0.08, 0.08, 0.08), Vector3(8.0, 1.2, 8.0), Vector3(0.4, 0.05, 0.2), 3.4, 0.4, 1.1)
+	_dust_particles.position = Vector3(9.5, 2.0, 2.2)
+
+	_firefly_particles = _make_weather_particles(28, Color(0.84, 0.98, 0.48, 0.85), Vector3(0.07, 0.07, 0.07), Vector3(9.0, 1.4, 9.0), Vector3(0.0, 0.12, 0.0), 2.8, 0.25, 0.75)
+	_firefly_particles.position = Vector3(8.2, 2.1, 2.8)
+
 func _on_player_step(on_wood: bool) -> void:
 	if _step_player == null:
 		return
@@ -986,7 +1083,7 @@ func _on_fish_caught(species_name: String, length_cm: int, coins_earned: int, is
 
 func _on_golem_awakened() -> void:
 	if _fishing != null:
-		_fishing.set_world_conditions(_phase_idx, true)
+		_fishing.set_world_conditions(_phase_idx, true, _weather_idx)
 	_toast_text = "O Golem Ancestral despertou! Guardião Abissal liberado no lago."
 	_toast_timer = 4.5
 
@@ -1400,7 +1497,8 @@ func _get_context_action() -> Dictionary:
 func _refresh_hud() -> void:
 	if _hud_label == null or _player == null or _fishing == null:
 		return
-	var phases := ["Dia Dourado", "Entardecer WA3", "Noite na Fronteira"]
+	var phases := ["Amanhecer", "Dia Dourado", "Entardecer WA3", "Noite na Fronteira"]
+	var weathers := ["Sol", "Chuva", "Chuva de Éter"]
 	var boat_tag: String = "Barco Turbo" if (_boat_ctrl != null and _boat_ctrl.is_turbo_mode) else "Barco"
 	var mode_str: String = boat_tag if _player.is_on_boat else ("Vara Equipada" if _player.is_fishing_equipped else "A Pé")
 	var cam_str: String = "Livre [1-5]" if _free_cam_mode else "Seguir"
@@ -1411,10 +1509,10 @@ func _refresh_hud() -> void:
 	var total_sp: int = _fishing.get_species_catalog().size()
 	_hud_label.text = (
 		"WILD WATERS • FILGAIA  |  %d Gella  |  Sacola: %d  |  Bestiário: %d/%d  |  Tábuas: %d/6  |  Frag: %d/10  |  FPS: %d\n"
-		+ "Vara: %s  |  Isca: %s  |  Modo: %s  |  [Q] Vara  |  [G] Equipamento  |  [X] Sonar  |  [B] Barco  |  [T] %s  |  [C] %s"
+		+ "Vara: %s  |  Isca: %s  |  Modo: %s  |  [Q] Vara  |  [G] Equipamento  |  [X] Sonar  |  [T] %s  |  [K] %s  |  [C] %s"
 	) % [
 		_fishing.coins, _fishing.caught_bag.size(), _fishing.records.size(), total_sp,
-		pl_cnt, fr_cnt, Engine.get_frames_per_second(), rod_s, lure_s, mode_str, phases[_phase_idx], cam_str
+		pl_cnt, fr_cnt, Engine.get_frames_per_second(), rod_s, lure_s, mode_str, phases[_phase_idx], weathers[_weather_idx], cam_str
 	]
 
 	# Depth Sonar Panel
@@ -1482,10 +1580,28 @@ func _refresh_hud() -> void:
 		_prompt_label.text = ptxt
 
 func _apply_time_phase(idx: int) -> void:
-	_phase_idx = posmod(idx, 3)
+	_phase_idx = posmod(idx, 4)
+	_sync_lighting_and_weather()
+
+func _apply_weather(idx: int) -> void:
+	_weather_idx = posmod(idx, 3)
+	_sync_lighting_and_weather()
+
+func _sync_lighting_and_weather() -> void:
+	if _world_env == null or _sun == null:
+		return
 	var env := _world_env.environment
 	var sky_mat := env.sky.sky_material as ProceduralSkyMaterial
-	if _phase_idx == 0:
+	if _phase_idx == 0: # Amanhecer
+		_sun.light_color = Color(1.0, 0.80, 0.72)
+		_sun.light_energy = 0.82
+		_sun.rotation_degrees = Vector3(-22.0, 74.0, 0.0)
+		env.ambient_light_color = Color(0.46, 0.42, 0.68)
+		env.ambient_light_energy = 0.36
+		env.fog_light_color = Color(0.84, 0.68, 0.70)
+		sky_mat.sky_top_color = Color(0.24, 0.34, 0.68)
+		sky_mat.sky_horizon_color = Color(0.94, 0.72, 0.68)
+	elif _phase_idx == 1: # Dia Dourado
 		_sun.light_color = Color(1.0, 0.96, 0.88)
 		_sun.light_energy = 0.98
 		_sun.rotation_degrees = Vector3(-58.0, 144.0, 0.0)
@@ -1494,8 +1610,8 @@ func _apply_time_phase(idx: int) -> void:
 		env.fog_light_color = Color(0.76, 0.82, 0.88)
 		sky_mat.sky_top_color = Color(0.22, 0.50, 0.84)
 		sky_mat.sky_horizon_color = Color(0.86, 0.85, 0.78)
-	elif _phase_idx == 1:
-		_sun.light_color = Color(1.0, 0.70, 0.44)
+	elif _phase_idx == 2: # Entardecer WA3
+		_sun.light_color = Color(1.0, 0.68, 0.42)
 		_sun.light_energy = 0.90
 		_sun.rotation_degrees = Vector3(-19.0, 108.0, 0.0)
 		env.ambient_light_color = Color(0.44, 0.32, 0.62)
@@ -1503,7 +1619,7 @@ func _apply_time_phase(idx: int) -> void:
 		env.fog_light_color = Color(0.82, 0.58, 0.52)
 		sky_mat.sky_top_color = Color(0.24, 0.22, 0.48)
 		sky_mat.sky_horizon_color = Color(0.90, 0.58, 0.42)
-	else:
+	else: # Noite na Fronteira
 		_sun.light_color = Color(0.55, 0.68, 0.98)
 		_sun.light_energy = 0.32
 		_sun.rotation_degrees = Vector3(-48.0, -52.0, 0.0)
@@ -1512,16 +1628,44 @@ func _apply_time_phase(idx: int) -> void:
 		env.fog_light_color = Color(0.12, 0.16, 0.28)
 		sky_mat.sky_top_color = Color(0.05, 0.08, 0.18)
 		sky_mat.sky_horizon_color = Color(0.14, 0.20, 0.36)
-	var lantern_k := 1.65 if _phase_idx == 2 else (0.85 if _phase_idx == 1 else 0.32)
+
+	# Modulação de clima dinâmico (Sol / Chuva / Chuva de Éter)
+	env.fog_density = 0.0042
+	if _weather_idx == 1: # Chuva
+		_sun.light_energy *= 0.65
+		env.fog_light_color = env.fog_light_color.lerp(Color(0.46, 0.52, 0.60), 0.58)
+		env.fog_density = 0.0075
+		sky_mat.sky_top_color = sky_mat.sky_top_color.lerp(Color(0.26, 0.32, 0.42), 0.55)
+	elif _weather_idx == 2: # Chuva de Éter
+		_sun.light_energy *= 0.78
+		env.fog_light_color = env.fog_light_color.lerp(Color(0.28, 0.66, 0.74), 0.52)
+		env.fog_density = 0.0068
+		sky_mat.sky_top_color = sky_mat.sky_top_color.lerp(Color(0.14, 0.34, 0.56), 0.55)
+
+	if _water_mat != null:
+		_water_mat.set_shader_parameter("rain_intensity", 1.0 if _weather_idx > 0 else 0.0)
+	if _rain_particles != null:
+		_rain_particles.emitting = (_weather_idx == 1)
+	if _ether_particles != null:
+		_ether_particles.emitting = (_weather_idx == 2)
+	if _dust_particles != null:
+		_dust_particles.emitting = (_weather_idx == 0 and (_phase_idx == 1 or _phase_idx == 2))
+	if _firefly_particles != null:
+		_firefly_particles.emitting = (_weather_idx != 1 and (_phase_idx == 2 or _phase_idx == 3))
+
+	var lantern_k: float = 1.65 if _phase_idx == 3 else (0.95 if (_phase_idx == 0 or _phase_idx == 2) else 0.30)
 	if _pier_lantern_light: _pier_lantern_light.light_energy = lantern_k
 	if _shop_lantern_light: _shop_lantern_light.light_energy = lantern_k
 	if _house_lantern_light: _house_lantern_light.light_energy = lantern_k
 	if _campfire_light: _campfire_light.light_energy = lantern_k * 1.25
+	for pl in _path_lantern_lights:
+		pl.light_energy = lantern_k
 	if _camp != null:
-		_camp.set_phase_lighting(_phase_idx)
+		var legacy_phase: int = 2 if _phase_idx == 3 else (1 if (_phase_idx == 0 or _phase_idx == 2) else 0)
+		_camp.set_phase_lighting(legacy_phase)
 	if _fishing != null:
 		var g_awake: bool = _lake_props != null and _lake_props.golem_state != WorldLakeProps.GolemState.SLEEPING
-		_fishing.set_world_conditions(_phase_idx, g_awake)
+		_fishing.set_world_conditions(_phase_idx, g_awake, _weather_idx)
 
 func _apply_camera_preset(idx: int) -> void:
 	if idx < 0 or idx >= CAMERA_PRESETS.size():
@@ -1591,7 +1735,7 @@ func _handle_interact_key() -> void:
 			_shop_panel.visible = true
 	elif act == "REST":
 		_apply_time_phase(_phase_idx + 1)
-		var phases := ["Dia Dourado", "Entardecer WA3", "Noite na Fronteira"]
+		var phases := ["Amanhecer", "Dia Dourado", "Entardecer WA3", "Noite na Fronteira"]
 		_toast_text = "Descansou na casa — Horário: %s" % phases[_phase_idx]
 		_toast_timer = 2.8
 	elif act == "ARK":
@@ -1736,7 +1880,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_lake_props.reset_golem()
 				_cinematic_active = false
 				if _fishing != null:
-					_fishing.set_world_conditions(_phase_idx, false)
+					_fishing.set_world_conditions(_phase_idx, false, _weather_idx)
 				_toast_text = "[F9] Alavanca e Golem resetados!"
 				_toast_timer = 2.6
 		elif ek.keycode == KEY_Q or ek.keycode == KEY_F:
@@ -1752,6 +1896,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				_cam_pitch = deg_to_rad(26.0)
 		elif ek.keycode == KEY_T:
 			_apply_time_phase(_phase_idx + 1)
+		elif ek.keycode == KEY_K:
+			_apply_weather(_weather_idx + 1)
+			var wnames := ["Céu Limpo", "Chuva no Cânion", "Chuva de Éter"]
+			_toast_text = "Clima alterado: %s" % wnames[_weather_idx]
+			_toast_timer = 2.6
 		elif ek.keycode == KEY_O:
 			_outline_enabled = not _outline_enabled
 			_outline_quad.visible = _outline_enabled
@@ -1835,9 +1984,14 @@ func _process(delta: float) -> void:
 	_cam.global_position = _cam_target + cam_offset
 	_cam.look_at(_cam_target, Vector3.UP)
 
+	if _rain_particles != null:
+		_rain_particles.global_position = Vector3(_cam_target.x, 13.0, _cam_target.z)
+	if _ether_particles != null:
+		_ether_particles.global_position = Vector3(_cam_target.x, 11.5, _cam_target.z)
+
 	# Cintilação suave de fogueira e runas ancestrais
 	if _campfire_light != null:
-		var base_e := 2.0 if _phase_idx == 2 else (1.05 if _phase_idx == 1 else 0.40)
+		var base_e := 2.0 if _phase_idx == 3 else (1.15 if (_phase_idx == 0 or _phase_idx == 2) else 0.40)
 		_campfire_light.light_energy = base_e + sin(_time_elapsed * 9.5) * 0.14 + cos(_time_elapsed * 15.2) * 0.08
 	for rm in _rune_glow_mats:
 		rm.emission_energy_multiplier = 1.25 + sin(_time_elapsed * 2.6) * 0.22

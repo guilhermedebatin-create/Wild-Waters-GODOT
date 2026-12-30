@@ -180,7 +180,14 @@ func _build_rig(toon_shader: Shader) -> void:
 	rod_pivot.add_child(rod_tip)
 
 func _is_on_pier(x: float, z: float) -> bool:
-	return x >= -0.05 and x <= 5.45 and z >= 2.45 and z <= 4.55
+	if x >= -0.05 and x <= 5.45 and z >= 2.45 and z <= 4.55:
+		return true
+	# Passarelas & Mirantes Norte (z -2.4..2.45) e Sul (z 4.55..8.9)
+	if x >= 1.25 and x <= 2.35 and z >= -1.8 and z <= 8.4:
+		return true
+	if x >= 0.92 and x <= 2.60 and ((z >= -2.45 and z <= -1.0) or (z >= 7.75 and z <= 9.0)):
+		return true
+	return false
 
 func _surface_height_at(x: float, z: float) -> float:
 	if _is_on_pier(x, z):
