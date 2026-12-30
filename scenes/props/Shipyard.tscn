@@ -1,0 +1,24 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/shipyard.gd" id="1_yard"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_yard"]
+size = Vector3(2.8, 2.2, 2.4)
+
+[node name="Shipyard" type="Node3D"]
+script = ExtResource("1_yard")
+
+[node name="InteractAnchor" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.4, 1.45)
+
+[node name="LanternLight" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.6, 1.82, 0.72)
+light_color = Color(1, 0.8, 0.38, 1)
+light_energy = 0.35
+omni_range = 6.0
+
+[node name="ShipyardCollisions" type="StaticBody3D" parent="."]
+
+[node name="YardShape" type="CollisionShape3D" parent="ShipyardCollisions"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, 0.1)
+shape = SubResource("BoxShape3D_yard")

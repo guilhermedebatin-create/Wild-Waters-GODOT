@@ -1,0 +1,24 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/vesper_post.gd" id="1_vesper"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_vesper"]
+size = Vector3(2.35, 2.1, 2.15)
+
+[node name="Vesper" type="Node3D"]
+script = ExtResource("1_vesper")
+
+[node name="InteractAnchor" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.8, 0.4, 1.2)
+
+[node name="LanternLight" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.68, 1.65, 0.78)
+light_color = Color(1, 0.78, 0.34, 1)
+light_energy = 0.35
+omni_range = 5.5
+
+[node name="VesperCollisions" type="StaticBody3D" parent="."]
+
+[node name="PostShape" type="CollisionShape3D" parent="VesperCollisions"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.2, 1.05, 0)
+shape = SubResource("BoxShape3D_vesper")

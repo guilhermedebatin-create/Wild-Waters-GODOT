@@ -16,6 +16,10 @@ const WorldLakePropsScript := preload("res://scripts/world_lake_props.gd")
 const WatercolorTexRes := preload("res://scripts/watercolor_tex.gd")
 const PlayerHouseScript := preload("res://scripts/player_house.gd")
 const PlayerHouseScene := preload("res://scenes/props/PlayerHouse.tscn")
+const BaitShopScript := preload("res://scripts/bait_shop.gd")
+const BaitShopScene := preload("res://scenes/props/BaitShop.tscn")
+const PierScript := preload("res://scripts/pier.gd")
+const PierScene := preload("res://scenes/props/Pier.tscn")
 
 @export_group("Aquarela (Wild Arms 3)")
 @export_range(0.0, 0.6, 0.01) var watercolor_wash_strength: float = 0.24
@@ -57,6 +61,8 @@ var _fishing: FishingSystem
 var _camp: CampLandmarks
 var _lake_props: WorldLakeProps
 var _player_house: PlayerHouseScript
+var _bait_shop: BaitShopScript
+var _pier: PierScript
 
 var _campfire_light: OmniLight3D
 var _pier_lantern_light: OmniLight3D
@@ -130,8 +136,8 @@ func _ready() -> void:
 	_build_terrain_and_lakebed()
 	_build_water_surface()
 	_build_canyon_cliffs_and_ruins()
-	_build_pier()
-	_build_frontier_shop()
+	_spawn_pier_scene()
+	_spawn_bait_shop_scene()
 	_spawn_player_house_scene()
 	_build_campfire_spot()
 	_build_starter_boat()
@@ -513,75 +519,19 @@ func _add_box_beveled(parent: Node3D, pos: Vector3, size: Vector3, col: Color, r
 	parent.add_child(mi)
 	return mi
 
-func _build_pier() -> void:
-	var pier := Node3D.new()
-	pier.name = "ArtisanalPier"
-	add_child(pier)
-
-	var pier_y := 0.56
-	var pier_z := 3.5
-
-	# Estacas cilíndricas profundas (fazem anéis de espuma reais no shader da água!)
-	var pile_mat := _make_toon_mat(Color(0.42, 0.28, 0.18), Color(0.34, 0.30, 0.54), 0.12, 0.0, false, 1)
-	for px in [3.6, 1.8, 0.0]:
-		for pz in [pier_z - 1.05, pier_z + 1.05]:
-			var cyl := CylinderMesh.new()
-			cyl.top_radius = 0.14
-			cyl.bottom_radius = 0.17
-			cyl.height = 2.95
-			cyl.radial_segments = 10
-			var post := MeshInstance3D.new()
-			post.mesh = cyl
-			post.position = Vector3(px, -0.32, pz)
-			post.material_override = pile_mat
-			pier.add_child(post)
-
-	# Longarinas inferiores
-	_add_box_beveled(pier, Vector3(1.85, pier_y - 0.12, pier_z - 0.85), Vector3(4.5, 0.14, 0.16), Color(0.48, 0.31, 0.19), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
-	_add_box_beveled(pier, Vector3(1.85, pier_y - 0.12, pier_z + 0.85), Vector3(4.5, 0.14, 0.16), Color(0.48, 0.31, 0.19), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
-
-	# Tábuas individuais com variação sutil de comprimento, altura e tonalidade pintada
-	var plank_cols := [
-		Color(0.68, 0.46, 0.28),
-		Color(0.60, 0.40, 0.24),
-		Color(0.73, 0.51, 0.32),
-		Color(0.56, 0.37, 0.23),
-	]
-	for i in range(13):
-		var px := 4.05 - float(i) * 0.35
-		var p_len := 2.36 + sin(float(i) * 2.1) * 0.08
-		var p_y := pier_y + cos(float(i) * 3.7) * 0.012
-		var c: Color = plank_cols[i % plank_cols.size()]
-		_add_box_beveled(pier, Vector3(px, p_y, pier_z), Vector3(0.30, 0.08, p_len), c, Vector3(0.0, sin(float(i) * 1.4) * 0.9, 0.0), Color(0.38, 0.32, 0.56), 1)
-
-	# Rampa natural de madeira descendo até a terra seca no leste (x = 4.2..5.4)
-	_add_box_beveled(pier, Vector3(4.78, 0.86, pier_z), Vector3(1.65, 0.11, 2.15), Color(0.62, 0.43, 0.26), Vector3(0.0, 0.0, 22.0), Color(0.38, 0.32, 0.56), 1)
-
-	# Poste com lampião aconchegante na ponta do píer
-	_add_box_beveled(pier, Vector3(-0.02, pier_y + 0.95, pier_z - 1.05), Vector3(0.11, 1.9, 0.11), Color(0.38, 0.25, 0.16), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
-	_add_box_beveled(pier, Vector3(0.18, pier_y + 1.82, pier_z - 1.05), Vector3(0.45, 0.08, 0.08), Color(0.38, 0.25, 0.16), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
-	var lan_mat := StandardMaterial3D.new()
-	lan_mat.albedo_color = Color(1.0, 0.82, 0.38)
-	lan_mat.emission_enabled = true
-	lan_mat.emission = Color(1.0, 0.72, 0.28)
-	lan_mat.emission_energy_multiplier = 2.4
-	var lan_m := CylinderMesh.new()
-	lan_m.top_radius = 0.09
-	lan_m.bottom_radius = 0.11
-	lan_m.height = 0.22
-	lan_m.radial_segments = 8
-	var lan := MeshInstance3D.new()
-	lan.mesh = lan_m
-	lan.position = Vector3(0.36, pier_y + 1.64, pier_z - 1.05)
-	lan.material_override = lan_mat
-	pier.add_child(lan)
-
-	_pier_lantern_light = OmniLight3D.new()
-	_pier_lantern_light.position = lan.position
-	_pier_lantern_light.light_color = Color(1.0, 0.76, 0.36)
-	_pier_lantern_light.light_energy = 1.6
-	_pier_lantern_light.omni_range = 6.5
-	pier.add_child(_pier_lantern_light)
+func _spawn_pier_scene() -> void:
+	var inst: Node = PierScene.instantiate()
+	_pier = inst as PierScript
+	if _pier == null:
+		return
+	_pier.configure_shared_resources(_toon_shader, _wc_paper_tex, _wc_wash_tex, _tex_wood)
+	_pier.watercolor_wash_strength = watercolor_wash_strength
+	_pier.watercolor_paper_strength = watercolor_paper_strength
+	_pier.pigment_edge_strength = pigment_edge_strength
+	_pier.hatch_strength = hatch_strength
+	_pier.position = Vector3(0.0, 0.0, 3.5)
+	add_child(_pier)
+	_pier_lantern_light = _pier.get_lantern_light()
 
 func _add_capsule_part(parent: Node3D, pos: Vector3, r: float, h: float, col: Color, rot_deg := Vector3.ZERO) -> void:
 	var cm := CapsuleMesh.new()
@@ -669,95 +619,19 @@ func _build_pier_angler() -> void:
 	rod.material_override = _make_toon_mat(Color(0.58, 0.36, 0.20), Color(0.34, 0.26, 0.48), 0.08)
 	hero.add_child(rod)
 
-func _build_frontier_shop() -> void:
-	var shop := Node3D.new()
-	shop.name = "FrontierBaitOutpost"
-	shop.position = Vector3(9.8, _terrain_height(9.8, -3.2), -3.2)
-	add_child(shop)
-
-	# Fundação de alvenaria e arenito integrada ao solo
-	var base_st := SurfaceTool.new()
-	base_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_add_tapered_prism(base_st, Vector3(0.0, 0.14, 0.0), 2.55, 2.38, 0.28, 8, Color(0.78, 0.62, 0.50), Color(0.86, 0.72, 0.58), PI * 0.125)
-	base_st.generate_normals()
-	var base_mi := MeshInstance3D.new()
-	base_mi.mesh = base_st.commit()
-	base_mi.material_override = _make_toon_mat(Color.WHITE, Color(0.34, 0.30, 0.56), 0.22, 0.0, false, 3)
-	shop.add_child(base_mi)
-
-	# Corpo principal em madeira marrom quente e vigas de canto nítidas
-	_add_box_beveled(shop, Vector3(0.0, 1.28, -0.35), Vector3(3.35, 2.02, 1.95), Color(0.68, 0.48, 0.32), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
-	_add_box_beveled(shop, Vector3(-1.62, 1.32, 0.62), Vector3(0.18, 2.08, 0.18), Color(0.44, 0.28, 0.18), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
-	_add_box_beveled(shop, Vector3( 1.62, 1.32, 0.62), Vector3(0.18, 2.08, 0.18), Color(0.44, 0.28, 0.18), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
-
-	# Platibanda western escalonada em 3 degraus (silhueta Wild Arms 2)
-	_add_box_beveled(shop, Vector3(0.0, 2.52, 0.54), Vector3(3.58, 0.52, 0.22), Color(0.74, 0.53, 0.34), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
-	_add_box_beveled(shop, Vector3(0.0, 2.94, 0.54), Vector3(2.42, 0.36, 0.22), Color(0.78, 0.57, 0.38), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
-	_add_box_beveled(shop, Vector3(0.0, 3.24, 0.54), Vector3(1.26, 0.24, 0.22), Color(0.84, 0.64, 0.42), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
-	_add_box_beveled(shop, Vector3(0.0, 3.38, 0.54), Vector3(1.36, 0.08, 0.26), Color(0.44, 0.26, 0.16), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
-
-	# Letreiro frontal legível com moldura de latão + emblema
-	_add_box_beveled(shop, Vector3(0.0, 2.66, 0.68), Vector3(2.22, 0.48, 0.07), Color(0.84, 0.66, 0.28))
-	_add_box_beveled(shop, Vector3(0.0, 2.66, 0.70), Vector3(2.08, 0.38, 0.06), Color(0.24, 0.16, 0.14))
-	var sign_lbl: Label3D = Label3D.new()
-	sign_lbl.text = "ISCAS • FILGAIA"
-	sign_lbl.position = Vector3(0.0, 2.66, 0.745)
-	sign_lbl.pixel_size = 0.0065
-	sign_lbl.font_size = 42
-	sign_lbl.outline_size = 6
-	sign_lbl.modulate = Color(0.98, 0.90, 0.68)
-	sign_lbl.outline_modulate = Color(0.16, 0.10, 0.08)
-	shop.add_child(sign_lbl)
-	_add_box_beveled(shop, Vector3(0.0, 3.16, 0.68), Vector3(0.36, 0.16, 0.06), Color(0.86, 0.68, 0.30))
-
-	# Telhado inclinado
-	_add_box_beveled(shop, Vector3(0.0, 2.40, -0.42), Vector3(3.82, 0.15, 2.38), Color(0.68, 0.30, 0.26), Vector3(-10.0, 0.0, 0.0), Color(0.34, 0.30, 0.56), 2)
-
-	# Toldo de lona listrada apoiado em braços de madeira
-	var awning_mat := _make_toon_mat(Color(1.02, 1.0, 0.98), Color(0.38, 0.32, 0.56), 0.18, 0.045)
-	if _tex_awning != null:
-		awning_mat.set_shader_parameter("albedo_tex", _tex_awning)
-		awning_mat.set_shader_parameter("use_texture", true)
-		awning_mat.set_shader_parameter("use_triplanar", true)
-		awning_mat.set_shader_parameter("triplanar_scale", 0.50)
-	var awning_m := BoxMesh.new()
-	awning_m.size = Vector3(3.55, 0.07, 1.15)
-	var awning := MeshInstance3D.new()
-	awning.mesh = awning_m
-	awning.position = Vector3(0.0, 2.02, 1.12)
-	awning.rotation_degrees = Vector3(16.0, 0.0, 0.0)
-	awning.material_override = awning_mat
-	shop.add_child(awning)
-	for ax in [-1.62, 1.62]:
-		_add_box_beveled(shop, Vector3(ax, 1.84, 1.12), Vector3(0.09, 0.09, 1.12), Color(0.42, 0.26, 0.16), Vector3(16.0, 0.0, 0.0), Color(0.34, 0.30, 0.56), 1)
-
-	# Balcão limpo de madeira
-	_add_box_beveled(shop, Vector3(0.58, 0.66, 0.76), Vector3(1.90, 0.76, 0.44), Color(0.56, 0.37, 0.22), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
-	_add_box_beveled(shop, Vector3(0.58, 1.07, 0.78), Vector3(2.05, 0.08, 0.54), Color(0.74, 0.54, 0.34), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
-
-	# Janela com moldura em cruz e luz interna quente
-	var win_mat := StandardMaterial3D.new()
-	win_mat.albedo_color = Color(1.0, 0.86, 0.52)
-	win_mat.emission_enabled = true
-	win_mat.emission = Color(0.96, 0.74, 0.32)
-	win_mat.emission_energy_multiplier = 1.10
-	_add_box_beveled(shop, Vector3(-0.92, 1.38, 0.62), Vector3(0.96, 0.98, 0.07), Color(0.42, 0.26, 0.16), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
-	var win_bm := BoxMesh.new()
-	win_bm.size = Vector3(0.82, 0.84, 0.08)
-	var win_mi := MeshInstance3D.new()
-	win_mi.mesh = win_bm
-	win_mi.position = Vector3(-0.92, 1.38, 0.63)
-	win_mi.material_override = win_mat
-	shop.add_child(win_mi)
-	_add_box_beveled(shop, Vector3(-0.92, 1.38, 0.675), Vector3(0.05, 0.84, 0.03), Color(0.42, 0.26, 0.16), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
-	_add_box_beveled(shop, Vector3(-0.92, 1.38, 0.675), Vector3(0.82, 0.05, 0.03), Color(0.42, 0.26, 0.16), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
-
-	_shop_lantern_light = OmniLight3D.new()
-	_shop_lantern_light.position = Vector3(0.0, 1.92, 1.45)
-	_shop_lantern_light.light_color = Color(1.0, 0.80, 0.44)
-	_shop_lantern_light.light_energy = 0.35
-	_shop_lantern_light.omni_range = 7.0
-	shop.add_child(_shop_lantern_light)
+func _spawn_bait_shop_scene() -> void:
+	var inst: Node = BaitShopScene.instantiate()
+	_bait_shop = inst as BaitShopScript
+	if _bait_shop == null:
+		return
+	_bait_shop.configure_shared_resources(_toon_shader, _wc_paper_tex, _wc_wash_tex, _tex_wood, _tex_shingles, _tex_stone, _tex_awning)
+	_bait_shop.watercolor_wash_strength = watercolor_wash_strength
+	_bait_shop.watercolor_paper_strength = watercolor_paper_strength
+	_bait_shop.pigment_edge_strength = pigment_edge_strength
+	_bait_shop.hatch_strength = hatch_strength
+	_bait_shop.position = Vector3(9.8, _terrain_height(9.8, -3.2), -3.2)
+	add_child(_bait_shop)
+	_shop_lantern_light = _bait_shop.get_lantern_light()
 
 func _spawn_player_house_scene() -> void:
 	var inst: Node = PlayerHouseScene.instantiate()
@@ -987,6 +861,7 @@ func _setup_gameplay_systems() -> void:
 	_camp.name = "CampLandmarks"
 	add_child(_camp)
 	_camp.setup(_toon_shader, terrain_cb, _tex_wood, _tex_stone, _tex_shingles, _tex_awning, _tex_ruin, _wc_paper_tex, _wc_wash_tex)
+	_camp.set_watercolor_params(watercolor_wash_strength, watercolor_paper_strength, pigment_edge_strength, hatch_strength)
 
 	_player = PlayerCtrlScript.new() as PlayerController
 	_player.name = "PlayableAngler"
