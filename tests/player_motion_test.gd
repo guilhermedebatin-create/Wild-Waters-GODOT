@@ -45,6 +45,33 @@ func _run() -> void:
 	blocked.update_on_boat(1.0 / 60.0, Vector3(1.0, 0.6, 2.0), 0.5)
 	_check(blocked.pos.is_equal_approx(Vector3(1.0, 0.6, 2.0)), "Boat seating should follow the seat")
 	blocked.free()
+
+	var visual := _make_player()
+	visual.set_view_yaw(0.0)
+	for direction in range(8):
+		visual.yaw = direction * PI / 4.0
+		visual.update_on_foot(1.0 / 60.0, Vector3.ZERO, false, true)
+		_check(visual.hero_sprite.frame_coords.y == direction, "Each heading must select its own sprite row")
+	visual.set_rod_equipped(true)
+	visual.set_fishing_state(FishingSystem.State.CHARGING)
+	visual.update_on_foot(1.0 / 60.0, Vector3.ZERO, false, true)
+	_check(visual.hero_sprite.frame_coords.x == 12, "Charging must use the charge artwork")
+	visual.rod_cast_anim = 1.0
+	visual.update_on_foot(1.0 / 60.0, Vector3.ZERO, false, true)
+	_check(visual.hero_sprite.frame_coords.x == 13, "Casting must use the swing artwork")
+	visual.rod_cast_anim = 0.0
+	visual.is_reeling_anim = true
+	visual.update_on_foot(1.0 / 60.0, Vector3.ZERO, false, true)
+	_check(visual.hero_sprite.frame_coords.x >= 15 and visual.hero_sprite.frame_coords.x <= 17, "Reeling must use a reel frame")
+	visual.is_reeling_anim = false
+	visual.set_rod_equipped(false)
+	visual.play_interaction()
+	visual.update_on_foot(1.0 / 60.0, Vector3.ZERO, false, true)
+	_check(visual.hero_sprite.frame_coords.x == 27, "Interaction must start with a gesture")
+	visual.is_on_boat = true
+	visual.update_on_boat(1.0 / 60.0, Vector3.ZERO, 0.0)
+	_check(visual.hero_sprite.frame_coords.x == 29, "Boat interaction must use seated artwork")
+	visual.free()
 	if failures == 0:
 		print("Player motion tests passed")
 	quit(1 if failures > 0 else 0)

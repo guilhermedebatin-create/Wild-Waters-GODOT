@@ -3003,6 +3003,8 @@ func _handle_interact_key() -> void:
 		return
 	var ctx: Dictionary = _get_context_action()
 	var act: String = str(ctx.get("action", ""))
+	if not act.is_empty():
+		_player.play_interaction()
 	if act == "BOARD":
 		_player.is_on_boat = true
 		_player.update_on_boat(0.016, _boat_ctrl.get_seat_world_position(), _boat_ctrl.yaw + PI)
@@ -3630,6 +3632,9 @@ func _process(delta: float) -> void:
 			_boat_ctrl.update_boat(delta, _time_elapsed, false, 0.0, 0.0)
 	else:
 		if _player != null and _boat_ctrl != null:
+			_player.set_view_yaw(_cam_yaw)
+			if _fishing != null:
+				_player.set_fishing_state(_fishing.current_state)
 			if _player.is_on_boat:
 				var throt: float = 0.0
 				var steer: float = 0.0
