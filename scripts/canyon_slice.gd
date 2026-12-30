@@ -192,6 +192,9 @@ var _catch_reveal_left := 0.0
 var _catch_reveal_duration := 1.05
 var _capture_cam_orbit := 0.0
 var _water_fight_focus := 0.0
+var _cast_slow_active := false
+var _cast_previous_time_scale := 1.0
+var _cast_slow_generation := 0
 var _catch_reveal_info: Dictionary = {}
 var _catch_reveal_holder: Node3D
 var _catch_reveal_spray: CPUParticles3D
@@ -1357,6 +1360,7 @@ func _setup_gameplay_systems() -> void:
 		_load_audio_opt("ark_gear_1.ogg")
 	)
 	_fishing.fish_caught.connect(_on_fish_caught)
+	_fishing.state_changed.connect(_on_fishing_state_changed)
 	_fishing.battle_feedback.connect(_on_battle_feedback)
 	_fishing.rank_up.connect(_on_rank_up)
 	_fishing.order_completed.connect(_on_order_completed)
@@ -1364,6 +1368,32 @@ func _setup_gameplay_systems() -> void:
 	_fishing.milestone_unlocked.connect(_on_milestone_unlocked)
 	_fishing.float_text_requested.connect(_on_float_text_requested)
 	_fishing.vignette_flash_requested.connect(_on_vignette_flash_requested)
+
+func _on_fishing_state_changed(state_name: String) -> void:
+	if state_name == "CAST_FLIGHT" and _fishing != null and not _free_cam_mode and not _cinematic_active:
+		var flight := _fishing.get_cast_flight_snapshot()
+		if FishingMotion.use_cast_slowdown(float(flight["distance"])) and not _cast_slow_active:
+			_cast_previous_time_scale = Engine.time_scale
+			_cast_slow_active = true
+			_cast_slow_generation += 1
+			Engine.time_scale = _cast_previous_time_scale * 0.68
+			# Limite em tempo real para restaurar mesmo se a cena for pausada.
+			var generation := _cast_slow_generation
+			get_tree().create_timer(2.0, true, false, true).timeout.connect(func() -> void:
+				if generation == _cast_slow_generation:
+					_end_cast_slowdown()
+			)
+	elif state_name != "CAST_WINDUP":
+		_end_cast_slowdown()
+
+func _end_cast_slowdown() -> void:
+	if _cast_slow_active:
+		Engine.time_scale = _cast_previous_time_scale
+		_cast_slow_active = false
+		_cast_slow_generation += 1
+
+func _exit_tree() -> void:
+	_end_cast_slowdown()
 
 func _make_weather_particles(amt: int, col: Color, drop_size: Vector3, box_ext: Vector3, grav: Vector3, life: float, vel_min: float, vel_max: float) -> CPUParticles3D:
 	var em := CPUParticles3D.new()
@@ -3833,9 +3863,17 @@ func _process(delta: float) -> void:
 				_player.is_reeling_anim = in_battle and reel_hold and not _fishing.battle_is_relieving
 				var effective_yaw := _cam_yaw + _battle_cam_yaw_offset
 				_fishing.set_battle_screen_right(Vector3(cos(effective_yaw), 0.0, -sin(effective_yaw)))
+				if _boat_ctrl != null:
+					_fishing.set_boat_collision(_boat_ctrl.pos, _boat_ctrl.yaw)
 				_fishing.update_system(delta, _time_elapsed, _player.rod_tip.global_position, _player.is_fishing_equipped, reel_hold, tilt_in)
 
 			var follow_target: Vector3 = _cinematic_target if _cinematic_active else (_player.pos + Vector3(0.0, 1.35, 0.0))
+			if _fishing != null and _cast_slow_active and not modal_open:
+				var flight := _fishing.get_cast_flight_snapshot()
+				if bool(flight["active"]):
+					var progress := float(flight["progress"])
+					var weight := smoothstep(0.0, 0.22, progress)
+					follow_target = follow_target.lerp(flight["position"], weight * 0.88)
 			if in_battle and not _cinematic_active and _fishing != null:
 				follow_target = (_player.pos + Vector3.UP * 0.9).lerp(_fishing.get_battle_fish_position(), 0.46)
 			_cam_target = _cam_target.lerp(follow_target, minf(1.0, delta * (4.2 if _cinematic_active else 8.5)))

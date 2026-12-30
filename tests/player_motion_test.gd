@@ -65,16 +65,18 @@ func _run() -> void:
 	visual.is_reeling_anim = true
 	for i in range(30):
 		visual.update_on_foot(1.0 / 60.0, Vector3.ZERO, false, true)
-	_check(visual.hero_sprite.texture == PlayerController.FISHING_ATLAS, "Battle must use the fishing artwork")
-	_check(visual.hero_sprite.hframes == 8 and visual.hero_sprite.vframes == 16, "Fishing artwork must support standing and seated directions")
+	_check(visual.hero_sprite.texture == PlayerController.FIGHT_ATLAS, "Right pull must use the new fight artwork")
+	_check(visual.hero_sprite.hframes == 8 and visual.hero_sprite.vframes == 32, "Fight artwork must support all directional sequences")
+	_check(visual.hero_sprite.frame_coords.y >= 8 and visual.hero_sprite.frame_coords.y < 16, "Right pull must select its sequence")
 	_check(visual._fishing_lean > 0.9, "Right input must lean right smoothly")
 	visual.rod_tilt = -1.0
 	for i in range(30):
 		visual.update_on_foot(1.0 / 60.0, Vector3.ZERO, false, true)
 	_check(visual._fishing_lean < -0.9, "Left input must reverse the lean")
+	_check(visual.hero_sprite.frame_coords.y < 8, "Left pull must select its sequence")
 	visual.is_on_boat = true
 	visual.update_on_boat(1.0 / 60.0, Vector3.ZERO, 0.0)
-	_check(visual.hero_sprite.frame_coords.y >= 8, "Boat battle must use seated artwork")
+	_check(visual.hero_sprite.texture == PlayerController.BOAT_FIGHT_ATLAS, "Boat battle must use seated artwork")
 	visual.is_reeling_anim = false
 	visual.is_on_boat = false
 	visual.set_fishing_state(FishingSystem.State.IDLE)

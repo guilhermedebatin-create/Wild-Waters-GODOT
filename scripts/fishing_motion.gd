@@ -50,6 +50,18 @@ static func cast_arc(start: Vector3, end: Vector3, t: float, power: float) -> Ve
 	var height := clampf(start.distance_to(end) * 0.17 + power * 0.65, 0.65, 4.0)
 	return start.lerp(end, u) + Vector3.UP * (4.0 * u * (1.0 - u) * height)
 
+static func cast_range_multiplier(lure_id: String) -> float:
+	return {"popper": 0.92, "minnow": 1.0, "jigger": 1.05, "rune": 1.10,
+		"silk_veil": 0.90, "bright_rapids": 1.04, "bronze_bell": 1.02}.get(lure_id, 1.0)
+
+static func aim_band(distance: float, max_range: float, water: bool) -> String:
+	if not water or distance < 2.0 or distance > max_range:
+		return "RED"
+	return "YELLOW" if distance >= max_range * 0.78 else "GREEN"
+
+static func use_cast_slowdown(distance: float) -> bool:
+	return distance > 6.0
+
 static func screen_separation(focus: Vector3, yaw: float, pitch: float, distance: float, player: Vector3, fish: Vector3) -> float:
 	return absf(_screen_point(focus, yaw, pitch, distance, player).x - _screen_point(focus, yaw, pitch, distance, fish).x)
 

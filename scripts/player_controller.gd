@@ -6,6 +6,8 @@ signal step_sfx_requested(on_wood: bool)
 const HERO_ATLAS := preload("res://assets/characters/angler_directions.png")
 const FISHING_ATLAS := preload("res://assets/characters/angler_fishing.png")
 const ACTION_ATLAS := preload("res://assets/characters/angler_actions.png")
+const FIGHT_ATLAS := preload("res://assets/characters/angler_fight.png")
+const BOAT_FIGHT_ATLAS := preload("res://assets/characters/angler_boat_fight.png")
 const FlexibleRod := preload("res://scripts/flexible_rod.gd")
 const FRAME_COUNT := 32
 const DIRECTION_COUNT := 8
@@ -39,6 +41,8 @@ var _reel_motion := 0.0
 var _reel_phase := 0.0
 var _catch_pose_left := 0.0
 var _catch_pose_duration := 1.05
+var _hook_pose_left := 0.0
+var _fight_anim_phase := 0.0
 var _interaction_left := 0.0
 var _view_yaw := 0.0
 var _fishing_state: int = 0
@@ -70,6 +74,9 @@ func set_view_yaw(camera_yaw: float) -> void:
 	_view_yaw = camera_yaw
 
 func set_fishing_state(state: int) -> void:
+	if state == FishingSystem.State.BATTLE and _fishing_state != state:
+		_hook_pose_left = 0.46
+		_fight_anim_phase = 0.0
 	_fishing_state = state
 
 func set_fishing_load(tension: float) -> void:
@@ -189,6 +196,7 @@ func _update_visual(delta: float, distance: float, sprinting: bool) -> void:
 	_visual_time += delta
 	_interaction_left = maxf(0.0, _interaction_left - delta)
 	_catch_pose_left = maxf(0.0, _catch_pose_left - delta)
+	_hook_pose_left = maxf(0.0, _hook_pose_left - delta)
 	var relative := wrapf(yaw - _view_yaw, -PI, PI)
 	var direction := posmod(roundi(relative / (PI / 4.0)), DIRECTION_COUNT)
 	var pose := 0
@@ -233,6 +241,23 @@ func _update_visual(delta: float, distance: float, sprinting: bool) -> void:
 			hero_sprite.hframes = 8
 			hero_sprite.vframes = 32
 		hero_sprite.frame_coords = Vector2i(action_frame, action_row)
+	elif use_fishing_atlas and _fishing_state == FishingSystem.State.BATTLE and (absf(rod_tilt) > 0.3 or _hook_pose_left > 0.0 or not is_reeling_anim):
+		# Quatro sequências desenhadas em oito direções, inclusive sentado.
+		_fight_anim_phase = fmod(_fight_anim_phase + delta * 3.0, 1.0)
+		var sequence := 3
+		var frame := mini(7, floori(_fight_anim_phase * 8.0))
+		if _hook_pose_left > 0.0:
+			sequence = 2
+			frame = clampi(floori((1.0 - _hook_pose_left / 0.46) * 8.0), 0, 7)
+		elif absf(rod_tilt) > 0.3:
+			sequence = 0 if rod_tilt < 0.0 else 1
+		var atlas := BOAT_FIGHT_ATLAS if is_on_boat else FIGHT_ATLAS
+		if hero_sprite.texture != atlas:
+			hero_sprite.frame = 0
+			hero_sprite.texture = atlas
+			hero_sprite.hframes = 8
+			hero_sprite.vframes = 32
+		hero_sprite.frame_coords = Vector2i(frame, sequence * 8 + direction)
 	elif use_fishing_atlas:
 		_reel_phase = fmod(_reel_phase + delta * 1.75 * TAU * _reel_motion, TAU)
 		if hero_sprite.texture != FISHING_ATLAS:
