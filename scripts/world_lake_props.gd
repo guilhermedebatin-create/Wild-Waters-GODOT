@@ -1,0 +1,610 @@
+extends Node3D
+class_name WorldLakeProps
+
+signal golem_awakened()
+signal cinematic_focus_requested(target_pos: Vector3, active: bool)
+signal collectible_picked(kind: String, label: String, count_now: int, max_count: int)
+
+const WATERFALL_POS: Vector3 = Vector3(-6.5, 0.08, -21.8)
+const SOUTH_PORTAL_POS: Vector3 = Vector3(-9.0, 0.08, 17.5)
+const LEVER_POS: Vector3 = Vector3(-16.2, 0.35, -12.6)
+const GOLEM_POS: Vector3 = Vector3(-18.8, -1.75, -15.8)
+
+enum GolemState {
+	SLEEPING,
+	WAKING,
+	AWAKE,
+}
+
+var golem_state: int = GolemState.SLEEPING
+var _golem_timer: float = 0.0
+
+var planks_collected: int = 0
+var total_planks: int = 6
+var fragments_collected: int = 0
+var total_fragments: int = 10
+
+var _toon_shader: Shader
+var _waterfall_shader: Shader
+var _tex_ruin: Texture2D
+var _tex_cliff: Texture2D
+var _tex_wood: Texture2D
+var _wave_fn: Callable
+
+var _lever_arm: Node3D
+var _lever_rune_mat: StandardMaterial3D
+var _golem_root: Node3D
+var _golem_head: Node3D
+var _golem_arm_l: Node3D
+var _golem_arm_r: Node3D
+var _golem_eye_mat: StandardMaterial3D
+var _golem_splash: CPUParticles3D
+
+var _sfx_gear: AudioStreamPlayer3D
+var _sfx_splash: AudioStreamPlayer3D
+var _sfx_crystal: AudioStreamPlayer
+var _sfx_pickup: AudioStreamPlayer
+
+var _plank_nodes: Array = [] # {node, pos, collected}
+var _frag_nodes: Array = []  # {node, ring, name, pos, collected}
+var _lilypads: Array = []
+var _seaweeds: Array = []
+var _ambient_fish: Array = []
+var _birds: Array = []
+
+var _nav_obstacles: Array = [] # Array of {x, z, r} for boat collisions
+
+func setup(
+	toon_shader: Shader,
+	waterfall_shader: Shader,
+	tex_ruin: Texture2D,
+	tex_cliff: Texture2D,
+	tex_wood: Texture2D,
+	wave_fn: Callable,
+	gear_stream: AudioStream,
+	splash_stream: AudioStream,
+	crystal_stream: AudioStream,
+	pickup_stream: AudioStream,
+	waterfall_stream: AudioStream
+) -> void:
+	_toon_shader = toon_shader
+	_waterfall_shader = waterfall_shader
+	_tex_ruin = tex_ruin
+	_tex_cliff = tex_cliff
+	_tex_wood = tex_wood
+	_wave_fn = wave_fn
+
+	_sfx_crystal = _make_2d_sfx(crystal_stream, -7.0)
+	_sfx_pickup = _make_2d_sfx(pickup_stream, -8.0)
+
+	_build_submerged_ruins()
+	_build_south_portal()
+	_build_waterfall(waterfall_stream)
+	_build_lever_and_golem(gear_stream, splash_stream)
+	_build_floating_planks()
+	_build_past_fragments()
+	_build_ambient_life()
+
+func get_boat_obstacles() -> Array:
+	return _nav_obstacles
+
+func _make_2d_sfx(stream: AudioStream, vol: float) -> AudioStreamPlayer:
+	var p: AudioStreamPlayer = AudioStreamPlayer.new()
+	if stream != null:
+		p.stream = stream
+	p.volume_db = vol
+	add_child(p)
+	return p
+
+func _make_mat(col: Color, tex: Texture2D = null, tri_scale: float = 0.45) -> ShaderMaterial:
+	var m: ShaderMaterial = ShaderMaterial.new()
+	m.shader = _toon_shader
+	m.set_shader_parameter("shadow_tint", Color(0.34, 0.30, 0.54, 1.0))
+	m.set_shader_parameter("hatch_strength", 0.24)
+	if tex != null:
+		m.set_shader_parameter("albedo_tex", tex)
+		m.set_shader_parameter("use_texture", true)
+		m.set_shader_parameter("use_triplanar", true)
+		m.set_shader_parameter("triplanar_scale", tri_scale)
+		m.set_shader_parameter("base_color", col)
+	else:
+		m.set_shader_parameter("use_texture", false)
+		m.set_shader_parameter("base_color", col)
+	return m
+
+func _add_box(parent: Node3D, p: Vector3, sz: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var bm: BoxMesh = BoxMesh.new()
+	bm.size = sz
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = p
+	mi.rotation_degrees = rot_deg
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	parent.add_child(mi)
+	return mi
+
+func _add_cyl(parent: Node3D, p: Vector3, rt: float, rb: float, h: float, segs: int, mat: Material, rot_deg: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var cm: CylinderMesh = CylinderMesh.new()
+	cm.top_radius = rt
+	cm.bottom_radius = rb
+	cm.height = h
+	cm.radial_segments = segs
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.mesh = cm
+	mi.material_override = mat
+	mi.position = p
+	mi.rotation_degrees = rot_deg
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	parent.add_child(mi)
+	return mi
+
+func _build_submerged_ruins() -> void:
+	var m_ruin: ShaderMaterial = _make_mat(Color.WHITE, _tex_ruin, 0.42)
+	var m_moss: ShaderMaterial = _make_mat(Color(0.32, 0.50, 0.36))
+
+	# Sunken ancient staircase descending into the central abyss (-10.2, -3.0)
+	var stair_root: Node3D = Node3D.new()
+	stair_root.position = Vector3(-10.2, -0.35, -3.2)
+	stair_root.rotation_degrees.y = 22.0
+	add_child(stair_root)
+	for i in range(6):
+		_add_box(stair_root, Vector3(0.0, -float(i) * 0.34, float(i) * 0.72), Vector3(3.4, 0.38, 0.85), m_ruin)
+	# Flanking fallen columns
+	_add_cyl(stair_root, Vector3(-2.1, -0.2, 0.8), 0.48, 0.55, 2.2, 8, m_ruin, Vector3(12.0, 0.0, -18.0))
+	_add_cyl(stair_root, Vector3( 2.2, -0.8, 1.4), 0.44, 0.52, 2.6, 8, m_ruin, Vector3(72.0, 15.0, 10.0))
+
+	# Broken hydraulic aqueduct arch at (-15.5, 4.5)
+	var arch: Node3D = Node3D.new()
+	arch.position = Vector3(-15.5, 0.08, 4.8)
+	arch.rotation_degrees.y = -34.0
+	add_child(arch)
+	_add_cyl(arch, Vector3(-2.4, 0.35, 0.0), 0.55, 0.72, 3.8, 6, m_ruin)
+	_add_cyl(arch, Vector3( 2.4, 0.05, 0.0), 0.55, 0.72, 3.2, 6, m_ruin, Vector3(0.0, 0.0, 8.0))
+	_add_box(arch, Vector3(-0.7, 2.25, 0.0), Vector3(4.1, 0.65, 1.15), m_ruin, Vector3(0.0, 0.0, -4.0))
+	_add_box(arch, Vector3(-1.4, 2.62, 0.0), Vector3(2.2, 0.16, 1.05), m_moss)
+	_nav_obstacles.append({"x": -15.5 - 2.0, "z": 4.8 - 1.3, "r": 1.3})
+	_nav_obstacles.append({"x": -15.5 + 2.0, "z": 4.8 + 1.3, "r": 1.3})
+
+	# Tilted ruin column cluster in deep west (-21.0, -3.5)
+	var west_ruin: Node3D = Node3D.new()
+	west_ruin.position = Vector3(-21.0, 0.08, -3.5)
+	add_child(west_ruin)
+	_add_cyl(west_ruin, Vector3(0.0, 0.35, 0.0), 0.62, 0.80, 4.2, 6, m_ruin, Vector3(8.0, 0.0, 14.0))
+	_nav_obstacles.append({"x": -21.0, "z": -3.5, "r": 1.45})
+
+func _build_south_portal() -> void:
+	var root: Node3D = Node3D.new()
+	root.name = "SouthPassagePortal"
+	root.position = SOUTH_PORTAL_POS
+	add_child(root)
+
+	var m_ruin: ShaderMaterial = _make_mat(Color.WHITE, _tex_ruin, 0.40)
+	var m_cliff: ShaderMaterial = _make_mat(Color(0.95, 0.88, 0.82), _tex_cliff, 0.25)
+	var rune_mat: StandardMaterial3D = StandardMaterial3D.new()
+	rune_mat.albedo_color = Color(0.24, 0.94, 0.88)
+	rune_mat.emission_enabled = true
+	rune_mat.emission = Color(0.20, 0.92, 0.88)
+	rune_mat.emission_energy_multiplier = 1.65
+
+	for side in [-1.0, 1.0]:
+		var px: float = side * 3.1
+		_add_box(root, Vector3(px, -0.45, 0.0), Vector3(2.2, 1.6, 2.2), m_cliff)
+		_add_cyl(root, Vector3(px, 1.45, 0.0), 0.72, 0.92, 3.8, 6, m_ruin)
+		_add_box(root, Vector3(px, 3.45, 0.0), Vector3(1.85, 0.48, 1.85), m_ruin)
+		_add_cyl(root, Vector3(px, 2.55, 0.0), 0.78, 0.78, 0.18, 6, rune_mat)
+		_nav_obstacles.append({"x": SOUTH_PORTAL_POS.x + px, "z": SOUTH_PORTAL_POS.z, "r": 1.55})
+
+	# Broken lintel overhang on each pillar
+	_add_box(root, Vector3(-2.1, 3.85, 0.0), Vector3(2.3, 0.55, 1.35), m_ruin, Vector3(0.0, 0.0, -7.0))
+	_add_box(root, Vector3( 2.2, 3.80, 0.0), Vector3(2.1, 0.55, 1.35), m_ruin, Vector3(0.0, 0.0,  9.0))
+
+func _build_waterfall(waterfall_stream: AudioStream) -> void:
+	var root: Node3D = Node3D.new()
+	root.name = "NorthernWaterfall"
+	root.position = WATERFALL_POS
+	add_child(root)
+
+	var m_cliff: ShaderMaterial = _make_mat(Color.WHITE, _tex_cliff, 0.16)
+	var m_ruin: ShaderMaterial = _make_mat(Color.WHITE, _tex_ruin, 0.42)
+
+	# Flank cliff buttresses & ancient stone spillway channel
+	_add_box(root, Vector3(-4.2, 3.8, -1.5), Vector3(4.2, 9.5, 4.4), m_cliff, Vector3(0.0, 12.0, -4.0))
+	_add_box(root, Vector3( 4.2, 3.8, -1.5), Vector3(4.2, 9.5, 4.4), m_cliff, Vector3(0.0, -14.0, 4.0))
+	_add_box(root, Vector3( 0.0, 4.5, -2.6), Vector3(5.6, 10.2, 2.4), m_cliff)
+	_add_box(root, Vector3(-2.35, 4.2, -0.9), Vector3(0.85, 8.8, 1.6), m_ruin)
+	_add_box(root, Vector3( 2.35, 4.2, -0.9), Vector3(0.85, 8.8, 1.6), m_ruin)
+
+	# Flow-mapped waterfall curtain
+	var wf_mat: ShaderMaterial = ShaderMaterial.new()
+	wf_mat.shader = _waterfall_shader
+
+	var qm: PlaneMesh = PlaneMesh.new()
+	qm.size = Vector2(3.8, 9.6)
+	qm.subdivide_width = 16
+	qm.subdivide_depth = 28
+	var sheet: MeshInstance3D = MeshInstance3D.new()
+	sheet.mesh = qm
+	sheet.material_override = wf_mat
+	sheet.position = Vector3(0.0, 4.2, -0.75)
+	sheet.rotation_degrees.x = 84.0
+	sheet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(sheet)
+
+	# Base foam & mist particle burst
+	var mist: CPUParticles3D = CPUParticles3D.new()
+	mist.position = Vector3(0.0, 0.25, 0.45)
+	mist.amount = 42
+	mist.lifetime = 1.25
+	var sm: SphereMesh = SphereMesh.new()
+	sm.radius = 0.28
+	sm.height = 0.22
+	var mm: StandardMaterial3D = StandardMaterial3D.new()
+	mm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mm.albedo_color = Color(0.92, 0.98, 0.96, 0.65)
+	mm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sm.material = mm
+	mist.mesh = sm
+	mist.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	mist.emission_box_extents = Vector3(1.8, 0.2, 0.7)
+	mist.direction = Vector3(0.0, 1.0, 0.6)
+	mist.spread = 48.0
+	mist.initial_velocity_min = 1.2
+	mist.initial_velocity_max = 2.6
+	mist.gravity = Vector3(0.0, -3.2, 0.0)
+	mist.scale_amount_min = 0.65
+	mist.scale_amount_max = 1.65
+	root.add_child(mist)
+
+	if waterfall_stream != null:
+		if "loop" in waterfall_stream:
+			waterfall_stream.set("loop", true)
+		var asp: AudioStreamPlayer3D = AudioStreamPlayer3D.new()
+		asp.stream = waterfall_stream
+		asp.volume_db = -9.0
+		asp.max_distance = 28.0
+		asp.autoplay = true
+		root.add_child(asp)
+
+	_nav_obstacles.append({"x": WATERFALL_POS.x - 3.8, "z": WATERFALL_POS.z - 1.2, "r": 2.1})
+	_nav_obstacles.append({"x": WATERFALL_POS.x + 3.8, "z": WATERFALL_POS.z - 1.2, "r": 2.1})
+
+func _build_lever_and_golem(gear_stream: AudioStream, splash_stream: AudioStream) -> void:
+	var m_ruin: ShaderMaterial = _make_mat(Color.WHITE, _tex_ruin, 0.44)
+	var m_brass: ShaderMaterial = _make_mat(Color(0.84, 0.66, 0.28))
+	var m_steel: ShaderMaterial = _make_mat(Color(0.46, 0.50, 0.56))
+
+	# Lever Stone Platform
+	var lp: Node3D = Node3D.new()
+	lp.name = "AncientLeverPedestal"
+	lp.position = LEVER_POS
+	lp.rotation_degrees.y = 35.0
+	add_child(lp)
+	_add_cyl(lp, Vector3(0.0, -0.55, 0.0), 1.45, 1.85, 1.4, 8, m_ruin)
+	_add_box(lp, Vector3(0.0, 0.35, 0.0), Vector3(0.76, 0.62, 0.58), m_ruin)
+	_add_cyl(lp, Vector3(-0.42, 0.45, 0.0), 0.26, 0.26, 0.10, 8, m_brass, Vector3(0.0, 0.0, 90.0))
+
+	_lever_rune_mat = StandardMaterial3D.new()
+	_lever_rune_mat.albedo_color = Color(0.16, 0.48, 0.48)
+	_lever_rune_mat.emission_enabled = true
+	_lever_rune_mat.emission = Color(0.20, 0.96, 0.90)
+	_lever_rune_mat.emission_energy_multiplier = 0.0
+	_add_box(lp, Vector3(0.0, 0.42, 0.30), Vector3(0.54, 0.12, 0.06), _lever_rune_mat)
+
+	_lever_arm = Node3D.new()
+	_lever_arm.position = Vector3(0.0, 0.62, 0.0)
+	_lever_arm.rotation_degrees.x = 34.0
+	lp.add_child(_lever_arm)
+	_add_cyl(_lever_arm, Vector3(0.0, 0.48, 0.0), 0.05, 0.06, 0.96, 8, m_steel)
+	_add_cyl(_lever_arm, Vector3(0.0, 0.96, 0.0), 0.12, 0.12, 0.14, 8, m_brass)
+
+	_sfx_gear = AudioStreamPlayer3D.new()
+	if gear_stream != null:
+		_sfx_gear.stream = gear_stream
+	_sfx_gear.volume_db = -4.0
+	_sfx_gear.max_distance = 34.0
+	lp.add_child(_sfx_gear)
+
+	_nav_obstacles.append({"x": LEVER_POS.x, "z": LEVER_POS.z, "r": 1.65})
+
+	# Colossal Ancient Golem in the northwestern channel
+	_golem_root = Node3D.new()
+	_golem_root.name = "ColossalLagoonGolem"
+	_golem_root.position = GOLEM_POS
+	_golem_root.rotation_degrees.y = 38.0
+	add_child(_golem_root)
+
+	_add_box(_golem_root, Vector3(0.0, 0.95, 0.0), Vector3(2.25, 2.20, 1.45), m_ruin)
+	_add_box(_golem_root, Vector3(0.0, 1.65, 0.72), Vector3(1.45, 0.95, 0.25), m_brass)
+
+	_golem_eye_mat = StandardMaterial3D.new()
+	_golem_eye_mat.albedo_color = Color(0.18, 0.44, 0.46)
+	_golem_eye_mat.emission_enabled = true
+	_golem_eye_mat.emission = Color(0.24, 0.98, 0.92)
+	_golem_eye_mat.emission_energy_multiplier = 0.0
+	_add_box(_golem_root, Vector3(0.0, 1.55, 0.88), Vector3(0.46, 0.46, 0.16), _golem_eye_mat, Vector3(0.0, 0.0, 45.0))
+
+	_golem_head = Node3D.new()
+	_golem_head.position = Vector3(0.0, 2.35, 0.0)
+	_golem_root.add_child(_golem_head)
+	_add_box(_golem_head, Vector3(0.0, 0.35, 0.0), Vector3(1.10, 0.95, 1.05), m_ruin)
+	_add_box(_golem_head, Vector3(-0.26, 0.42, 0.54), Vector3(0.24, 0.18, 0.10), _golem_eye_mat)
+	_add_box(_golem_head, Vector3( 0.26, 0.42, 0.54), Vector3(0.24, 0.18, 0.10), _golem_eye_mat)
+
+	_golem_arm_l = Node3D.new()
+	_golem_arm_l.position = Vector3(-1.55, 1.75, 0.0)
+	_golem_root.add_child(_golem_arm_l)
+	_add_box(_golem_arm_l, Vector3(0.0, -0.78, 0.0), Vector3(0.74, 1.95, 0.78), m_ruin)
+	_add_box(_golem_arm_l, Vector3(0.0, 0.12, 0.0), Vector3(0.90, 0.46, 0.90), m_brass)
+
+	_golem_arm_r = Node3D.new()
+	_golem_arm_r.position = Vector3(1.55, 1.75, 0.0)
+	_golem_root.add_child(_golem_arm_r)
+	_add_box(_golem_arm_r, Vector3(0.0, -0.78, 0.0), Vector3(0.74, 1.95, 0.78), m_ruin)
+	_add_box(_golem_arm_r, Vector3(0.0, 0.12, 0.0), Vector3(0.90, 0.46, 0.90), m_brass)
+
+	_golem_splash = CPUParticles3D.new()
+	_golem_splash.position = Vector3(GOLEM_POS.x, 0.15, GOLEM_POS.z)
+	_golem_splash.amount = 52
+	_golem_splash.lifetime = 1.4
+	_golem_splash.emitting = false
+	var gsm: SphereMesh = SphereMesh.new()
+	gsm.radius = 0.34
+	gsm.height = 0.26
+	var gmm: StandardMaterial3D = StandardMaterial3D.new()
+	gmm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	gmm.albedo_color = Color(0.92, 0.96, 0.92, 0.78)
+	gmm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	gsm.material = gmm
+	_golem_splash.mesh = gsm
+	_golem_splash.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_golem_splash.emission_box_extents = Vector3(1.8, 0.2, 1.6)
+	_golem_splash.direction = Vector3(0.0, 1.0, 0.0)
+	_golem_splash.spread = 55.0
+	_golem_splash.initial_velocity_min = 2.0
+	_golem_splash.initial_velocity_max = 4.6
+	_golem_splash.gravity = Vector3(0.0, -5.0, 0.0)
+	add_child(_golem_splash)
+
+	_sfx_splash = AudioStreamPlayer3D.new()
+	if splash_stream != null:
+		_sfx_splash.stream = splash_stream
+	_sfx_splash.volume_db = -3.0
+	_sfx_splash.max_distance = 40.0
+	_golem_root.add_child(_sfx_splash)
+
+	_nav_obstacles.append({"x": GOLEM_POS.x, "z": GOLEM_POS.z, "r": 2.45})
+
+func trigger_golem_awakening() -> bool:
+	if golem_state != GolemState.SLEEPING:
+		return false
+	golem_state = GolemState.WAKING
+	_golem_timer = 0.0
+	if _sfx_gear != null:
+		_sfx_gear.play()
+	if _sfx_splash != null:
+		_sfx_splash.play()
+	if _golem_splash != null:
+		_golem_splash.emitting = true
+	emit_signal("cinematic_focus_requested", Vector3(GOLEM_POS.x, 1.4, GOLEM_POS.z), true)
+	return true
+
+func reset_golem() -> void:
+	golem_state = GolemState.SLEEPING
+	_golem_timer = 0.0
+	if _lever_arm != null:
+		_lever_arm.rotation_degrees.x = 34.0
+	if _lever_rune_mat != null:
+		_lever_rune_mat.emission_energy_multiplier = 0.0
+	if _golem_eye_mat != null:
+		_golem_eye_mat.emission_energy_multiplier = 0.0
+	if _golem_root != null:
+		_golem_root.position = GOLEM_POS
+	if _golem_head != null:
+		_golem_head.rotation = Vector3.ZERO
+	if _golem_arm_l != null and _golem_arm_r != null:
+		_golem_arm_l.rotation = Vector3.ZERO
+		_golem_arm_r.rotation = Vector3.ZERO
+	if _golem_splash != null:
+		_golem_splash.emitting = false
+	emit_signal("cinematic_focus_requested", Vector3.ZERO, false)
+
+func _build_floating_planks() -> void:
+	var coords: Array = [
+		Vector2(-2.6, -1.6),
+		Vector2(-3.8,  8.2),
+		Vector2(-7.2, -3.6),
+		Vector2(-10.5, 6.4),
+		Vector2(-5.2, -8.2),
+		Vector2(-13.8, 1.8),
+	]
+	total_planks = coords.size()
+	var m_wood: ShaderMaterial = _make_mat(Color(0.86, 0.64, 0.36), _tex_wood, 0.65)
+	for i in range(coords.size()):
+		var pt: Vector2 = coords[i]
+		var root: Node3D = Node3D.new()
+		root.position = Vector3(pt.x, 0.08, pt.y)
+		root.rotation_degrees.y = float(i) * 42.0
+		add_child(root)
+		_add_box(root, Vector3(0.0, 0.02, 0.0), Vector3(0.95, 0.08, 0.32), m_wood)
+		_add_box(root, Vector3(0.0, 0.07, 0.0), Vector3(0.14, 0.04, 0.36), _make_mat(Color(0.95, 0.80, 0.32)))
+		_plank_nodes.append({"node": root, "pos": Vector3(pt.x, 0.08, pt.y), "phase": float(i) * 1.1, "collected": false})
+
+func _build_past_fragments() -> void:
+	var defs: Array = [
+		{"name": "Quilha de Cedro Fóssil", "x": -2.4, "z": -3.0},
+		{"name": "Tábuas de Casco Reforçado", "x": -4.2, "z": 5.8},
+		{"name": "Bico de Proa em Bronze", "x": -6.8, "z": -7.5},
+		{"name": "Bancada & Leme Articulado", "x": -11.5, "z": 0.4},
+		{"name": "Arcabouço Turbina Bombordo", "x": -3.2, "z": -12.0},
+		{"name": "Arcabouço Turbina Boreste", "x": -12.8, "z": -6.2},
+		{"name": "Rotores de Liga Antiga", "x": -16.5, "z": 1.2},
+		{"name": "Caldeira & Dutos de Pressão", "x": -19.2, "z": 9.2},
+		{"name": "Estabilizadores & Farol de Proa", "x": -9.0, "z": 13.8},
+		{"name": "Núcleo de Éter da Cachoeira", "x": -6.5, "z": -16.5},
+	]
+	total_fragments = defs.size()
+	var m_ring: ShaderMaterial = _make_mat(Color(0.88, 0.68, 0.30))
+	for i in range(defs.size()):
+		var d: Dictionary = defs[i]
+		var root: Node3D = Node3D.new()
+		var p: Vector3 = Vector3(float(d["x"]), 0.72, float(d["z"]))
+		root.position = p
+		add_child(root)
+
+		var crys_mat: StandardMaterial3D = StandardMaterial3D.new()
+		crys_mat.albedo_color = Color(0.28, 0.96, 0.92)
+		crys_mat.emission_enabled = true
+		crys_mat.emission = Color(0.24, 0.95, 0.88)
+		crys_mat.emission_energy_multiplier = 1.9
+		_add_box(root, Vector3.ZERO, Vector3(0.24, 0.50, 0.24), crys_mat, Vector3(14.0, 45.0, 12.0))
+
+		var ring: Node3D = Node3D.new()
+		root.add_child(ring)
+		_add_box(ring, Vector3.ZERO, Vector3(0.54, 0.08, 0.10), m_ring, Vector3(22.0, 0.0, 16.0))
+		_add_box(ring, Vector3.ZERO, Vector3(0.10, 0.08, 0.54), m_ring, Vector3(22.0, 0.0, 16.0))
+
+		_frag_nodes.append({"node": root, "ring": ring, "name": str(d["name"]), "pos": p, "phase": float(i) * 0.9, "collected": false})
+
+func _build_ambient_life() -> void:
+	var m_pad: ShaderMaterial = _make_mat(Color(0.24, 0.56, 0.34))
+	var m_flower: ShaderMaterial = _make_mat(Color(0.95, 0.78, 0.86))
+	var pad_coords: Array = [
+		Vector2(0.8, -4.2), Vector2(1.4, -3.5), Vector2(1.1, 7.5), Vector2(1.9, 8.2),
+		Vector2(-3.2, 13.5), Vector2(-4.0, 14.2), Vector2(-12.2, 12.0),
+	]
+	for i in range(pad_coords.size()):
+		var pt: Vector2 = pad_coords[i]
+		var pad: MeshInstance3D = _add_cyl(self, Vector3(pt.x, 0.09, pt.y), 0.36, 0.36, 0.04, 10, m_pad)
+		if i % 3 == 0:
+			_add_box(pad, Vector3(0.08, 0.05, 0.0), Vector3(0.14, 0.08, 0.14), m_flower, Vector3(0.0, 30.0, 0.0))
+		_lilypads.append({"node": pad, "pos": Vector3(pt.x, 0.09, pt.y), "phase": float(i)})
+
+	# Ambient minnow schools (non-fishable ecosystem life)
+	var m_minnow: ShaderMaterial = _make_mat(Color(0.76, 0.88, 0.90))
+	for s_idx in range(2):
+		var center: Vector3 = Vector3(-3.5, -0.32, 9.5) if s_idx == 0 else Vector3(-13.5, -0.38, -2.5)
+		for j in range(4):
+			var fish: MeshInstance3D = _add_box(self, center, Vector3(0.10, 0.09, 0.32), m_minnow)
+			_ambient_fish.append({"node": fish, "center": center, "ang": float(j) * 1.5 + float(s_idx), "rad": 1.6 + float(j) * 0.35, "spd": 1.1 + float(j) * 0.12})
+
+	# Canyon birds gliding high overhead
+	var m_bird: ShaderMaterial = _make_mat(Color(0.32, 0.24, 0.22))
+	for b_idx in range(2):
+		var broot: Node3D = Node3D.new()
+		broot.position = Vector3(-6.0, 11.5 + float(b_idx) * 2.2, 0.0)
+		add_child(broot)
+		_add_box(broot, Vector3.ZERO, Vector3(0.18, 0.12, 0.52), m_bird)
+		_add_box(broot, Vector3(-0.42, 0.04, 0.0), Vector3(0.76, 0.04, 0.22), m_bird, Vector3(0.0, 0.0, 10.0))
+		_add_box(broot, Vector3( 0.42, 0.04, 0.0), Vector3(0.76, 0.04, 0.22), m_bird, Vector3(0.0, 0.0, -10.0))
+		_birds.append({"node": broot, "ang": float(b_idx) * PI, "rad": 11.0 + float(b_idx) * 4.0, "y": 11.5 + float(b_idx) * 2.4})
+
+func try_collect_nearby_fragment(boat_pos: Vector3) -> bool:
+	for f_raw in _frag_nodes:
+		var f: Dictionary = f_raw
+		if bool(f["collected"]):
+			continue
+		var fp: Vector3 = f["pos"]
+		if Vector2(boat_pos.x - fp.x, boat_pos.z - fp.z).length() < 3.6:
+			f["collected"] = true
+			(f["node"] as Node3D).visible = false
+			fragments_collected += 1
+			if _sfx_crystal != null:
+				_sfx_crystal.play()
+			emit_signal("collectible_picked", "fragment", str(f["name"]), fragments_collected, total_fragments)
+			return true
+	return false
+
+func get_nearest_fragment_prompt(boat_pos: Vector3) -> String:
+	for f_raw in _frag_nodes:
+		var f: Dictionary = f_raw
+		if bool(f["collected"]):
+			continue
+		var fp: Vector3 = f["pos"]
+		if Vector2(boat_pos.x - fp.x, boat_pos.z - fp.z).length() < 3.6:
+			return "[E] Coletar Fragmento: %s (%d/%d)" % [str(f["name"]), fragments_collected, total_fragments]
+	return ""
+
+func update_world(delta: float, elapsed: float, player_pos: Vector3, player_on_boat: bool) -> void:
+	# Floating planks: auto-collect when sailing right over them (or near on foot/boat)
+	for p_raw in _plank_nodes:
+		var p: Dictionary = p_raw
+		if bool(p["collected"]):
+			continue
+		var node: Node3D = p["node"] as Node3D
+		var pos: Vector3 = p["pos"]
+		var wh: float = float(_wave_fn.call(pos.x, pos.z, elapsed))
+		node.position.y = 0.08 + wh
+		node.rotation.z = sin(elapsed * 2.1 + float(p["phase"])) * 0.08
+		if player_on_boat and Vector2(player_pos.x - pos.x, player_pos.z - pos.z).length() < 2.25:
+			p["collected"] = true
+			node.visible = false
+			planks_collected += 1
+			if _sfx_pickup != null:
+				_sfx_pickup.play()
+			emit_signal("collectible_picked", "plank", "Tábua de Madeira", planks_collected, total_planks)
+
+	# Past fragment crystals bob & rotate
+	for f_raw in _frag_nodes:
+		var f: Dictionary = f_raw
+		if bool(f["collected"]):
+			continue
+		var node: Node3D = f["node"] as Node3D
+		var ring: Node3D = f["ring"] as Node3D
+		var base_p: Vector3 = f["pos"]
+		node.position.y = base_p.y + sin(elapsed * 2.2 + float(f["phase"])) * 0.16
+		node.rotation.y += delta * 1.1
+		ring.rotation.x += delta * 1.8
+
+	# Golem awakening sequence
+	if golem_state == GolemState.WAKING:
+		_golem_timer += delta
+		var lever_t: float = clampf(_golem_timer / 0.7, 0.0, 1.0)
+		_lever_arm.rotation_degrees.x = lerpf(34.0, -34.0, lever_t)
+		_lever_rune_mat.emission_energy_multiplier = lever_t * 2.2
+
+		var rise_t: float = smoothstep(0.5, 2.7, _golem_timer)
+		_golem_root.position.y = lerpf(GOLEM_POS.y, 0.52, rise_t)
+		_golem_root.position.x = GOLEM_POS.x + sin(_golem_timer * 28.0) * 0.05 * (1.0 - rise_t)
+
+		var wake_t: float = smoothstep(2.4, 4.0, _golem_timer)
+		_golem_eye_mat.emission_energy_multiplier = wake_t * 2.6
+		_golem_head.rotation.x = lerpf(0.28, 0.0, wake_t)
+		_golem_arm_l.rotation.z = lerpf(0.0, -0.22, wake_t)
+		_golem_arm_r.rotation.z = lerpf(0.0, 0.22, wake_t)
+
+		if _golem_timer >= 4.2:
+			golem_state = GolemState.AWAKE
+			_golem_splash.emitting = false
+			emit_signal("cinematic_focus_requested", Vector3.ZERO, false)
+			emit_signal("golem_awakened")
+	elif golem_state == GolemState.AWAKE:
+		_golem_root.position.y = 0.52 + sin(elapsed * 1.4) * 0.06
+		_golem_eye_mat.emission_energy_multiplier = 2.2 + sin(elapsed * 3.0) * 0.35
+		_golem_head.rotation.y = sin(elapsed * 0.55) * 0.16
+
+	# Lilypads, minnows, and canyon birds
+	for lp_raw in _lilypads:
+		var lp: Dictionary = lp_raw
+		var ln: Node3D = lp["node"] as Node3D
+		var lpos: Vector3 = lp["pos"]
+		ln.position.y = 0.09 + float(_wave_fn.call(lpos.x, lpos.z, elapsed))
+
+	for af_raw in _ambient_fish:
+		var af: Dictionary = af_raw
+		var a: float = float(af["ang"]) + delta * float(af["spd"])
+		af["ang"] = a
+		var c: Vector3 = af["center"]
+		var rad: float = float(af["rad"])
+		var fn: Node3D = af["node"] as Node3D
+		fn.position = Vector3(c.x + cos(a) * rad, c.y, c.z + sin(a) * rad)
+		fn.rotation.y = -a
+
+	for b_raw in _birds:
+		var b: Dictionary = b_raw
+		var ang: float = float(b["ang"]) + delta * 0.28
+		b["ang"] = ang
+		var rad: float = float(b["rad"])
+		var bn: Node3D = b["node"] as Node3D
+		bn.position = Vector3(-6.0 + cos(ang) * rad, float(b["y"]) + sin(elapsed * 1.8) * 0.35, sin(ang) * rad)
+		bn.rotation.y = -ang

@@ -162,6 +162,10 @@ func _spawn_swimming_fish() -> void:
 		Vector3(-10.2, -0.78, 3.8),
 		Vector3(-5.8, -0.52, 7.2),
 		Vector3(-12.5, -0.82, -5.0),
+		Vector3(-17.0, -0.88, 3.5),
+		Vector3(-14.5, -0.75, -10.2),
+		Vector3(-8.8, -0.68, 12.0),
+		Vector3(-21.5, -0.92, -6.5),
 	]
 	for i in range(spawn_coords.size()):
 		var sp: Dictionary = _species_pool[i % _species_pool.size()]
@@ -250,7 +254,7 @@ func update_aim(cam: Camera3D, mouse_pos: Vector2, caster_pos: Vector3, rod_equi
 	var dist: float = sqrt(dx * dx + dz * dz)
 	var th: float = float(_terrain_fn.call(hit.x, hit.z))
 
-	_aim_valid = dist >= 2.2 and dist <= 18.5 and th < -0.18 and hit.x > -24.5 and hit.x < 3.0 and absf(hit.z) < 16.5
+	_aim_valid = dist >= 2.2 and dist <= 20.5 and th < -0.18 and hit.x > -31.5 and hit.x < 3.0 and absf(hit.z) < 20.5
 	_aim_pos = Vector3(hit.x, 0.12, hit.z)
 	_aim_ring.visible = _aim_valid
 	if _aim_valid:

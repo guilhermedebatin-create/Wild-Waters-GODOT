@@ -6,15 +6,18 @@ extends Node3D
 const TOON_SHADER_PATH := "res://shaders/wa_toon.gdshader"
 const WATER_SHADER_PATH := "res://shaders/wa_water.gdshader"
 const OUTLINE_SHADER_PATH := "res://shaders/wa_outline_post.gdshader"
+const WATERFALL_SHADER_PATH := "res://shaders/wa_waterfall.gdshader"
 
 const PlayerCtrlScript := preload("res://scripts/player_controller.gd")
 const BoatCtrlScript := preload("res://scripts/boat_controller.gd")
 const FishingSysScript := preload("res://scripts/fishing_system.gd")
 const CampLandmarksScript := preload("res://scripts/camp_landmarks.gd")
+const WorldLakePropsScript := preload("res://scripts/world_lake_props.gd")
 
 var _toon_shader: Shader
 var _water_shader: Shader
 var _outline_shader: Shader
+var _waterfall_shader: Shader
 
 var _tex_terrain: Texture2D
 var _tex_lakebed: Texture2D
@@ -40,6 +43,7 @@ var _player: PlayerController
 var _boat_ctrl: BoatController
 var _fishing: FishingSystem
 var _camp: CampLandmarks
+var _lake_props: WorldLakeProps
 
 var _campfire_light: OmniLight3D
 var _pier_lantern_light: OmniLight3D
@@ -53,6 +57,8 @@ var _cam_pitch := deg_to_rad(26.0)
 var _cam_dist := 10.2
 var _orbit_dragging := false
 var _free_cam_mode := false
+var _cinematic_active := false
+var _cinematic_target := Vector3.ZERO
 
 var _time_elapsed := 0.0
 var _phase_idx := 0 # 0 = Dia Dourado, 1 = Entardecer WA3, 2 = Noite na Fronteira
@@ -78,6 +84,7 @@ var _shop_info_label: Label
 var _info_panel: PanelContainer
 var _info_title_label: Label
 var _info_body_label: Label
+var _shipyard_action_btn: Button
 
 const CAMERA_PRESETS := [
 	{ "name": "1 • Vista Geral do Cânion", "target": Vector3(4.2, 1.35, 2.2), "yaw": 42.0, "pitch": 23.0, "dist": 15.8 },
@@ -91,6 +98,7 @@ func _ready() -> void:
 	_toon_shader = load(TOON_SHADER_PATH) as Shader
 	_water_shader = load(WATER_SHADER_PATH) as Shader
 	_outline_shader = load(OUTLINE_SHADER_PATH) as Shader
+	_waterfall_shader = load(WATERFALL_SHADER_PATH) as Shader
 
 	_tex_terrain = load("res://assets/textures/wa_terrain_earth.png") as Texture2D
 	_tex_lakebed = load("res://assets/textures/wa_lakebed_sand.png") as Texture2D
@@ -241,12 +249,12 @@ func _build_terrain_and_lakebed() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	var nx := 112
-	var nz := 112
-	var min_x := -34.0
+	var nx := 128
+	var nz := 128
+	var min_x := -46.0
 	var max_x := 30.0
-	var min_z := -28.0
-	var max_z := 28.0
+	var min_z := -34.0
+	var max_z := 34.0
 
 	for iz in range(nz + 1):
 		var vz := float(iz) / float(nz)
@@ -312,9 +320,9 @@ func _build_terrain_and_lakebed() -> void:
 
 func _build_water_surface() -> void:
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(64.0, 56.0)
-	pm.subdivide_width = 160
-	pm.subdivide_depth = 160
+	pm.size = Vector2(82.0, 70.0)
+	pm.subdivide_width = 180
+	pm.subdivide_depth = 180
 
 	_water_mat = ShaderMaterial.new()
 	_water_mat.shader = _water_shader
@@ -322,7 +330,7 @@ func _build_water_surface() -> void:
 	var water := MeshInstance3D.new()
 	water.name = "LagoonWater"
 	water.mesh = pm
-	water.position = Vector3(-6.0, 0.08, 0.0)
+	water.position = Vector3(-12.0, 0.08, 0.0)
 	water.material_override = _water_mat
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water)
@@ -405,13 +413,15 @@ func _build_canyon_cliffs_and_ruins() -> void:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 	var buttes := [
-		{ "pos": Vector3(-25.0, -2.5, -22.0), "br": 10.5, "tr": 5.2, "h": 15.5, "s": 0.4 },
-		{ "pos": Vector3(-8.5, -2.5, -24.5),  "br": 11.2, "tr": 5.8, "h": 14.0, "s": 1.3 },
-		{ "pos": Vector3(10.0, -1.0, -24.0),  "br": 10.8, "tr": 5.6, "h": 13.8, "s": 2.2 },
-		{ "pos": Vector3(24.5, -0.5, -14.5),  "br": 9.8,  "tr": 4.9, "h": 13.5, "s": 0.9 },
-		{ "pos": Vector3(26.5, -0.5, 8.5),    "br": 10.2, "tr": 5.1, "h": 12.2, "s": 1.9 },
-		{ "pos": Vector3(-28.5, -2.5, -4.5),  "br": 9.6,  "tr": 4.6, "h": 13.2, "s": 2.7 },
-		{ "pos": Vector3(-26.0, -2.5, 16.5),  "br": 10.8, "tr": 5.4, "h": 11.8, "s": 3.5 },
+		{ "pos": Vector3(-34.0, -2.5, -28.0), "br": 11.2, "tr": 5.5, "h": 16.5, "s": 0.4 },
+		{ "pos": Vector3(-19.5, -2.5, -31.5), "br": 11.5, "tr": 5.8, "h": 15.0, "s": 1.3 },
+		{ "pos": Vector3(11.0, -1.0, -28.5),  "br": 11.2, "tr": 5.8, "h": 14.5, "s": 2.2 },
+		{ "pos": Vector3(25.5, -0.5, -14.5),  "br": 9.8,  "tr": 4.9, "h": 13.5, "s": 0.9 },
+		{ "pos": Vector3(26.5, -0.5, 10.5),   "br": 10.5, "tr": 5.2, "h": 12.6, "s": 1.9 },
+		{ "pos": Vector3(-37.5, -2.5, -4.5),  "br": 10.8, "tr": 5.2, "h": 14.2, "s": 2.7 },
+		{ "pos": Vector3(-35.0, -2.5, 22.0),  "br": 11.2, "tr": 5.6, "h": 12.8, "s": 3.5 },
+		{ "pos": Vector3(-22.0, -2.5, 29.0),  "br": 10.5, "tr": 5.2, "h": 12.4, "s": 4.1 },
+		{ "pos": Vector3(8.5, -1.0, 27.5),    "br": 10.8, "tr": 5.4, "h": 12.2, "s": 5.0 },
 	]
 	for b in buttes:
 		_add_sculpted_butte(st, b.pos, b.br, b.tr, b.h, b.s)
@@ -1048,6 +1058,26 @@ func _setup_gameplay_systems() -> void:
 		colliders.append(cc)
 	_player.set_colliders(colliders)
 
+	_lake_props = WorldLakePropsScript.new() as WorldLakeProps
+	_lake_props.name = "WorldLakeProps"
+	add_child(_lake_props)
+	_lake_props.setup(
+		_toon_shader,
+		_waterfall_shader,
+		_tex_ruin,
+		_tex_cliff,
+		_tex_wood,
+		wave_cb,
+		_load_audio_opt("ark_gear_2.ogg"),
+		_load_audio_opt("splash_big.ogg"),
+		_load_audio_opt("ether_crystal_2.ogg"),
+		_load_audio_opt("fish_bucket_2.ogg"),
+		_load_audio_opt("waterfall.ogg")
+	)
+	_lake_props.golem_awakened.connect(_on_golem_awakened)
+	_lake_props.cinematic_focus_requested.connect(_on_cinematic_focus)
+	_lake_props.collectible_picked.connect(_on_collectible_picked)
+
 	var water_lap_stream: AudioStream = _load_audio_opt("water_lap.ogg")
 	if water_lap_stream != null and "loop" in water_lap_stream:
 		water_lap_stream.set("loop", true)
@@ -1055,7 +1085,8 @@ func _setup_gameplay_systems() -> void:
 	_boat_ctrl = BoatCtrlScript.new() as BoatController
 	_boat_ctrl.name = "BoatController"
 	add_child(_boat_ctrl)
-	_boat_ctrl.setup(_boat_pivot, wave_cb, terrain_cb, water_lap_stream)
+	_boat_ctrl.setup(_boat_pivot, wave_cb, terrain_cb, _toon_shader, water_lap_stream, _load_audio_opt("ark_gear_1.ogg"))
+	_boat_ctrl.set_obstacles(_lake_props.get_boat_obstacles())
 
 	_fishing = FishingSysScript.new() as FishingSystem
 	_fishing.name = "FishingSystem"
@@ -1085,6 +1116,19 @@ func _on_fish_caught(species_name: String, length_cm: int, coins_earned: int, is
 	var rec_tag: String = "  * NOVO RECORDE!" if is_record else ""
 	_toast_text = "CAPTURA! %s — %d cm  (+%d Gella na loja)%s" % [species_name, length_cm, coins_earned, rec_tag]
 	_toast_timer = 4.2
+
+func _on_golem_awakened() -> void:
+	_toast_text = "O Golem Ancestral despertou! Passagem antiga revelada no lago."
+	_toast_timer = 4.5
+
+func _on_cinematic_focus(target_pos: Vector3, active: bool) -> void:
+	_cinematic_active = active
+	_cinematic_target = target_pos
+
+func _on_collectible_picked(kind: String, label: String, count_now: int, max_count: int) -> void:
+	var prefix: String = "FRAGMENTO" if kind == "fragment" else "TÁBUA"
+	_toast_text = "%s COLETADO: %s (%d/%d)" % [prefix, label, count_now, max_count]
+	_toast_timer = 3.5
 
 func _setup_ambient_audio() -> void:
 	var tracks := [
@@ -1257,10 +1301,21 @@ func _setup_hud() -> void:
 	_info_body_label.add_theme_font_size_override("font_size", 15)
 	i_vb.add_child(_info_body_label)
 
+	var i_hb: HBoxContainer = HBoxContainer.new()
+	i_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	i_hb.add_theme_constant_override("separation", 14)
+	i_vb.add_child(i_hb)
+
+	_shipyard_action_btn = Button.new()
+	_shipyard_action_btn.text = "Montar / Equipar Barco Turbo"
+	_shipyard_action_btn.visible = false
+	_shipyard_action_btn.pressed.connect(_on_shipyard_action_pressed)
+	i_hb.add_child(_shipyard_action_btn)
+
 	var btn_info_close: Button = Button.new()
 	btn_info_close.text = "Fechar [E / Esc]"
 	btn_info_close.pressed.connect(_close_info_modal)
-	i_vb.add_child(btn_info_close)
+	i_hb.add_child(btn_info_close)
 
 	_refresh_hud()
 
@@ -1303,12 +1358,16 @@ func _close_shop_modal() -> void:
 	if _shop_panel != null:
 		_shop_panel.visible = false
 
-func _open_info_modal(title: String, body: String) -> void:
+func _open_info_modal(title: String, body: String, show_shipyard: bool = false) -> void:
 	_info_modal_open = true
 	if _info_title_label != null:
 		_info_title_label.text = title
 	if _info_body_label != null:
 		_info_body_label.text = body
+	if _shipyard_action_btn != null:
+		_shipyard_action_btn.visible = show_shipyard
+		if show_shipyard and _boat_ctrl != null:
+			_shipyard_action_btn.text = ("Alternar p/ Barco Madeira" if _boat_ctrl.is_turbo_mode else "Equipar Barco Turbo (2 Turbinas)")
 	if _info_panel != null:
 		_info_panel.visible = true
 
@@ -1317,14 +1376,36 @@ func _close_info_modal() -> void:
 	if _info_panel != null:
 		_info_panel.visible = false
 
+func _on_shipyard_action_pressed() -> void:
+	if _boat_ctrl == null:
+		return
+	_boat_ctrl.turbo_unlocked = true
+	_boat_ctrl.set_turbo_mode(not _boat_ctrl.is_turbo_mode)
+	_toast_text = "Barco Turbo (2 Turbinas) equipado! Use [B] para alternar." if _boat_ctrl.is_turbo_mode else "Barco Artesanal equipado!"
+	_toast_timer = 3.5
+	_close_info_modal()
+
 func _get_context_action() -> Dictionary:
 	if _player == null or _boat_ctrl == null:
 		return {"action": "", "label": ""}
 	if _player.is_on_boat:
+		if _lake_props != null:
+			if _lake_props.golem_state == WorldLakeProps.GolemState.SLEEPING:
+				if Vector2(_player.pos.x - WorldLakeProps.LEVER_POS.x, _player.pos.z - WorldLakeProps.LEVER_POS.z).length() < 4.8:
+					return {"action": "LEVER", "label": "[E] Acionar Alavanca Ancestral (Despertar Golem)"}
+			var frag_p: String = _lake_props.get_nearest_fragment_prompt(_player.pos)
+			if frag_p != "":
+				return {"action": "FRAGMENT", "label": frag_p}
+			if Vector2(_player.pos.x - WorldLakeProps.WATERFALL_POS.x, _player.pos.z - (WorldLakeProps.WATERFALL_POS.z + 3.2)).length() < 4.6:
+				if _boat_ctrl.is_turbo_mode:
+					return {"action": "WATERFALL", "label": "[E] Acionar Turbinas na Cachoeira (Subida p/ Área 2.0)"}
+				return {"action": "WATERFALL_LOCKED", "label": "Cachoeira Norte — Requer Barco Turbo (2 Turbinas) no Estaleiro"}
+			if Vector2(_player.pos.x - WorldLakeProps.SOUTH_PORTAL_POS.x, _player.pos.z - WorldLakeProps.SOUTH_PORTAL_POS.z).length() < 4.4:
+				return {"action": "SOUTH_PORTAL", "label": "[E] Portal Sul — Passagem para Área 1.1 (Santuário do Sino)"}
 		var d_pier: float = Vector2(_player.pos.x - 1.2, _player.pos.z - 3.5).length()
 		if d_pier < 4.8:
 			return {"action": "DISEMBARK", "label": "[E] Desembarcar no Píer   |   [Q] Vara   |   WASD: Navegar"}
-		return {"action": "", "label": "[Q] Equipar/Guardar Vara   |   WASD: Navegar no Lago"}
+		return {"action": "", "label": "[Q] Vara   |   [B] Trocar Barco   |   WASD: Navegar no Lago"}
 	if _player.pos.distance_to(_boat_ctrl.pos) < 3.9:
 		return {"action": "BOARD", "label": "[E] Embarcar no Barco   |   [Q] Pescar do Píer"}
 	if Vector2(_player.pos.x - 9.4, _player.pos.z - (-2.6)).length() < 3.5:
@@ -1338,19 +1419,22 @@ func _get_context_action() -> Dictionary:
 	if Vector2(_player.pos.x - CampLandmarks.BESTIARY_POS.x, _player.pos.z - CampLandmarks.BESTIARY_POS.z).length() < 2.8:
 		return {"action": "BESTIARY", "label": "[E] Consultar Estante do Bestiário"}
 	if Vector2(_player.pos.x - CampLandmarks.SHIPYARD_POS.x, _player.pos.z - CampLandmarks.SHIPYARD_POS.z).length() < 3.1:
-		return {"action": "SHIPYARD", "label": "[E] Inspecionar Estaleiro (Projeto Barco Turbo)"}
+		return {"action": "SHIPYARD", "label": "[E] Estaleiro (Construir / Equipar Barco Turbo)"}
 	return {"action": "", "label": ""}
 
 func _refresh_hud() -> void:
 	if _hud_label == null or _player == null or _fishing == null:
 		return
 	var phases := ["Dia Dourado", "Entardecer WA3", "Noite na Fronteira"]
-	var mode_str: String = "No Barco" if _player.is_on_boat else ("Vara Equipada" if _player.is_fishing_equipped else "A Pé")
+	var boat_tag: String = "Barco Turbo" if (_boat_ctrl != null and _boat_ctrl.is_turbo_mode) else "Barco"
+	var mode_str: String = boat_tag if _player.is_on_boat else ("Vara Equipada" if _player.is_fishing_equipped else "A Pé")
 	var cam_str: String = "Livre [1-5]" if _free_cam_mode else "Seguir"
+	var pl_cnt: int = _lake_props.planks_collected if _lake_props != null else 0
+	var fr_cnt: int = _lake_props.fragments_collected if _lake_props != null else 0
 	_hud_label.text = (
-		"WILD WATERS • FILGAIA  |  %d Gella  |  Sacola: %d  |  Bestiário: %d/4  |  Modo: %s  |  FPS: %d\n"
-		+ "WASD: Mover/Navegar | [Q]: Vara | [E]: Interagir | [C]: Câmera (%s) | [T]: %s | [O]: Contorno"
-	) % [_fishing.coins, _fishing.caught_bag.size(), _fishing.records.size(), mode_str, Engine.get_frames_per_second(), cam_str, phases[_phase_idx]]
+		"WILD WATERS • FILGAIA  |  %d Gella  |  Sacola: %d  |  Bestiário: %d/4  |  Tábuas: %d/6  |  Frag: %d/10  |  FPS: %d\n"
+		+ "Modo: %s | WASD: Mover/Navegar | [Q]: Vara | [E]: Interagir | [B]: Barco | [F9]: Reset Golem | [C]: %s | [T]: %s"
+	) % [_fishing.coins, _fishing.caught_bag.size(), _fishing.records.size(), pl_cnt, fr_cnt, Engine.get_frames_per_second(), mode_str, cam_str, phases[_phase_idx]]
 
 	# Battle HUD
 	var in_battle: bool = _fishing.current_state == FishingSystem.State.BATTLE
@@ -1463,6 +1547,25 @@ func _handle_interact_key() -> void:
 		_player.position = _player.pos
 		_toast_text = "Desembarcou no píer!"
 		_toast_timer = 2.2
+	elif act == "LEVER" and _lake_props != null:
+		if _lake_props.trigger_golem_awakening():
+			_toast_text = "Alavanca acionada! Algo colossal desperta sob o lago..."
+			_toast_timer = 3.8
+	elif act == "FRAGMENT" and _lake_props != null:
+		_lake_props.try_collect_nearby_fragment(_player.pos)
+	elif act == "WATERFALL":
+		_open_info_modal(
+			"CACHOEIRA NORTE • TURBINAS PRONTAS",
+			"As duas turbinas do Barco Turbo rugem contra a correnteza!\n\nA subida guiada para a Área 2.0 (Gruta Celestial) será conectada na Fase 5 (Viagem entre Mapas)."
+		)
+	elif act == "WATERFALL_LOCKED":
+		_toast_text = "A correnteza é forte demais! Visite o Estaleiro (ou aperte [B]) para usar o Barco Turbo."
+		_toast_timer = 3.5
+	elif act == "SOUTH_PORTAL":
+		_open_info_modal(
+			"PORTAL SUL • PILARES ANCESTRAIS",
+			"Você alcançou a passagem entre os dois pilares antigos.\n\nA transição de cena para a Área 1.1 (Santuário do Sino Afogado) será conectada na Fase 5!"
+		)
 	elif act == "SHOP":
 		_shop_modal_open = true
 		_refresh_shop_text()
@@ -1475,21 +1578,24 @@ func _handle_interact_key() -> void:
 		_toast_timer = 2.8
 	elif act == "ARK":
 		var disc: int = _fishing.records.size()
+		var pl_cnt: int = _lake_props.planks_collected if _lake_props != null else 0
+		var fr_cnt: int = _lake_props.fragments_collected if _lake_props != null else 0
 		var body_ark: String = (
-			"ARK: \"Sistemas ancestrais operantes! Detectei 4 espécies nativas nesta bacia do Cânion de Filgaia.\"\n\n"
-			+ "Missões Atuais (Contrato Inicial):\n"
-			+ "  1. Descubra espécies no Bestiário (%d/4 registradas)\n"
-			+ "  2. Venda capturas na Loja de Iscas (Saldo: %d Gella)\n"
-			+ "  3. Inspecione o Estaleiro ao norte para preparar o Barco Turbo."
-		) % [disc, _fishing.coins]
+			"ARK: \"Sistemas ancestrais operantes! Detectei vida marinha e relíquias antigas nesta bacia.\"\n\n"
+			+ "Missões do Cânion:\n"
+			+ "  1. Bestiário: %d/4 espécies registradas\n"
+			+ "  2. Tábuas Flutuantes: %d/6 coletadas de barco\n"
+			+ "  3. Fragmentos do Passado: %d/10 recuperados\n"
+			+ "  4. Acione a Alavanca no canal noroeste para despertar o Golem!"
+		) % [disc, pl_cnt, fr_cnt]
 		_open_info_modal("ARK • Golem Guardião das Missões", body_ark)
 	elif act == "VESPER":
 		var body_vesper: String = (
-			"Vesper: \"Anotei as correntes da lagoa no meu caderno de campo:\"\n\n"
-			+ "- Águas Rasas (perto do píer): Lambari do Cânion e Perca Dourada.\n"
-			+ "- Meio do Lago (perto do pilar submerso): Truta do Cânion.\n"
-			+ "- Fossa Profunda (lado oeste): Bagre Ancestral — rende ótimas Gella!\n\n"
-			+ "Dica: pescar de barco permite alcançar a área oeste longe da margem."
+			"Vesper: \"O lago foi mapeado em toda sua extensão!\"\n\n"
+			+ "- Norte: Cachoeira Ancestral (requer Barco Turbo com 2 turbinas).\n"
+			+ "- Noroeste: Plataforma da Alavanca e o Golem adormecido nas profundezas.\n"
+			+ "- Sul: Os dois Pilares do Portal para o Santuário do Sino.\n"
+			+ "- Lagoa: 6 Tábuas flutuantes e 10 Cristais Fragmentos espalhados!"
 		)
 		_open_info_modal("Vesper • Posto de Cartografia", body_vesper)
 	elif act == "BESTIARY":
@@ -1504,13 +1610,17 @@ func _handle_interact_key() -> void:
 				btxt += "  ? ??? — Espécie ainda não capturada\n"
 		_open_info_modal("ESTANTE DO BESTIÁRIO • FILGAIA", btxt)
 	elif act == "SHIPYARD":
+		var pl_cnt: int = _lake_props.planks_collected if _lake_props != null else 0
+		var fr_cnt: int = _lake_props.fragments_collected if _lake_props != null else 0
+		var st_str: String = "EQUIPADO (2 Turbinas)" if _boat_ctrl.is_turbo_mode else "Pronto para Teste / Montagem"
 		var sbody: String = (
-			"Bancada de Engenharia do Barco Turbo (Fase 2):\n\n"
-			+ "- Quilha Reforçada: Em preparação no estaleiro\n"
-			+ "- Fragmentos do Passado: 0 / 10 (serão liberados com exploração + Golem na Fase 2)\n"
-			+ "- Objetivo futuro: Instalar turbinas gêmeas para subir a Cachoeira até a Área 2.0!"
-		)
-		_open_info_modal("ESTALEIRO DO CÂNION", sbody)
+			"Bancada de Engenharia do Barco Turbo:\n\n"
+			+ "- Tábuas Flutuantes recolhidas: %d / 6\n"
+			+ "- Fragmentos do Passado: %d / 10\n"
+			+ "- Estado do Barco Turbo: %s\n\n"
+			+ "Use o botão abaixo (ou a tecla [B] a qualquer momento) para alternar entre o Barco Artesanal e o Barco Turbo!"
+		) % [pl_cnt, fr_cnt, st_str]
+		_open_info_modal("ESTALEIRO DO CÂNION", sbody, true)
 
 func _face_player_to_aim() -> void:
 	if _player == null or _fishing == null or not _fishing.is_aim_valid():
@@ -1528,9 +1638,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
 			_orbit_dragging = mb.pressed
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_cam_dist = clampf(_cam_dist - 0.85, 3.2, 32.0)
+			_cam_dist = clampf(_cam_dist - 0.85, 3.2, 36.0)
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_cam_dist = clampf(_cam_dist + 0.85, 3.2, 32.0)
+			_cam_dist = clampf(_cam_dist + 0.85, 3.2, 36.0)
 		elif mb.button_index == MOUSE_BUTTON_LEFT and not modal_open and not _free_cam_mode:
 			if _player != null and _player.is_fishing_equipped and _fishing != null:
 				if mb.pressed:
@@ -1573,6 +1683,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			_close_info_modal()
 		elif ek.keycode == KEY_E:
 			_handle_interact_key()
+		elif ek.keycode == KEY_B:
+			if not modal_open and _boat_ctrl != null:
+				_boat_ctrl.set_turbo_mode(not _boat_ctrl.is_turbo_mode)
+				_toast_text = "Barco Turbo (2 Turbinas) ativado!" if _boat_ctrl.is_turbo_mode else "Barco Artesanal ativado!"
+				_toast_timer = 2.8
+		elif ek.keycode == KEY_F9:
+			if _lake_props != null:
+				_lake_props.reset_golem()
+				_cinematic_active = false
+				_toast_text = "[F9] Alavanca e Golem resetados!"
+				_toast_timer = 2.6
 		elif ek.keycode == KEY_Q or ek.keycode == KEY_F:
 			if not modal_open and _player != null:
 				var next_eq: bool = not _player.is_fishing_equipped
@@ -1615,7 +1736,7 @@ func _process(delta: float) -> void:
 	var casting_lock: bool = _player != null and _player.is_fishing_equipped and _fishing != null and _fishing.current_state != FishingSystem.State.IDLE
 
 	var move_in := Vector2.ZERO
-	if not modal_open and not in_battle:
+	if not modal_open and not in_battle and not _cinematic_active:
 		if Input.is_key_pressed(KEY_W): move_in.y -= 1.0
 		if Input.is_key_pressed(KEY_S): move_in.y += 1.0
 		if Input.is_key_pressed(KEY_A): move_in.x -= 1.0
@@ -1634,7 +1755,7 @@ func _process(delta: float) -> void:
 			if _player.is_on_boat:
 				var throt: float = 0.0
 				var steer: float = 0.0
-				if not casting_lock and not modal_open and not in_battle:
+				if not casting_lock and not modal_open and not in_battle and not _cinematic_active:
 					throt = -move_in.y
 					steer = -move_in.x
 				_boat_ctrl.update_boat(delta, _time_elapsed, true, throt, steer)
@@ -1647,19 +1768,21 @@ func _process(delta: float) -> void:
 					var fwd_v := Vector3(sin(_cam_yaw), 0.0, cos(_cam_yaw))
 					var right_v := Vector3(cos(_cam_yaw), 0.0, -sin(_cam_yaw))
 					world_move = right_v * nm.x + fwd_v * nm.y
-				_player.update_on_foot(delta, world_move, Input.is_key_pressed(KEY_SHIFT), casting_lock or in_battle or modal_open)
+				_player.update_on_foot(delta, world_move, Input.is_key_pressed(KEY_SHIFT), casting_lock or in_battle or modal_open or _cinematic_active)
 
 			if _fishing != null:
-				_fishing.update_aim(_cam, get_viewport().get_mouse_position(), _player.pos, _player.is_fishing_equipped and not modal_open)
+				_fishing.update_aim(_cam, get_viewport().get_mouse_position(), _player.pos, _player.is_fishing_equipped and not modal_open and not _cinematic_active)
 				var reel_hold: bool = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_SPACE)
 				_player.is_reeling_anim = in_battle and reel_hold
 				_fishing.update_system(delta, _time_elapsed, _player.rod_tip.global_position, _player.is_fishing_equipped, reel_hold)
 
-			var follow_target: Vector3 = _player.pos + Vector3(0.0, 1.35, 0.0)
-			_cam_target = _cam_target.lerp(follow_target, minf(1.0, delta * 8.5))
+			var follow_target: Vector3 = _cinematic_target if _cinematic_active else (_player.pos + Vector3(0.0, 1.35, 0.0))
+			_cam_target = _cam_target.lerp(follow_target, minf(1.0, delta * (4.2 if _cinematic_active else 8.5)))
 
 	if _camp != null and _fishing != null:
 		_camp.update_animations(delta, _time_elapsed, _fishing.records.size())
+	if _lake_props != null and _player != null:
+		_lake_props.update_world(delta, _time_elapsed, _player.pos, _player.is_on_boat)
 
 	# Atualiza câmera orbital suave
 	var cp := cos(_cam_pitch)

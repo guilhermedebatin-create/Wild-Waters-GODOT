@@ -8,17 +8,41 @@ var yaw: float = deg_to_rad(72.0)
 var velocity: float = 0.0
 var turn_rate: float = 1.85
 var max_speed: float = 6.8
-var reverse_speed: float = -2.6
+var turbo_max_speed: float = 10.6
+var reverse_speed: float = -2.8
 
+var is_turbo_mode: bool = false
+var turbo_unlocked: bool = false
+
+var _toon_shader: Shader
 var _wave_fn: Callable
 var _terrain_fn: Callable
 var _wake_emitter: CPUParticles3D
+var _wake_turbo_l: CPUParticles3D
+var _wake_turbo_r: CPUParticles3D
 var _water_audio: AudioStreamPlayer3D
+var _turbine_audio: AudioStreamPlayer3D
 
-func setup(boat_visual: Node3D, wave_fn: Callable, terrain_fn: Callable, water_lap_stream: AudioStream) -> void:
+var _turbo_group: Node3D
+var _rotor_l: Node3D
+var _rotor_r: Node3D
+var _core_mat: StandardMaterial3D
+var _rotor_spin: float = 0.0
+
+var _extra_obstacles: Array = [] # Array of {x, z, r}
+
+func setup(
+	boat_visual: Node3D,
+	wave_fn: Callable,
+	terrain_fn: Callable,
+	toon_shader: Shader,
+	water_lap_stream: AudioStream,
+	turbine_stream: AudioStream
+) -> void:
 	boat_node = boat_visual
 	_wave_fn = wave_fn
 	_terrain_fn = terrain_fn
+	_toon_shader = toon_shader
 	pos = boat_node.position
 	yaw = boat_node.rotation.y
 
@@ -26,37 +50,177 @@ func setup(boat_visual: Node3D, wave_fn: Callable, terrain_fn: Callable, water_l
 	seat_marker.position = Vector3(0.0, 0.26, 0.38)
 	boat_node.add_child(seat_marker)
 
-	# Stylized painted wake particles behind the stern (+Z)
-	_wake_emitter = CPUParticles3D.new()
-	_wake_emitter.position = Vector3(0.0, 0.05, 1.52)
-	_wake_emitter.amount = 28
-	_wake_emitter.lifetime = 0.85
-	_wake_emitter.emitting = false
-	var wake_mesh: SphereMesh = SphereMesh.new()
-	wake_mesh.radius = 0.14
-	wake_mesh.height = 0.10
-	var wake_mat: StandardMaterial3D = StandardMaterial3D.new()
-	wake_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	wake_mat.albedo_color = Color(0.84, 0.96, 0.96, 0.72)
-	wake_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	wake_mesh.material = wake_mat
-	_wake_emitter.mesh = wake_mesh
-	_wake_emitter.direction = Vector3(0.0, 0.35, 1.0)
-	_wake_emitter.spread = 32.0
-	_wake_emitter.initial_velocity_min = 0.6
-	_wake_emitter.initial_velocity_max = 1.4
-	_wake_emitter.gravity = Vector3(0.0, -1.2, 0.0)
-	_wake_emitter.scale_amount_min = 0.55
-	_wake_emitter.scale_amount_max = 1.25
-	boat_node.add_child(_wake_emitter)
+	_wake_emitter = _create_wake_emitter(Vector3(0.0, 0.05, 1.52), 24, Color(0.84, 0.96, 0.96, 0.72))
+	_wake_turbo_l = _create_wake_emitter(Vector3(-0.92, 0.08, 1.38), 30, Color(0.45, 0.94, 0.96, 0.80))
+	_wake_turbo_r = _create_wake_emitter(Vector3( 0.92, 0.08, 1.38), 30, Color(0.45, 0.94, 0.96, 0.80))
+
+	_build_turbo_kit()
 
 	if water_lap_stream != null:
 		_water_audio = AudioStreamPlayer3D.new()
 		_water_audio.stream = water_lap_stream
 		_water_audio.volume_db = -18.0
-		_water_audio.max_distance = 20.0
+		_water_audio.max_distance = 22.0
 		boat_node.add_child(_water_audio)
 		_water_audio.play()
+
+	if turbine_stream != null:
+		if "loop" in turbine_stream:
+			turbine_stream.set("loop", true)
+		_turbine_audio = AudioStreamPlayer3D.new()
+		_turbine_audio.stream = turbine_stream
+		_turbine_audio.volume_db = -28.0
+		_turbine_audio.max_distance = 26.0
+		boat_node.add_child(_turbine_audio)
+
+func set_obstacles(obs: Array) -> void:
+	_extra_obstacles = obs
+
+func set_turbo_mode(enabled: bool) -> void:
+	is_turbo_mode = enabled
+	if _turbo_group != null:
+		_turbo_group.visible = enabled
+	if _turbine_audio != null:
+		if enabled and not _turbine_audio.playing:
+			_turbine_audio.play()
+		elif not enabled and _turbine_audio.playing:
+			_turbine_audio.stop()
+
+func _create_wake_emitter(local_pos: Vector3, amt: int, col: Color) -> CPUParticles3D:
+	var em: CPUParticles3D = CPUParticles3D.new()
+	em.position = local_pos
+	em.amount = amt
+	em.lifetime = 0.85
+	em.emitting = false
+	var wake_mesh: SphereMesh = SphereMesh.new()
+	wake_mesh.radius = 0.14
+	wake_mesh.height = 0.10
+	var wake_mat: StandardMaterial3D = StandardMaterial3D.new()
+	wake_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	wake_mat.albedo_color = col
+	wake_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	wake_mesh.material = wake_mat
+	em.mesh = wake_mesh
+	em.direction = Vector3(0.0, 0.35, 1.0)
+	em.spread = 32.0
+	em.initial_velocity_min = 0.6
+	em.initial_velocity_max = 1.6
+	em.gravity = Vector3(0.0, -1.2, 0.0)
+	em.scale_amount_min = 0.55
+	em.scale_amount_max = 1.35
+	boat_node.add_child(em)
+	return em
+
+func _make_mat(col: Color) -> ShaderMaterial:
+	var m: ShaderMaterial = ShaderMaterial.new()
+	m.shader = _toon_shader
+	m.set_shader_parameter("base_color", col)
+	m.set_shader_parameter("use_texture", false)
+	m.set_shader_parameter("shadow_tint", Color(0.32, 0.26, 0.48, 1.0))
+	m.set_shader_parameter("hatch_strength", 0.22)
+	return m
+
+func _add_part(parent: Node3D, mesh: Mesh, mat: Material, p: Vector3, rot_deg: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = p
+	mi.rotation_degrees = rot_deg
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	parent.add_child(mi)
+	return mi
+
+func _build_turbo_kit() -> void:
+	_turbo_group = Node3D.new()
+	_turbo_group.name = "SteampunkTwinTurbines"
+	_turbo_group.visible = false
+	boat_node.add_child(_turbo_group)
+
+	var m_steel: ShaderMaterial = _make_mat(Color(0.36, 0.40, 0.46))
+	var m_brass: ShaderMaterial = _make_mat(Color(0.84, 0.64, 0.28))
+	var m_copper: ShaderMaterial = _make_mat(Color(0.62, 0.38, 0.24))
+
+	_core_mat = StandardMaterial3D.new()
+	_core_mat.albedo_color = Color(0.26, 0.96, 0.92)
+	_core_mat.emission_enabled = true
+	_core_mat.emission = Color(0.22, 0.95, 0.90)
+	_core_mat.emission_energy_multiplier = 2.0
+
+	var lamp_mat: StandardMaterial3D = StandardMaterial3D.new()
+	lamp_mat.albedo_color = Color(1.0, 0.86, 0.42)
+	lamp_mat.emission_enabled = true
+	lamp_mat.emission = Color(1.0, 0.78, 0.28)
+	lamp_mat.emission_energy_multiplier = 2.2
+
+	# Central pressure boiler & Aether crystal core behind bench
+	var boiler_m: CylinderMesh = CylinderMesh.new()
+	boiler_m.top_radius = 0.28
+	boiler_m.bottom_radius = 0.30
+	boiler_m.height = 0.56
+	boiler_m.radial_segments = 10
+	_add_part(_turbo_group, boiler_m, m_copper, Vector3(0.0, 0.46, 0.88))
+
+	var core_m: BoxMesh = BoxMesh.new()
+	core_m.size = Vector3(0.22, 0.32, 0.22)
+	_add_part(_turbo_group, core_m, _core_mat, Vector3(0.0, 0.92, 0.88), Vector3(15.0, 45.0, 15.0))
+
+	# Copper manifolds bridging out to Port & Starboard turbines
+	var pipe_m: BoxMesh = BoxMesh.new()
+	pipe_m.size = Vector3(1.88, 0.10, 0.12)
+	_add_part(_turbo_group, pipe_m, m_brass, Vector3(0.0, 0.52, 0.86))
+
+	# Hydrodynamic climb fins + amber bow headlamp
+	var fin_m: BoxMesh = BoxMesh.new()
+	fin_m.size = Vector3(0.42, 0.06, 0.55)
+	_add_part(_turbo_group, fin_m, m_brass, Vector3(-0.78, 0.24, -0.45), Vector3(0.0, 18.0, -14.0))
+	_add_part(_turbo_group, fin_m, m_brass, Vector3( 0.78, 0.24, -0.45), Vector3(0.0, -18.0, 14.0))
+
+	var bow_lamp: SphereMesh = SphereMesh.new()
+	bow_lamp.radius = 0.10
+	bow_lamp.height = 0.20
+	_add_part(_turbo_group, bow_lamp, lamp_mat, Vector3(0.0, 0.58, -1.58))
+
+	# Twin side nacelles + spinning rotors
+	for side in [-1.0, 1.0]:
+		var nx: float = side * 0.92
+		var pylon: BoxMesh = BoxMesh.new()
+		pylon.size = Vector3(0.32, 0.16, 0.45)
+		_add_part(_turbo_group, pylon, m_steel, Vector3(side * 0.68, 0.42, 0.62))
+
+		var barrel: CylinderMesh = CylinderMesh.new()
+		barrel.top_radius = 0.26
+		barrel.bottom_radius = 0.28
+		barrel.height = 0.96
+		barrel.radial_segments = 10
+		_add_part(_turbo_group, barrel, m_steel, Vector3(nx, 0.44, 0.64), Vector3(90.0, 0.0, 0.0))
+
+		var collar: CylinderMesh = CylinderMesh.new()
+		collar.top_radius = 0.29
+		collar.bottom_radius = 0.29
+		collar.height = 0.12
+		collar.radial_segments = 10
+		_add_part(_turbo_group, collar, m_brass, Vector3(nx, 0.44, 0.16), Vector3(90.0, 0.0, 0.0))
+		_add_part(_turbo_group, collar, m_brass, Vector3(nx, 0.44, 1.12), Vector3(90.0, 0.0, 0.0))
+
+		# Thruster exhaust glow disc
+		var nozzle: CylinderMesh = CylinderMesh.new()
+		nozzle.top_radius = 0.18
+		nozzle.bottom_radius = 0.18
+		nozzle.height = 0.06
+		_add_part(_turbo_group, nozzle, _core_mat, Vector3(nx, 0.44, 1.16), Vector3(90.0, 0.0, 0.0))
+
+		# Rotor hub + 4 blades
+		var rotor: Node3D = Node3D.new()
+		rotor.position = Vector3(nx, 0.44, 0.10)
+		_turbo_group.add_child(rotor)
+		var blade_m: BoxMesh = BoxMesh.new()
+		blade_m.size = Vector3(0.42, 0.08, 0.04)
+		_add_part(rotor, blade_m, m_brass, Vector3.ZERO)
+		_add_part(rotor, blade_m, m_brass, Vector3.ZERO, Vector3(0.0, 0.0, 90.0))
+		if side < 0.0:
+			_rotor_l = rotor
+		else:
+			_rotor_r = rotor
 
 func get_seat_world_position() -> Vector3:
 	if seat_marker != null:
@@ -64,14 +228,15 @@ func get_seat_world_position() -> Vector3:
 	return pos + Vector3(0.0, 0.26, 0.0)
 
 func update_boat(delta: float, elapsed: float, is_piloted: bool, throttle_input: float, steer_input: float) -> void:
+	var active_max: float = turbo_max_speed if is_turbo_mode else max_speed
 	if is_piloted:
 		if absf(throttle_input) > 0.05:
-			var target_v: float = max_speed if throttle_input > 0.0 else reverse_speed
-			velocity = lerpf(velocity, target_v * absf(throttle_input), minf(1.0, delta * 3.2))
+			var target_v: float = active_max if throttle_input > 0.0 else reverse_speed
+			velocity = lerpf(velocity, target_v * absf(throttle_input), minf(1.0, delta * (4.2 if is_turbo_mode else 3.2)))
 		else:
 			velocity = lerpf(velocity, 0.0, minf(1.0, delta * 2.4))
 
-		var speed_factor: float = 0.45 + 0.55 * minf(1.0, absf(velocity) / max_speed)
+		var speed_factor: float = 0.45 + 0.55 * minf(1.0, absf(velocity) / active_max)
 		yaw += steer_input * turn_rate * speed_factor * delta
 	else:
 		velocity = lerpf(velocity, 0.0, minf(1.0, delta * 4.0))
@@ -94,39 +259,61 @@ func update_boat(delta: float, elapsed: float, is_piloted: bool, throttle_input:
 			else:
 				velocity *= -0.15
 
-	# Float smoothly on Gerstner waves
 	var wh: float = float(_wave_fn.call(pos.x, pos.z, elapsed))
 	var wh_f: float = float(_wave_fn.call(pos.x + fwd.x * 0.9, pos.z + fwd.z * 0.9, elapsed))
 	var wh_r: float = float(_wave_fn.call(pos.x + right_dir.x * 0.65, pos.z + right_dir.z * 0.65, elapsed))
 
 	boat_node.position = Vector3(pos.x, wh + 0.07, pos.z)
 	boat_node.rotation.y = yaw
-	var target_pitch: float = (wh_f - wh) * 0.22 - clampf(velocity / max_speed, -0.3, 1.0) * 0.04
-	var target_roll: float = (wh - wh_r) * 0.25 - (steer_input * 0.10 if is_piloted else 0.0)
+	var stab: float = 0.65 if is_turbo_mode else 1.0
+	var target_pitch: float = (wh_f - wh) * 0.22 * stab - clampf(velocity / active_max, -0.3, 1.0) * (0.06 if is_turbo_mode else 0.04)
+	var target_roll: float = (wh - wh_r) * 0.25 * stab - (steer_input * 0.11 if is_piloted else 0.0)
 	boat_node.rotation.x = lerpf(boat_node.rotation.x, target_pitch, minf(1.0, delta * 6.0))
 	boat_node.rotation.z = lerpf(boat_node.rotation.z, target_roll, minf(1.0, delta * 6.0))
 
+	var moving: bool = absf(velocity) > 0.75
 	if _wake_emitter != null:
-		_wake_emitter.emitting = absf(velocity) > 0.8
+		_wake_emitter.emitting = moving and not is_turbo_mode
+	if _wake_turbo_l != null and _wake_turbo_r != null:
+		_wake_turbo_l.emitting = moving and is_turbo_mode
+		_wake_turbo_r.emitting = moving and is_turbo_mode
+
+	var spd_ratio: float = clampf(absf(velocity) / active_max, 0.0, 1.0)
+	if is_turbo_mode:
+		_rotor_spin = lerpf(_rotor_spin, 4.5 + spd_ratio * 22.0, minf(1.0, delta * 6.0))
+		if _rotor_l != null and _rotor_r != null:
+			_rotor_l.rotation.z += delta * _rotor_spin
+			_rotor_r.rotation.z -= delta * _rotor_spin
+		if _core_mat != null:
+			_core_mat.emission_energy_multiplier = 1.8 + spd_ratio * 1.4 + sin(elapsed * 5.0) * 0.25
 
 	if _water_audio != null:
-		var spd_ratio: float = clampf(absf(velocity) / max_speed, 0.0, 1.0)
-		_water_audio.volume_db = lerpf(-24.0, -7.5, spd_ratio)
-		_water_audio.pitch_scale = lerpf(0.9, 1.25, spd_ratio)
+		_water_audio.volume_db = lerpf(-24.0, -7.0, spd_ratio)
+		_water_audio.pitch_scale = lerpf(0.9, 1.32, spd_ratio)
+	if _turbine_audio != null and is_turbo_mode:
+		_turbine_audio.volume_db = lerpf(-22.0, -8.5, spd_ratio)
+		_turbine_audio.pitch_scale = lerpf(0.85, 1.45, spd_ratio)
 
 func _can_sail_at(x: float, z: float) -> bool:
-	# Lagoon bounds
-	if x < -25.0 or x > 3.2 or z < -17.0 or z > 17.0:
+	# Expanded Lagoon 1.0 navigation bounds
+	if x < -31.5 or x > 3.2 or z < -20.5 or z > 20.5:
 		return false
 	# Keep away from pier deck box
 	if x > -0.8 and x < 4.5 and z > 2.0 and z < 4.9:
 		return false
-	# Keep away from central sunken ruin pillar at (-9.0, -7.2)
-	var dx_r: float = x - (-9.0)
-	var dz_r: float = z - (-7.2)
-	if dx_r * dx_r + dz_r * dz_r < 2.2 * 2.2:
+	# Central sunken ruin pillar at (-4.4, 0.2)
+	var dx_p: float = x - (-4.4)
+	var dz_p: float = z - 0.2
+	if dx_p * dx_p + dz_p * dz_p < 1.65 * 1.65:
 		return false
-	# Must stay in water deeper than -0.22
+	# Dynamic obstacles from WorldLakeProps (ruins, portals, lever, golem, waterfall flanks)
+	for o_raw in _extra_obstacles:
+		var o: Dictionary = o_raw
+		var dx: float = x - float(o["x"])
+		var dz: float = z - float(o["z"])
+		var r: float = float(o["r"])
+		if dx * dx + dz * dz < r * r:
+			return false
 	var th: float = float(_terrain_fn.call(x, z))
 	if th > -0.22:
 		return false
