@@ -13,6 +13,7 @@ const SAVE_PATH := "user://wild_waters_save.json"
 const PlayerCtrlScript := preload("res://scripts/player_controller.gd")
 const BoatCtrlScript := preload("res://scripts/boat_controller.gd")
 const FishingSysScript := preload("res://scripts/fishing_system.gd")
+const SonarRadarScript := preload("res://scripts/sonar_radar.gd")
 const CampLandmarksScript := preload("res://scripts/camp_landmarks.gd")
 const WorldLakePropsScript := preload("res://scripts/world_lake_props.gd")
 const WatercolorTexRes := preload("res://scripts/watercolor_tex.gd")
@@ -126,7 +127,18 @@ var _hud_label: Label
 var _prompt_panel: PanelContainer
 var _prompt_label: Label
 var _sonar_panel: PanelContainer
+var _sonar_radar: SonarRadarWidget
 var _sonar_label: Label
+var _vignette_overlay: ColorRect
+var _vignette_color: Color = Color(1.0, 0.88, 0.30)
+var _vignette_alpha: float = 0.0
+var _float_layer: Control
+var _float_items: Array[Dictionary] = []
+var _free_tech_panel: PanelContainer
+var _free_tech_level_label: Label
+var _free_tech_sinc_bar: ProgressBar
+var _free_tech_sinc_sb: StyleBoxFlat
+var _free_tech_pills: Dictionary = {}
 var _cast_panel: PanelContainer
 var _cast_label: Label
 var _cast_bar: ProgressBar
@@ -1126,6 +1138,8 @@ func _setup_gameplay_systems() -> void:
 	_fishing.order_completed.connect(_on_order_completed)
 	_fishing.ether_rain_requested.connect(_on_ether_rain_requested)
 	_fishing.milestone_unlocked.connect(_on_milestone_unlocked)
+	_fishing.float_text_requested.connect(_on_float_text_requested)
+	_fishing.vignette_flash_requested.connect(_on_vignette_flash_requested)
 
 func _make_weather_particles(amt: int, col: Color, drop_size: Vector3, box_ext: Vector3, grav: Vector3, life: float, vel_min: float, vel_max: float) -> CPUParticles3D:
 	var em := CPUParticles3D.new()
@@ -1179,6 +1193,34 @@ func _on_player_step(on_wood: bool) -> void:
 func _on_battle_feedback(msg: String) -> void:
 	_toast_text = msg
 	_toast_timer = 3.2
+
+func _on_float_text_requested(txt: String, world_pos: Vector3, col: Color, is_crit: bool) -> void:
+	if _float_layer == null:
+		return
+	for prev in _float_items:
+		prev["offset_y"] = float(prev["offset_y"]) + 24.0
+		prev["timer"] = minf(float(prev["timer"]), 0.6)
+	while _float_items.size() >= 3:
+		var old: Dictionary = _float_items.pop_front()
+		var olbl: Label = old.get("label", null) as Label
+		if olbl != null and is_instance_valid(olbl):
+			olbl.queue_free()
+	var lbl := Label.new()
+	lbl.text = txt
+	lbl.custom_minimum_size = Vector2(220.0, 24.0)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lbl.add_theme_font_size_override("font_size", 18 if is_crit else 15)
+	lbl.add_theme_color_override("font_color", Color(1.0, 0.92, 0.30) if is_crit else col)
+	lbl.add_theme_color_override("font_shadow_color", Color(0.04, 0.06, 0.12, 0.92))
+	lbl.add_theme_constant_override("shadow_offset_x", 2)
+	lbl.add_theme_constant_override("shadow_offset_y", 2)
+	_float_layer.add_child(lbl)
+	_float_items.append({"label": lbl, "world_pos": world_pos, "offset_y": 24.0, "timer": 1.15 if is_crit else 0.95})
+
+func _on_vignette_flash_requested(col: Color, intensity: float) -> void:
+	_vignette_color = col
+	_vignette_alpha = clampf(intensity, 0.0, 0.45)
 
 func _on_fish_caught(species_name: String, length_cm: int, coins_earned: int, is_record: bool) -> void:
 	var rec_tag: String = "  * NOVO RECORDE!" if is_record else ""
@@ -1421,6 +1463,18 @@ func _setup_hud() -> void:
 	var cl: CanvasLayer = CanvasLayer.new()
 	add_child(cl)
 
+	_vignette_overlay = ColorRect.new()
+	_vignette_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_vignette_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vignette_overlay.color = Color(0.0, 0.0, 0.0, 0.0)
+	_vignette_overlay.visible = false
+	cl.add_child(_vignette_overlay)
+
+	_float_layer = Control.new()
+	_float_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_float_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cl.add_child(_float_layer)
+
 	var panel: PanelContainer = PanelContainer.new()
 	panel.position = Vector2(18, 18)
 	panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.08, 0.09, 0.14, 0.80), Color(0.84, 0.66, 0.34, 0.92)))
@@ -1435,17 +1489,25 @@ func _setup_hud() -> void:
 	_sonar_panel = PanelContainer.new()
 	_sonar_panel.anchor_left = 1.0
 	_sonar_panel.anchor_right = 1.0
-	_sonar_panel.offset_left = -335
+	_sonar_panel.offset_left = -356
 	_sonar_panel.offset_right = -18
 	_sonar_panel.offset_top = 18
-	_sonar_panel.offset_bottom = 235
-	_sonar_panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.06, 0.11, 0.16, 0.84), Color(0.28, 0.90, 0.86, 0.92)))
+	_sonar_panel.offset_bottom = 266
+	_sonar_panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.05, 0.10, 0.15, 0.88), Color(0.28, 0.90, 0.86, 0.92)))
 	cl.add_child(_sonar_panel)
+
+	var son_vb := VBoxContainer.new()
+	son_vb.add_theme_constant_override("separation", 6)
+	_sonar_panel.add_child(son_vb)
+
+	_sonar_radar = SonarRadarScript.new() as SonarRadarWidget
+	_sonar_radar.custom_minimum_size = Vector2(314, 118)
+	son_vb.add_child(_sonar_radar)
 
 	_sonar_label = Label.new()
 	_sonar_label.add_theme_color_override("font_color", Color(0.84, 0.98, 0.95))
-	_sonar_label.add_theme_font_size_override("font_size", 13)
-	_sonar_panel.add_child(_sonar_label)
+	_sonar_label.add_theme_font_size_override("font_size", 12)
+	son_vb.add_child(_sonar_label)
 
 	# Bottom-center interaction / fishing / toast prompt
 	_prompt_panel = PanelContainer.new()
@@ -1519,6 +1581,88 @@ func _setup_hud() -> void:
 	_cast_sweet_rect.color = Color(0.28, 0.98, 0.58, 0.32)
 	_cast_sweet_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	c_track.add_child(_cast_sweet_rect)
+
+	# 1b) Painel das 4 Técnicas Livres (WAITING antes do ataque SINC: W, A, S, D + Ritmo SINC)
+	_free_tech_panel = PanelContainer.new()
+	_free_tech_panel.anchor_left = 0.5
+	_free_tech_panel.anchor_right = 0.5
+	_free_tech_panel.anchor_top = 1.0
+	_free_tech_panel.anchor_bottom = 1.0
+	_free_tech_panel.offset_left = -335
+	_free_tech_panel.offset_right = 335
+	_free_tech_panel.offset_top = -188
+	_free_tech_panel.offset_bottom = -82
+	_free_tech_panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.07, 0.10, 0.18, 0.92), Color(0.32, 0.88, 0.96, 0.92)))
+	_free_tech_panel.visible = false
+	cl.add_child(_free_tech_panel)
+
+	var ft_vb := VBoxContainer.new()
+	ft_vb.add_theme_constant_override("separation", 6)
+	_free_tech_panel.add_child(ft_vb)
+
+	_free_tech_level_label = Label.new()
+	_free_tech_level_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_free_tech_level_label.add_theme_font_size_override("font_size", 13)
+	_free_tech_level_label.add_theme_color_override("font_color", Color(0.98, 0.90, 0.50))
+	ft_vb.add_child(_free_tech_level_label)
+
+	var ft_track := Control.new()
+	ft_track.custom_minimum_size = Vector2(630, 10)
+	ft_vb.add_child(ft_track)
+
+	_free_tech_sinc_bar = ProgressBar.new()
+	_free_tech_sinc_bar.min_value = 0.0
+	_free_tech_sinc_bar.max_value = 100.0
+	_free_tech_sinc_bar.show_percentage = false
+	_free_tech_sinc_bar.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var ft_bg_sb := StyleBoxFlat.new()
+	ft_bg_sb.bg_color = Color(0.05, 0.08, 0.14, 0.95)
+	ft_bg_sb.set_corner_radius_all(3)
+	_free_tech_sinc_bar.add_theme_stylebox_override("background", ft_bg_sb)
+	_free_tech_sinc_sb = StyleBoxFlat.new()
+	_free_tech_sinc_sb.bg_color = Color(0.32, 0.62, 0.88)
+	_free_tech_sinc_sb.set_corner_radius_all(3)
+	_free_tech_sinc_bar.add_theme_stylebox_override("fill", _free_tech_sinc_sb)
+	ft_track.add_child(_free_tech_sinc_bar)
+
+	var ft_sweet := ColorRect.new()
+	ft_sweet.anchor_left = 0.24
+	ft_sweet.anchor_right = 0.70
+	ft_sweet.anchor_top = 0.0
+	ft_sweet.anchor_bottom = 1.0
+	ft_sweet.color = Color(0.26, 0.98, 0.58, 0.30)
+	ft_sweet.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ft_track.add_child(ft_sweet)
+
+	var ft_row := HBoxContainer.new()
+	ft_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	ft_row.add_theme_constant_override("separation", 8)
+	ft_vb.add_child(ft_row)
+
+	var pill_defs := [
+		{"key": "TWITCHING", "text": "TWITCH [A↔D]", "color": Color(0.40, 0.91, 0.98)},
+		{"key": "PULO_DUPLO", "text": "PULO [W→W]", "color": Color(1.0, 0.94, 0.54)},
+		{"key": "QUEDA_FUNDO", "text": "FUNDO [S→S]", "color": Color(0.58, 0.78, 1.0)},
+		{"key": "ONDA_TRIPLA", "text": "ONDA [A→S→D]", "color": Color(0.37, 0.92, 0.83)},
+	]
+	_free_tech_pills.clear()
+	for pd in pill_defs:
+		var p_box := PanelContainer.new()
+		var p_sb := StyleBoxFlat.new()
+		var pc: Color = pd["color"]
+		p_sb.bg_color = Color(0.08, 0.12, 0.20, 0.88)
+		p_sb.border_color = Color(pc.r, pc.g, pc.b, 0.55)
+		p_sb.set_border_width_all(2)
+		p_sb.set_corner_radius_all(5)
+		p_sb.set_content_margin_all(5)
+		p_box.add_theme_stylebox_override("panel", p_sb)
+		var p_lbl := Label.new()
+		p_lbl.text = str(pd["text"])
+		p_lbl.add_theme_font_size_override("font_size", 13)
+		p_lbl.add_theme_color_override("font_color", pc)
+		p_box.add_child(p_lbl)
+		ft_row.add_child(p_box)
+		_free_tech_pills[str(pd["key"])] = {"sb": p_sb, "lbl": p_lbl, "color": pc, "text": str(pd["text"])}
 
 	# 2) Menu Horizontal de Comandos SINC (WAITING quando peixe ataca a isca)
 	_sinc_panel = PanelContainer.new()
@@ -2134,34 +2278,83 @@ func _refresh_hud() -> void:
 	var buff_txt: String = "  |  Buff: %s" % buff_name if buff_name != "" else ""
 	_hud_label.text = (
 		"WILD WATERS • FILGAIA  |  Nv.%d %s (%d XP)  |  %d Gella  |  Balde: %d/%d  |  Bestiário: %d/%d  |  Tábuas: %d/6  |  Frag: %d/10  |  Mad: %d\n"
-		+ "Vara: %s  |  Isca: %s  |  Modo: %s%s%s  |  [Q] Vara  [G] Loja  [X] Sonar  [T] %s  [K] %s  [C] %s  (%d FPS)"
+		+ "Vara: %s  |  Isca: %s  |  Modo: %s%s%s  |  [Q] Vara  [R] Isca  [G] Loja  [X] Sonar  [T] %s  [K] %s  [C] %s  (%d FPS)"
 	) % [
 		_fishing.rank_lv, str(rk_cur.get("short", "Aprendiz")), _fishing.xp, _fishing.coins,
 		_fishing.caught_bag.size(), bag_max, _fishing.records.size(), total_sp, pl_cnt, fr_cnt, wd_cnt,
 		rod_s, lure_s, mode_str, ord_txt, buff_txt, phases[_phase_idx], weathers[_weather_idx], cam_str, Engine.get_frames_per_second()
 	]
 
-	# Depth Sonar Panel
+	# Depth Sonar Panel (Gráfico de Coluna D'Água + Resumo)
 	if _sonar_panel != null and _sonar_label != null:
 		_sonar_panel.visible = _fishing.sonar_enabled
 		if _fishing.sonar_enabled:
 			var snap: Dictionary = _fishing.get_sonar_snapshot(_player.pos)
+			var in_water_sonar: bool = _fishing.current_state in [FishingSystem.State.WAITING, FishingSystem.State.BITE, FishingSystem.State.BATTLE]
+			if _sonar_radar != null:
+				_sonar_radar.set_sonar_data(snap, in_water_sonar, _fishing.get_bobber_water_depth(), _time_elapsed)
 			var upg_tag: String = " • AMPLIADO" if bool(snap.get("upgraded", false)) else ""
-			var stxt: String = "SONAR DE FILGAIA [X]  (%.0fm%s)\n" % [float(snap.get("range_m", 22.0)), upg_tag]
-			stxt += "Isca: %s (%s)\n" % [str(snap.get("lure_name", "")), str(snap.get("lure_zone", ""))]
+			var stxt: String = "SONAR [X] (%.0fm%s)  •  %s\n" % [float(snap.get("range_m", 22.0)), upg_tag, str(snap.get("lure_name", ""))]
 			if _player.is_fishing_equipped and _fishing.is_aim_valid():
-				stxt += "Mira: Prof. %.1fm\n" % _fishing.get_aim_depth_m()
+				stxt += "Mira: Prof. %.1fm (%s)\n" % [_fishing.get_aim_depth_m(), str(snap.get("lure_zone", ""))]
 			var blips: Array = snap.get("blips", [])
 			if blips.is_empty():
 				stxt += "Nenhum cardume próximo."
 			else:
-				for b_raw in blips:
-					var b: Dictionary = b_raw
-					var mark: String = "[OK]" if bool(b.get("in_zone", false)) else "[Prof]"
-					stxt += "%s %s • %.1fm (%.1fm)\n" % [mark, str(b["name"]), float(b["dist"]), float(b["depth"])]
-			_sonar_label.text = stxt
+				var max_rows: int = mini(4, blips.size())
+				for bi in range(max_rows):
+					var b: Dictionary = blips[bi]
+					var mark: String = "★" if bool(b.get("is_target", false)) else ("[OK]" if bool(b.get("in_zone", false)) else "[Prof]")
+					stxt += "%s %s • %.0fm (%.1fm)\n" % [mark, str(b["name"]), float(b["dist"]), float(b["depth"])]
+			_sonar_label.text = stxt.strip_edges()
 
 	var modal_any: bool = _shop_modal_open or _info_modal_open or _catch_modal_open
+
+	# 1b) Painel das 4 Técnicas Livres (WAITING pré-ataque: W/A/S/D + Ritmo SINC)
+	var ft_snap: Dictionary = _fishing.get_free_tech_hud_snapshot()
+	var show_ft: bool = bool(ft_snap.get("visible", false)) and not modal_any
+	if _free_tech_panel != null:
+		_free_tech_panel.visible = show_ft
+		if show_ft:
+			var t_lv: int = int(ft_snap.get("tech_level", 0))
+			var in_sw: bool = bool(ft_snap.get("in_sinc_sweet", false))
+			var stg: String = str(ft_snap.get("stalk_stage", "NONE"))
+			var stg_lbl: String = "Atraindo..."
+			if stg == "APPROACH": stg_lbl = "Sombra se aproximando..."
+			elif stg == "OBSERVE": stg_lbl = "Observando a isca (não puxe!)"
+			elif stg == "NIBBLE": stg_lbl = "Beliscada na boia..."
+			elif stg == "FAKE_BITE": stg_lbl = "Finta! Aguarde o ataque!"
+			_free_tech_level_label.text = "TÉCNICAS DA ISCA  •  TECH Nv.%d/4   |   %s" % [t_lv, stg_lbl]
+			_free_tech_level_label.add_theme_color_override("font_color", Color(0.45, 0.98, 0.65) if in_sw else Color(0.98, 0.90, 0.50))
+			_free_tech_sinc_bar.value = float(ft_snap.get("sinc_phase_ratio", 0.0)) * 100.0
+			_free_tech_sinc_sb.bg_color = Color(0.22, 0.94, 0.58) if in_sw else Color(0.32, 0.62, 0.88)
+
+			var l_styles: Array = ft_snap.get("lure_styles", [])
+			var cur_buf: Array = ft_snap.get("buf", [])
+			var buf_tail: String = str(cur_buf[cur_buf.size() - 1]) if not cur_buf.is_empty() else ""
+			var prev2: String = str(cur_buf[cur_buf.size() - 2]) if cur_buf.size() >= 2 else ""
+			for tkey in _free_tech_pills.keys():
+				var p_info: Dictionary = _free_tech_pills[tkey]
+				var sb_p: StyleBoxFlat = p_info["sb"] as StyleBoxFlat
+				var base_c: Color = p_info["color"]
+				var has_syn: bool = tkey in l_styles
+				var is_primed: bool = (
+					(tkey == "TWITCHING" and (buf_tail == "A" or buf_tail == "D"))
+					or (tkey == "PULO_DUPLO" and buf_tail == "W")
+					or (tkey == "QUEDA_FUNDO" and buf_tail == "S")
+					or (tkey == "ONDA_TRIPLA" and (buf_tail == "A" or (prev2 == "A" and buf_tail == "S")))
+				)
+				if is_primed:
+					sb_p.bg_color = Color(base_c.r * 0.36, base_c.g * 0.36, base_c.b * 0.36, 0.96)
+					sb_p.border_color = Color(1.0, 0.96, 0.60)
+				elif has_syn:
+					sb_p.bg_color = Color(0.14, 0.16, 0.10, 0.92)
+					sb_p.border_color = Color(0.98, 0.82, 0.28)
+				else:
+					sb_p.bg_color = Color(0.08, 0.12, 0.20, 0.88)
+					sb_p.border_color = Color(base_c.r, base_c.g, base_c.b, 0.55)
+				var lbl_p: Label = p_info["lbl"] as Label
+				lbl_p.text = ("%s ⚡" if has_syn else "%s") % str(p_info["text"])
 
 	# 1) Barra de Arremesso com Zona Verde Ideal (CHARGING)
 	var in_charging: bool = _fishing.current_state == FishingSystem.State.CHARGING and not modal_any
@@ -3022,6 +3215,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				_player.set_rod_equipped(next_eq)
 				if not next_eq and _fishing != null:
 					_fishing.cancel_fishing()
+		elif ek.keycode == KEY_R:
+			if not modal_open and _fishing != null and _fishing.current_state == FishingSystem.State.IDLE:
+				var lres: Dictionary = _fishing.cycle_owned_lure()
+				_toast_text = str(lres.get("msg", ""))
+				_toast_timer = 2.4
+				_save_progress()
 		elif ek.keycode == KEY_C:
 			_free_cam_mode = not _free_cam_mode
 			if not _free_cam_mode:
@@ -3140,5 +3339,33 @@ func _process(delta: float) -> void:
 		_campfire_light.light_energy = base_e + sin(_time_elapsed * 9.5) * 0.14 + cos(_time_elapsed * 15.2) * 0.08
 	for rm in _rune_glow_mats:
 		rm.emission_energy_multiplier = 1.25 + sin(_time_elapsed * 2.6) * 0.22
+
+	if _vignette_overlay != null:
+		if _vignette_alpha > 0.005:
+			_vignette_alpha = maxf(0.0, _vignette_alpha - delta * 1.45)
+			_vignette_overlay.color = Color(_vignette_color.r, _vignette_color.g, _vignette_color.b, _vignette_alpha)
+			_vignette_overlay.visible = true
+		else:
+			_vignette_overlay.visible = false
+
+	for fi in range(_float_items.size() - 1, -1, -1):
+		var item: Dictionary = _float_items[fi]
+		var t_rem: float = float(item["timer"]) - delta
+		item["timer"] = t_rem
+		item["offset_y"] = float(item["offset_y"]) + delta * 46.0
+		var lbl: Label = item["label"] as Label
+		if t_rem <= 0.0 or lbl == null or not is_instance_valid(lbl):
+			if lbl != null and is_instance_valid(lbl):
+				lbl.queue_free()
+			_float_items.remove_at(fi)
+			continue
+		var wp: Vector3 = item["world_pos"]
+		if _cam != null and not _cam.is_position_behind(wp):
+			var sp: Vector2 = _cam.unproject_position(wp)
+			lbl.visible = true
+			lbl.position = Vector2(sp.x - 110.0, sp.y - float(item["offset_y"]))
+			lbl.modulate.a = clampf(t_rem / 0.35, 0.0, 1.0)
+		else:
+			lbl.visible = false
 
 	_refresh_hud()

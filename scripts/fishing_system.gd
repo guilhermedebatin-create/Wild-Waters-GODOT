@@ -8,6 +8,8 @@ signal rank_up(new_lv: int, rank_name: String, bonus_coins: int)
 signal order_completed(order_title: String, is_story: bool)
 signal ether_rain_requested()
 signal milestone_unlocked(title: String, coins_reward: int, xp_reward: int)
+signal float_text_requested(text: String, world_pos: Vector3, color: Color, is_crit: bool)
+signal vignette_flash_requested(color: Color, intensity: float)
 
 const Catalog := preload("res://scripts/filgaia_catalog.gd")
 
@@ -210,6 +212,11 @@ var _sfx_reel: AudioStreamPlayer
 
 var _wait_timer: float = 0.0
 var _wait_bob_impulse: float = 0.0
+var _bob_home: Vector3 = Vector3.ZERO
+var _bob_offset: Vector3 = Vector3.ZERO
+var _bob_vel: Vector3 = Vector3.ZERO
+var _bob_was_air: bool = false
+var _wait_last_input_time: float = 0.0
 var _bite_timer: float = 0.0
 var _attracted_fish_idx: int = -1
 var _last_wait_tech_key: String = ""
@@ -413,6 +420,19 @@ func buy_or_equip_lure(lure_id: String) -> Dictionary:
 	equipped_lure_id = lure_id
 	_refresh_bobber_tint()
 	return {"ok": true, "msg": "Comprou & equipou: %s!" % str(l["name"])}
+
+func cycle_owned_lure() -> Dictionary:
+	if owned_lures.is_empty():
+		return {"ok": false, "msg": "Nenhuma isca disponível."}
+	var idx: int = owned_lures.find(equipped_lure_id)
+	var next_idx: int = (idx + 1) % owned_lures.size()
+	equipped_lure_id = str(owned_lures[next_idx])
+	_refresh_bobber_tint()
+	if _sfx_chime != null:
+		_sfx_chime.pitch_scale = 1.08
+		_sfx_chime.play()
+	var l: Dictionary = get_equipped_lure()
+	return {"ok": true, "msg": "Isca [R]: %s (%s)" % [str(l.get("name", equipped_lure_id)), str(l.get("zone", ""))]}
 
 func buy_or_toggle_voltaic() -> Dictionary:
 	var art: Dictionary = artifacts_catalog[0]
@@ -998,6 +1018,9 @@ func cancel_fishing() -> void:
 	last_done_tech = ""
 	last_synergy_crit = false
 	stalk_stage = "NONE"
+	_bob_vel = Vector3.ZERO
+	_bob_offset = Vector3.ZERO
+	_bob_was_air = false
 	if _sfx_reel != null and _sfx_reel.playing:
 		_sfx_reel.stop()
 	if _line_mat != null:
@@ -1290,14 +1313,64 @@ func get_sinc_hud_snapshot() -> Dictionary:
 		"mistakes_left": maxi(0, tech_max_mistakes - tech_mistakes),
 	}
 
+func get_free_tech_hud_snapshot() -> Dictionary:
+	if current_state != State.WAITING or strike_active:
+		return {"visible": false}
+	var lure: Dictionary = get_equipped_lure()
+	var styles: Array = lure.get("bonus_styles", [])
+	return {
+		"visible": true,
+		"tech_level": wait_tech_level,
+		"combo_streak": wait_combo_streak,
+		"last_tech": wait_tech_name,
+		"buf": _wait_tech_buf.duplicate(),
+		"in_sinc_sweet": is_in_sinc_sweet_zone(),
+		"sinc_phase_ratio": clampf(wait_sinc_phase / 1.85, 0.0, 1.0),
+		"stalk_stage": stalk_stage,
+		"lure_styles": styles.duplicate(),
+		"lure_name": str(lure.get("short", "Popper")),
+	}
+
+func _apply_bobber_dir_impulse(key_name: String, strength: float) -> void:
+	var to_caster: Vector2 = Vector2(_cast_start.x - _bob_home.x, _cast_start.z - _bob_home.z)
+	if to_caster.length_squared() < 0.01:
+		to_caster = Vector2(1.0, 0.0)
+	else:
+		to_caster = to_caster.normalized()
+	var right_xz: Vector2 = Vector2(-to_caster.y, to_caster.x)
+	if key_name == "A":
+		var v_l: Vector2 = to_caster * (1.15 * strength) - right_xz * (4.4 * strength)
+		_bob_vel.x += v_l.x
+		_bob_vel.z += v_l.y
+		_bob_vel.y = maxf(_bob_vel.y, 0.95 * strength)
+	elif key_name == "D":
+		var v_r: Vector2 = to_caster * (1.15 * strength) + right_xz * (4.4 * strength)
+		_bob_vel.x += v_r.x
+		_bob_vel.z += v_r.y
+		_bob_vel.y = maxf(_bob_vel.y, 0.95 * strength)
+	elif key_name == "W":
+		_bob_vel.x += to_caster.x * (0.95 * strength)
+		_bob_vel.z += to_caster.y * (0.95 * strength)
+		_bob_vel.y = 4.35 * strength
+	elif key_name == "S":
+		_bob_vel.x += to_caster.x * (0.45 * strength)
+		_bob_vel.z += to_caster.y * (0.45 * strength)
+		_bob_vel.y = -3.45 * strength
+
 func send_wait_technique(key_name: String) -> void:
 	if current_state != State.WAITING:
 		return
+	var now_s: float = Time.get_ticks_msec() * 0.001
+	if now_s - _wait_last_input_time < 0.07:
+		return
+	_wait_last_input_time = now_s
+
 	var lure: Dictionary = get_equipped_lure()
 	var styles: Array = lure.get("bonus_styles", [])
-	_wait_bob_impulse = 1.0 if strike_active else 0.55
+	_wait_bob_impulse = 0.85 if strike_active else 0.45
+	_apply_bobber_dir_impulse(key_name, 1.0 if strike_active else 0.78)
 	if _sfx_small_splash != null:
-		_sfx_small_splash.pitch_scale = randf_range(0.95, 1.15)
+		_sfx_small_splash.pitch_scale = 1.18 if key_name == "W" else (0.82 if key_name == "S" else randf_range(0.95, 1.12))
 		_sfx_small_splash.play()
 
 	if strike_active:
@@ -1318,6 +1391,8 @@ func send_wait_technique(key_name: String) -> void:
 			sinc_state = "warn"
 			sinc_state_timer = 0.45
 			_trigger_splash_vfx(_bobber_pos, Color(1.0, 0.42, 0.42, 0.88))
+			emit_signal("float_text_requested", "ERRO! [%s]" % str(step_res["expected"]), _bobber_pos + Vector3(0.0, 0.35, 0.0), Color(1.0, 0.42, 0.42), false)
+			emit_signal("vignette_flash_requested", Color(0.98, 0.25, 0.34), 0.24)
 			emit_signal("battle_feedback", "⚠️ Esperava [%s] em %s!" % [str(step_res["expected"]), str(cfg.get("name", req_style))])
 			return
 
@@ -1343,13 +1418,16 @@ func send_wait_technique(key_name: String) -> void:
 		wait_tech_name = req_style
 		wait_combo_streak += 1
 		target_seq_idx += 1
-		var prev_lv: int = wait_tech_level
 		wait_tech_level = mini(4, maxi(wait_tech_level + 1, roundi((float(target_seq_idx) / maxf(1.0, float(order.size()))) * float(order.size()))))
 		var ring_c: Color = Color(1.0, 0.90, 0.32, 0.96) if syn else Color(0.32, 0.98, 0.84, 0.92)
 		_trigger_splash_vfx(_bobber_pos, ring_c)
 		if _sfx_chime_hi != null:
 			_sfx_chime_hi.pitch_scale = 1.04 + float(target_seq_idx) * 0.10
 			_sfx_chime_hi.play()
+		var short_nm: String = str(cfg.get("short", req_style))
+		emit_signal("float_text_requested", ("⚡ %s!" % short_nm) if syn else short_nm, _bobber_pos + Vector3(0.0, 0.38, 0.0), ring_c, syn)
+		if syn:
+			emit_signal("vignette_flash_requested", Color(1.0, 0.86, 0.28), 0.26)
 
 		if target_seq_idx >= order.size():
 			_start_battle()
@@ -1392,16 +1470,29 @@ func send_wait_technique(key_name: String) -> void:
 		var prev_lv_f: int = wait_tech_level
 		wait_tech_level = mini(4, wait_tech_level + (2 if (syn_f and in_sweet) else 1))
 		base_trim = 0.95 if syn_f else 0.72
-		var ring_cf: Color = Color(1.0, 0.90, 0.32, 0.92) if syn_f else Color(0.32, 0.96, 0.94, 0.88)
+		var f_col: Color = Color(0.40, 0.91, 0.98)
+		if completed == "PULO_DUPLO":
+			f_col = Color(1.0, 0.94, 0.54)
+		elif completed == "QUEDA_FUNDO":
+			f_col = Color(0.58, 0.78, 1.0)
+		elif completed == "ONDA_TRIPLA":
+			f_col = Color(0.37, 0.92, 0.83)
+		var ring_cf: Color = Color(1.0, 0.90, 0.32, 0.94) if syn_f else Color(f_col.r, f_col.g, f_col.b, 0.90)
 		_trigger_splash_vfx(_bobber_pos, ring_cf)
 		if wait_tech_level > prev_lv_f and _sfx_chime_hi != null:
 			_sfx_chime_hi.pitch_scale = 0.92 + float(wait_tech_level) * 0.14
 			_sfx_chime_hi.play()
+		var cfg_f: Dictionary = _find_tech_def(completed)
+		var short_f: String = str(cfg_f.get("short", completed))
+		emit_signal("float_text_requested", ("⚡ %s!" % short_f) if (syn_f and in_sweet) else short_f, _bobber_pos + Vector3(0.0, 0.32, 0.0), f_col, syn_f and in_sweet)
+		if syn_f and in_sweet:
+			emit_signal("vignette_flash_requested", f_col, 0.22)
 		var syn_tag_f: String = " • SINERGIA!" if syn_f else ""
 		var sweet_tag: String = " (SINC)" if in_sweet else ""
-		emit_signal("battle_feedback", "Técnica %s%s%s! (TECH %d)" % [completed, sweet_tag, syn_tag_f, wait_tech_level])
+		emit_signal("battle_feedback", "Técnica %s%s%s! (TECH %d)" % [short_f, sweet_tag, syn_tag_f, wait_tech_level])
 	else:
-		_trigger_splash_vfx(_bobber_pos, Color(0.76, 0.94, 1.0, 0.70))
+		var dir_col: Color = Color(0.88, 0.96, 1.0, 0.78) if key_name == "W" else (Color(0.32, 0.56, 0.98, 0.80) if key_name == "S" else Color(0.42, 0.92, 0.98, 0.76))
+		_trigger_splash_vfx(_bobber_pos, dir_col)
 
 	_last_wait_tech_key = key_name
 	_wait_timer = maxf(0.18, _wait_timer - base_trim)
@@ -1455,6 +1546,8 @@ func send_voltaic_charge_key(key_name: String) -> bool:
 		if _sfx_voltaic != null:
 			_sfx_voltaic.pitch_scale = 1.25
 			_sfx_voltaic.play()
+		emit_signal("float_text_requested", "⚡ CHOQUE %.1fs!" % voltaic_stun_timer, _bobber_pos, Color(0.42, 0.96, 1.0), true)
+		emit_signal("vignette_flash_requested", Color(0.22, 0.92, 1.0), 0.34)
 		emit_signal("battle_feedback", "⚡ CHOQUE VOLTAICO! Peixe atordoado por %.1fs (-28%% tensão)!" % voltaic_stun_timer)
 	return true
 
@@ -1475,6 +1568,8 @@ func try_jump_crit() -> bool:
 		_sfx_chime_hi.play()
 	if _sfx_big_splash != null:
 		_sfx_big_splash.play()
+	emit_signal("float_text_requested", "⚡ CRÍTICO AÉREO! -2.8m", _bobber_pos + Vector3(0.0, 0.45, 0.0), Color(1.0, 0.92, 0.32), true)
+	emit_signal("vignette_flash_requested", Color(1.0, 0.88, 0.25), 0.32)
 	emit_signal("battle_feedback", "⚡ GOLPE CRÍTICO NO PULO! (-2.8m e -14%% tensão!)")
 	if battle_round_idx < battle_total_rounds and battle_dist <= _get_round_target_dist():
 		_advance_battle_round(false)
@@ -1624,6 +1719,10 @@ func update_system(delta: float, elapsed: float, rod_tip_world: Vector3, rod_equ
 		if _cast_t >= 1.0:
 			_cast_t = 1.0
 			_bobber_pos = _cast_target
+			_bob_home = _cast_target
+			_bob_offset = Vector3.ZERO
+			_bob_vel = Vector3.ZERO
+			_bob_was_air = false
 			current_state = State.WAITING
 			var lure: Dictionary = get_equipped_lure()
 			var att_m: float = float(lure.get("attract_mult", 1.05)) * get_attract_mult()
@@ -1641,9 +1740,33 @@ func update_system(delta: float, elapsed: float, rod_tip_world: Vector3, rod_equ
 			_bobber_pos = lin
 		_bobber.position = _bobber_pos
 	elif current_state == State.WAITING:
-		var wh: float = float(_wave_fn.call(_bobber_pos.x, _bobber_pos.z, elapsed))
+		_bob_vel.x -= _bob_offset.x * 6.5 * delta
+		_bob_vel.z -= _bob_offset.z * 6.5 * delta
+		var h_damp: float = maxf(0.0, 1.0 - 4.4 * delta)
+		_bob_vel.x *= h_damp
+		_bob_vel.z *= h_damp
+		if _bob_offset.y > 0.04:
+			_bob_vel.y -= 13.5 * delta
+			_bob_was_air = true
+		elif _bob_offset.y < -0.02:
+			_bob_vel.y += (-_bob_offset.y * 14.5 - _bob_vel.y * 5.0) * delta
+		else:
+			_bob_vel.y *= maxf(0.0, 1.0 - 7.5 * delta)
+			if _bob_was_air and _bob_vel.y < -0.7:
+				_bob_was_air = false
+				_trigger_splash_vfx(_bobber_pos, Color(0.95, 0.96, 0.72, 0.88))
+		_bob_offset += _bob_vel * delta
+		_bob_offset.x = clampf(_bob_offset.x, -1.65, 1.65)
+		_bob_offset.z = clampf(_bob_offset.z, -1.65, 1.65)
+		_bob_offset.y = clampf(_bob_offset.y, -0.82, 1.45)
+
+		var wh: float = float(_wave_fn.call(_bob_home.x + _bob_offset.x, _bob_home.z + _bob_offset.z, elapsed))
 		var strike_dip: float = -0.10 if strike_active else 0.0
-		_bobber_pos.y = wh + 0.02 + strike_dip - sin(_wait_bob_impulse * PI) * 0.14
+		_bobber_pos = Vector3(
+			_bob_home.x + _bob_offset.x,
+			wh + 0.02 + strike_dip + _bob_offset.y - sin(_wait_bob_impulse * PI) * 0.14,
+			_bob_home.z + _bob_offset.z
+		)
 		_bobber.position = _bobber_pos
 		if _bite_marker.visible:
 			_bite_marker.rotation.y += delta * 5.0
@@ -2334,33 +2457,44 @@ func reset_state() -> void:
 		"caught_bag": [],
 	})
 
+func get_bobber_water_depth() -> float:
+	if current_state != State.WAITING and current_state != State.BITE and current_state != State.BATTLE:
+		return 0.0
+	var lure_mid: float = (float(get_equipped_lure().get("min_y", -0.60)) + float(get_equipped_lure().get("max_y", 0.05))) * 0.5
+	return maxf(0.05, absf(lure_mid) - _bob_offset.y * 0.65)
+
 func get_sonar_snapshot(origin_pos: Vector3) -> Dictionary:
 	var lure: Dictionary = get_equipped_lure()
 	var min_y: float = float(lure.get("min_y", -1.0))
 	var max_y: float = float(lure.get("max_y", 0.05))
 	var blips: Array[Dictionary] = []
 	var max_range: float = get_sonar_range()
+	var scan_origin: Vector3 = _bobber_pos if (current_state == State.WAITING or current_state == State.BITE or current_state == State.BATTLE) else origin_pos
 
-	for ag in _fish_agents:
+	for i in range(_fish_agents.size()):
+		var ag: Dictionary = _fish_agents[i]
 		if float(ag.get("flee_timer", 0.0)) > 0.0:
 			continue
 		var sp: Dictionary = ag["species"]
 		if bool(sp.get("golem_only", false)) and not _golem_awake:
 			continue
 		var p: Vector3 = ag["pos"]
-		var d: float = Vector2(p.x - origin_pos.x, p.z - origin_pos.z).length()
+		var d: float = Vector2(p.x - scan_origin.x, p.z - scan_origin.z).length()
 		if d > max_range:
 			continue
 		var fy: float = float(sp.get("y", p.y))
 		var in_zone: bool = fy >= min_y - 0.35 and fy <= max_y + 0.20
+		var is_tgt: bool = (i == _attracted_fish_idx) and (current_state == State.WAITING or current_state == State.BITE or current_state == State.BATTLE)
 		blips.append({
 			"name": str(sp.get("name", "Peixe")),
 			"type": str(sp.get("type", "COMUM")),
 			"dist": d,
 			"depth": absf(fy),
-			"dx": p.x - origin_pos.x,
-			"dz": p.z - origin_pos.z,
-			"in_zone": in_zone
+			"y": fy,
+			"dx": p.x - scan_origin.x,
+			"dz": p.z - scan_origin.z,
+			"in_zone": in_zone,
+			"is_target": is_tgt,
 		})
 
 	blips.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["dist"]) < float(b["dist"]))
@@ -2370,7 +2504,11 @@ func get_sonar_snapshot(origin_pos: Vector3) -> Dictionary:
 		"upgraded": int(upgrades.get("sonar", 0)) >= 1,
 		"lure_name": str(lure.get("short", "Popper")),
 		"lure_zone": str(lure.get("zone", "Superfície")),
-		"blips": blips.slice(0, 7 if int(upgrades.get("sonar", 0)) >= 1 else 6)
+		"lure_min_y": min_y,
+		"lure_max_y": max_y,
+		"lure_tint": lure.get("tint", Color(0.42, 0.92, 1.0)),
+		"blips": blips.slice(0, 7 if int(upgrades.get("sonar", 0)) >= 1 else 6),
+		"radar_blips": blips.slice(0, 18),
 	}
 
 func _update_fish_ai(delta: float, elapsed: float) -> void:
