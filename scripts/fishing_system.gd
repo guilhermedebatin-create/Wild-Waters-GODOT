@@ -7,6 +7,7 @@ signal battle_feedback(message: String)
 signal rank_up(new_lv: int, rank_name: String, bonus_coins: int)
 signal order_completed(order_title: String, is_story: bool)
 signal ether_rain_requested()
+signal milestone_unlocked(title: String, coins_reward: int, xp_reward: int)
 
 const Catalog := preload("res://scripts/filgaia_catalog.gd")
 
@@ -52,10 +53,13 @@ var materials: Dictionary = {
 }
 var pantry: Dictionary = {}
 var camp_buff: String = ""
+var last_catch_info: Dictionary = {}
 
 var caught_bag: Array = [] # Array of {id, name, type, grade, length_cm, weight_kg, value}
 var records: Dictionary = {} # species name -> int length_cm
 var record_cm: Dictionary = {} # species name -> int length_cm
+var trophy_species: Dictionary = {} # species name -> bool
+var claimed_milestones: Array[String] = []
 
 # Equipamentos, Melhorias (6), Progressão & Culinária
 var rods_catalog: Array[Dictionary] = []
@@ -67,6 +71,7 @@ var story_contracts: Array[Dictionary] = []
 var order_pool: Array[Dictionary] = []
 var materials_catalog: Array[Dictionary] = []
 var recipes_catalog: Array[Dictionary] = []
+var milestones_catalog: Array[Dictionary] = []
 var _all_species: Array[Dictionary] = []
 
 var owned_rods: Array[String] = ["bamboo"]
@@ -177,6 +182,7 @@ func setup(
 	order_pool = Catalog.get_order_pool()
 	materials_catalog = Catalog.get_ark_materials()
 	recipes_catalog = Catalog.get_campfire_recipes()
+	milestones_catalog = Catalog.get_bestiary_milestones()
 	_all_species = Catalog.get_species()
 
 	_sfx_small_splash = _make_sfx(small_splash, -8.0)
@@ -799,6 +805,33 @@ func _build_fish_visual(sp: Dictionary) -> Dictionary:
 				sp_mi.material_override = fin_col
 				root.add_child(sp_mi)
 
+		for side in [-1.0, 1.0]:
+			var pec_m: PrismMesh = PrismMesh.new()
+			pec_m.size = Vector3(0.04 * sc, 0.16 * sc, 0.22 * sc)
+			var pec_mi: MeshInstance3D = MeshInstance3D.new()
+			pec_mi.mesh = pec_m
+			pec_mi.material_override = belly_mat
+			pec_mi.position = Vector3(side * 0.22 * w_scale * sc, -0.05 * sc, 0.10 * sc)
+			pec_mi.rotation_degrees = Vector3(12.0, side * -32.0, side * 68.0)
+			root.add_child(pec_mi)
+
+	var eye_mat: ShaderMaterial = _make_mat(
+		Color(0.98, 0.92, 0.42) if is_glow else Color(0.10, 0.12, 0.16),
+		0.45 if is_glow else 0.0
+	)
+	var eye_z: float = 0.24 * sc if bshape == "ray" else 0.34 * sc
+	var eye_x: float = 0.18 * sc if bshape == "ray" else 0.14 * sc
+	var eye_y: float = 0.08 * sc if bshape == "ray" else 0.06 * sc
+	for side in [-1.0, 1.0]:
+		var eye_m: SphereMesh = SphereMesh.new()
+		eye_m.radius = 0.045 * sc
+		eye_m.height = 0.09 * sc
+		var eye_mi: MeshInstance3D = MeshInstance3D.new()
+		eye_mi.mesh = eye_m
+		eye_mi.material_override = eye_mat
+		eye_mi.position = Vector3(side * eye_x, eye_y, eye_z)
+		root.add_child(eye_mi)
+
 	var tail_pivot: Node3D = Node3D.new()
 	tail_pivot.position = Vector3(0.0, 0.0, -0.44 * sc)
 	root.add_child(tail_pivot)
@@ -1395,6 +1428,8 @@ func _finish_catch() -> void:
 	if is_new_sp or len_cm > prev_rec:
 		record_cm[sname] = len_cm
 		records[sname] = len_cm
+	if grade == "Troféu 👑":
+		trophy_species[sname] = true
 	if caught_bag.size() < get_bucket_max():
 		caught_bag.append({
 			"id": sid,
@@ -1414,6 +1449,19 @@ func _finish_catch() -> void:
 	grant_xp(xp_gain)
 	_advance_order_on_catch(sid, stype, grade)
 
+	last_catch_info = {
+		"id": sid,
+		"name": sname,
+		"type": stype,
+		"grade": grade,
+		"length_cm": len_cm,
+		"weight_kg": wt_kg,
+		"value": val,
+		"xp_gain": xp_gain,
+		"is_new": is_new_sp,
+		"is_record": is_rec,
+	}
+
 	if _sfx_chime != null:
 		_sfx_chime.pitch_scale = 1.12 if (is_rec or is_new_sp) else 1.0
 		_sfx_chime.play()
@@ -1422,6 +1470,27 @@ func _finish_catch() -> void:
 		b_snd.play()
 	cancel_fishing()
 	emit_signal("fish_caught", sname, len_cm, val, is_rec)
+	_check_bestiary_milestones()
+
+func _check_bestiary_milestones() -> void:
+	var sp_count: int = records.size()
+	var tr_count: int = trophy_species.size()
+	for m_raw in milestones_catalog:
+		var m: Dictionary = m_raw
+		var mid: String = str(m.get("id", ""))
+		if mid == "" or claimed_milestones.has(mid):
+			continue
+		var kind: String = str(m.get("kind", "species"))
+		var req: int = int(m.get("req", 999))
+		var met: bool = (tr_count >= req) if kind == "trophies" else (sp_count >= req)
+		if met:
+			claimed_milestones.append(mid)
+			var c_rew: int = int(m.get("coins", 0))
+			var x_rew: int = int(m.get("xp", 0))
+			coins += c_rew
+			if x_rew > 0:
+				grant_xp(x_rew)
+			emit_signal("milestone_unlocked", str(m.get("title", mid)), c_rew, x_rew)
 
 func sell_all_bag() -> Dictionary:
 	var count: int = caught_bag.size()
@@ -1460,6 +1529,8 @@ func export_state() -> Dictionary:
 		"pantry": pantry.duplicate(true),
 		"camp_buff": camp_buff,
 		"records": records.duplicate(true),
+		"trophy_species": trophy_species.duplicate(true),
+		"claimed_milestones": Array(claimed_milestones),
 		"caught_bag": caught_bag.duplicate(true),
 	}
 
@@ -1531,6 +1602,19 @@ func restore_state(d: Dictionary) -> void:
 			records[str(k)] = cm_val
 			record_cm[str(k)] = cm_val
 
+	trophy_species.clear()
+	var tr_raw: Variant = d.get("trophy_species", {})
+	if tr_raw is Dictionary:
+		for k in (tr_raw as Dictionary).keys():
+			if bool((tr_raw as Dictionary)[k]):
+				trophy_species[str(k)] = true
+
+	claimed_milestones.clear()
+	var ms_raw: Variant = d.get("claimed_milestones", [])
+	if ms_raw is Array:
+		for item in (ms_raw as Array):
+			claimed_milestones.append(str(item))
+
 	caught_bag.clear()
 	var bag_raw: Variant = d.get("caught_bag", [])
 	if bag_raw is Array:
@@ -1560,6 +1644,8 @@ func reset_state() -> void:
 		"pantry": {},
 		"camp_buff": "",
 		"records": {},
+		"trophy_species": {},
+		"claimed_milestones": [],
 		"caught_bag": [],
 	})
 

@@ -340,6 +340,17 @@ static func get_campfire_recipes() -> Array[Dictionary]:
 		},
 	]
 
+static func get_bestiary_milestones() -> Array[Dictionary]:
+	return [
+		{"id": "sp_3",  "kind": "species",  "req": 3,  "title": "Catalogador",    "coins": 90,   "xp": 50},
+		{"id": "sp_6",  "kind": "species",  "req": 6,  "title": "Ictiologista",   "coins": 180,  "xp": 95},
+		{"id": "sp_9",  "kind": "species",  "req": 9,  "title": "Explorador",     "coins": 300,  "xp": 150},
+		{"id": "sp_12", "kind": "species",  "req": 12, "title": "Enciclopédia",   "coins": 600,  "xp": 280},
+		{"id": "sp_15", "kind": "species",  "req": 15, "title": "Mestre Filgaia", "coins": 900,  "xp": 400},
+		{"id": "sp_21", "kind": "species",  "req": 21, "title": "Soberano ARMS",  "coins": 1500, "xp": 650},
+		{"id": "tr_4",  "kind": "trophies", "req": 4,  "title": "4 Troféus 👑",   "coins": 260,  "xp": 140},
+	]
+
 static func get_techniques() -> Array[Dictionary]:
 	return [
 		{"key": "TWITCHING", "name": "Twitching", "combo": "A -> D (ou D -> A)", "desc": "Toques laterais rápidos"},

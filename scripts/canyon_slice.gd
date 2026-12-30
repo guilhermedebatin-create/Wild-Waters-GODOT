@@ -1075,6 +1075,7 @@ func _setup_gameplay_systems() -> void:
 	add_child(_boat_ctrl)
 	_boat_ctrl.setup(_boat_pivot, wave_cb, terrain_cb, _toon_shader, water_lap_stream, _load_audio_opt("ark_gear_1.ogg"))
 	_boat_ctrl.set_obstacles(_lake_props.get_boat_obstacles())
+	_boat_ctrl.set_pier_node(_pier)
 
 	_fishing = FishingSysScript.new() as FishingSystem
 	_fishing.name = "FishingSystem"
@@ -1097,6 +1098,7 @@ func _setup_gameplay_systems() -> void:
 	_fishing.rank_up.connect(_on_rank_up)
 	_fishing.order_completed.connect(_on_order_completed)
 	_fishing.ether_rain_requested.connect(_on_ether_rain_requested)
+	_fishing.milestone_unlocked.connect(_on_milestone_unlocked)
 
 func _make_weather_particles(amt: int, col: Color, drop_size: Vector3, box_ext: Vector3, grav: Vector3, life: float, vel_min: float, vel_max: float) -> CPUParticles3D:
 	var em := CPUParticles3D.new()
@@ -1153,8 +1155,28 @@ func _on_battle_feedback(msg: String) -> void:
 
 func _on_fish_caught(species_name: String, length_cm: int, coins_earned: int, is_record: bool) -> void:
 	var rec_tag: String = "  * NOVO RECORDE!" if is_record else ""
-	_toast_text = "CAPTURA! %s — %d cm  (+%d Gella na loja)%s" % [species_name, length_cm, coins_earned, rec_tag]
-	_toast_timer = 4.2
+	var grade_txt: String = ""
+	var wt_txt: String = ""
+	var xp_txt: String = ""
+	var new_tag: String = ""
+	if _fishing != null and not _fishing.last_catch_info.is_empty():
+		var info: Dictionary = _fishing.last_catch_info
+		var g: String = str(info.get("grade", "Normal"))
+		if g != "Normal":
+			grade_txt = " [%s]" % g
+		wt_txt = " (%.2f kg)" % float(info.get("weight_kg", 0.0))
+		xp_txt = "  +%d XP" % int(info.get("xp_gain", 0))
+		if bool(info.get("is_new", false)):
+			new_tag = "  ★ NOVA ESPÉCIE!"
+	_toast_text = "CAPTURA! %s%s — %d cm%s  (+%d Gella%s)%s%s" % [
+		species_name, grade_txt, length_cm, wt_txt, coins_earned, xp_txt, new_tag, rec_tag
+	]
+	_toast_timer = 4.5
+	_save_progress()
+
+func _on_milestone_unlocked(title: String, coins_reward: int, xp_reward: int) -> void:
+	_toast_text = "MARCO DO BESTIÁRIO: %s! (+%d Gella, +%d XP)" % [title, coins_reward, xp_reward]
+	_toast_timer = 4.8
 	_save_progress()
 
 func _on_golem_awakened() -> void:
@@ -2076,15 +2098,29 @@ func _handle_interact_key() -> void:
 		_open_vesper_modal()
 	elif act == "BESTIARY":
 		var cat: Array = _fishing.get_species_catalog()
-		var btxt: String = "Espécies catalogadas em Filgaia (%d/%d):\n\n" % [_fishing.records.size(), cat.size()]
+		var sp_n: int = _fishing.records.size()
+		var tr_n: int = _fishing.trophy_species.size()
+		var btxt: String = "Espécies catalogadas: %d/%d  •  Troféus 👑: %d\n\n" % [sp_n, cat.size(), tr_n]
+		btxt += "=== MARCOS DO BESTIÁRIO ===\n"
+		for m_raw in _fishing.milestones_catalog:
+			var m: Dictionary = m_raw
+			var mid: String = str(m.get("id", ""))
+			var mtitle: String = str(m.get("title", mid))
+			var req: int = int(m.get("req", 0))
+			var cur_val: int = tr_n if str(m.get("kind", "species")) == "trophies" else sp_n
+			var done_ms: bool = _fishing.claimed_milestones.has(mid)
+			var st_tag: String = "[✓ RESGATADO]" if done_ms else "[%d/%d]" % [mini(cur_val, req), req]
+			btxt += "  %s %s  (+%d Gella, +%d XP)\n" % [st_tag, mtitle, int(m.get("coins", 0)), int(m.get("xp", 0))]
+		btxt += "\n=== ESPÉCIES DE FILGAIA ===\n"
 		for entry in cat:
 			var sp: Dictionary = entry
 			var sname: String = str(sp.get("name", "Desconhecida"))
 			var stype: String = str(sp.get("type", "COMUM"))
 			var zhint: String = str(sp.get("zone_hint", ""))
 			if _fishing.records.has(sname):
-				btxt += "  * [%s] %s — Recorde: %d cm (Base: %d Gella)\n     %s\n" % [
-					stype, sname, int(_fishing.records[sname]), int(sp.get("val", 0)), str(sp.get("lore", ""))
+				var tr_badge: String = " [TROFÉU 👑]" if _fishing.trophy_species.has(sname) else ""
+				btxt += "  * [%s] %s%s — Recorde: %d cm (Base: %d Gella)\n     %s\n" % [
+					stype, sname, tr_badge, int(_fishing.records[sname]), int(sp.get("val", 0)), str(sp.get("lore", ""))
 				]
 			else:
 				btxt += "  ? [%s] ??? — %s\n" % [stype, zhint]
@@ -2569,6 +2605,7 @@ func _process(delta: float) -> void:
 			var fwd := Vector3(sin(_cam_yaw), 0.0, cos(_cam_yaw))
 			var right := Vector3(cos(_cam_yaw), 0.0, -sin(_cam_yaw))
 			_cam_target += (right * move_in.x + fwd * move_in.y) * delta * 9.5
+		_cam_target.y = maxf(_cam_target.y, 0.25)
 		if _boat_ctrl != null:
 			_boat_ctrl.update_boat(delta, _time_elapsed, false, 0.0, 0.0)
 	else:
@@ -2599,6 +2636,7 @@ func _process(delta: float) -> void:
 
 			var follow_target: Vector3 = _cinematic_target if _cinematic_active else (_player.pos + Vector3(0.0, 1.35, 0.0))
 			_cam_target = _cam_target.lerp(follow_target, minf(1.0, delta * (4.2 if _cinematic_active else 8.5)))
+			_cam_target.y = maxf(_cam_target.y, 0.25)
 
 	if _camp != null and _fishing != null:
 		_camp.update_animations(delta, _time_elapsed, _fishing.records.size())

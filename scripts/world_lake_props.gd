@@ -45,6 +45,8 @@ var _golem_arm_l: Node3D
 var _golem_arm_r: Node3D
 var _golem_eye_mat: StandardMaterial3D
 var _golem_splash: CPUParticles3D
+var _golem_wave_ring: MeshInstance3D
+var _golem_wave_mat: StandardMaterial3D
 
 var _sfx_gear: AudioStreamPlayer3D
 var _sfx_splash: AudioStreamPlayer3D
@@ -505,6 +507,25 @@ func _build_lever_and_golem(gear_stream: AudioStream, splash_stream: AudioStream
 	_golem_splash.gravity = Vector3(0.0, -5.0, 0.0)
 	add_child(_golem_splash)
 
+	var wave_tm := TorusMesh.new()
+	wave_tm.inner_radius = 1.65
+	wave_tm.outer_radius = 2.05
+	wave_tm.rings = 28
+	wave_tm.ring_segments = 8
+	_golem_wave_mat = StandardMaterial3D.new()
+	_golem_wave_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_golem_wave_mat.albedo_color = Color(0.32, 0.96, 0.94, 0.0)
+	_golem_wave_mat.emission_enabled = true
+	_golem_wave_mat.emission = Color(0.28, 0.92, 0.96)
+	_golem_wave_mat.emission_energy_multiplier = 2.0
+	_golem_wave_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_golem_wave_ring = MeshInstance3D.new()
+	_golem_wave_ring.mesh = wave_tm
+	_golem_wave_ring.material_override = _golem_wave_mat
+	_golem_wave_ring.position = Vector3(GOLEM_POS.x, 0.14, GOLEM_POS.z)
+	_golem_wave_ring.visible = false
+	add_child(_golem_wave_ring)
+
 	_sfx_splash = AudioStreamPlayer3D.new()
 	if splash_stream != null:
 		_sfx_splash.stream = splash_stream
@@ -525,6 +546,9 @@ func trigger_golem_awakening() -> bool:
 		_sfx_splash.play()
 	if _golem_splash != null:
 		_golem_splash.emitting = true
+	if _golem_wave_ring != null:
+		_golem_wave_ring.visible = false
+		_golem_wave_ring.scale = Vector3.ONE
 	emit_signal("cinematic_focus_requested", Vector3(GOLEM_POS.x, 1.4, GOLEM_POS.z), true)
 	return true
 
@@ -546,6 +570,9 @@ func reset_golem() -> void:
 		_golem_arm_r.rotation = Vector3.ZERO
 	if _golem_splash != null:
 		_golem_splash.emitting = false
+	if _golem_wave_ring != null:
+		_golem_wave_ring.visible = false
+		_golem_wave_ring.scale = Vector3.ONE
 	emit_signal("cinematic_focus_requested", Vector3.ZERO, false)
 
 func _build_floating_planks() -> void:
@@ -839,6 +866,18 @@ func update_world(delta: float, elapsed: float, player_pos: Vector3, player_on_b
 		_golem_root.position.y = lerpf(GOLEM_POS.y, 0.52, rise_t)
 		_golem_root.position.x = GOLEM_POS.x + sin(_golem_timer * 28.0) * 0.05 * (1.0 - rise_t)
 
+		if _golem_wave_ring != null and _golem_wave_mat != null:
+			if _golem_timer >= 0.55 and _golem_timer <= 2.95:
+				var wt: float = clampf((_golem_timer - 0.55) / 2.4, 0.0, 1.0)
+				_golem_wave_ring.visible = true
+				var ws: float = lerpf(1.0, 3.6, wt)
+				_golem_wave_ring.scale = Vector3(ws, 1.0, ws)
+				var alpha: float = (1.0 - wt) * 0.78
+				_golem_wave_mat.albedo_color = Color(0.32, 0.96, 0.94, alpha)
+				_golem_wave_mat.emission_energy_multiplier = 2.2 * (1.0 - wt * 0.7)
+			else:
+				_golem_wave_ring.visible = false
+
 		var wake_t: float = smoothstep(2.4, 4.0, _golem_timer)
 		_golem_eye_mat.emission_energy_multiplier = wake_t * 2.6
 		_golem_head.rotation.x = lerpf(0.28, 0.0, wake_t)
@@ -848,6 +887,8 @@ func update_world(delta: float, elapsed: float, player_pos: Vector3, player_on_b
 		if _golem_timer >= 4.2:
 			golem_state = GolemState.AWAKE
 			_golem_splash.emitting = false
+			if _golem_wave_ring != null:
+				_golem_wave_ring.visible = false
 			emit_signal("cinematic_focus_requested", Vector3.ZERO, false)
 			emit_signal("golem_awakened")
 	elif golem_state == GolemState.AWAKE:

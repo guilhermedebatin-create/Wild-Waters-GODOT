@@ -31,6 +31,7 @@ var _core_mat: StandardMaterial3D
 var _rotor_spin: float = 0.0
 
 var _extra_obstacles: Array = [] # Array of {x, z, r}
+var _pier_node: Node3D
 
 func setup(
 	boat_visual: Node3D,
@@ -76,6 +77,9 @@ func setup(
 
 func set_obstacles(obs: Array) -> void:
 	_extra_obstacles = obs
+
+func set_pier_node(p: Node3D) -> void:
+	_pier_node = p
 
 func set_turbo_mode(enabled: bool) -> void:
 	is_turbo_mode = enabled
@@ -300,8 +304,14 @@ func _can_sail_at(x: float, z: float) -> bool:
 	# Expanded Lagoon 1.0 navigation bounds
 	if x < -31.5 or x > 3.2 or z < -20.5 or z > 20.5:
 		return false
-	# Keep away from pier deck box
-	if x > -0.8 and x < 4.5 and z > 2.0 and z < 4.9:
+	# Keep away from pier deck box (dynamic local-space check when Pier node is bound)
+	if _pier_node != null:
+		var lp: Vector3 = _pier_node.to_local(Vector3(x, _pier_node.global_position.y, z))
+		if lp.x >= -0.35 and lp.x <= 5.5 and lp.z >= -1.2 and lp.z <= 1.2:
+			return false
+		if lp.x >= 1.0 and lp.x <= 2.75 and absf(lp.z) <= 5.95:
+			return false
+	elif x > -0.8 and x < 4.5 and z > 2.0 and z < 4.9:
 		return false
 	# Central sunken ruin pillar at (-4.4, 0.2)
 	var dx_p: float = x - (-4.4)
