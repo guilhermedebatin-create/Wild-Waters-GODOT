@@ -128,7 +128,7 @@ var _hud_label: Label
 var _prompt_panel: PanelContainer
 var _prompt_label: Label
 var _sonar_panel: PanelContainer
-var _sonar_radar: SonarRadarWidget
+var _sonar_radar: SonarRadarScript
 var _sonar_label: Label
 var _vignette_overlay: ColorRect
 var _vignette_color: Color = Color(1.0, 0.88, 0.30)
@@ -1529,7 +1529,7 @@ func _setup_hud() -> void:
 	son_vb.add_theme_constant_override("separation", 6)
 	_sonar_panel.add_child(son_vb)
 
-	_sonar_radar = SonarRadarScript.new() as SonarRadarWidget
+	_sonar_radar = SonarRadarScript.new() as SonarRadarScript
 	_sonar_radar.custom_minimum_size = Vector2(314, 118)
 	son_vb.add_child(_sonar_radar)
 
