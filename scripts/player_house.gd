@@ -6,6 +6,8 @@ class_name PlayerHouse
 @export_range(0.0, 0.25, 0.005) var watercolor_paper_strength: float = 0.045
 @export_range(0.0, 0.6, 0.01) var pigment_edge_strength: float = 0.20
 
+const WatercolorTexRes := preload("res://scripts/watercolor_tex.gd")
+
 var _toon_shader: Shader
 var _wc_paper_tex: Texture2D
 var _wc_wash_tex: Texture2D
@@ -27,8 +29,8 @@ func _ready() -> void:
 	if _tex_stone == null:
 		_tex_stone = load("res://assets/textures/wa_stone_masonry.png") as Texture2D
 	if _wc_paper_tex == null or _wc_wash_tex == null:
-		_wc_paper_tex = WatercolorTex.create_paper_texture(256)
-		_wc_wash_tex = WatercolorTex.create_wash_texture(256)
+		_wc_paper_tex = WatercolorTexRes.create_paper_texture(256)
+		_wc_wash_tex = WatercolorTexRes.create_wash_texture(256)
 
 	_lantern_light = get_node_or_null("LanternLight") as OmniLight3D
 	_build_architecture()

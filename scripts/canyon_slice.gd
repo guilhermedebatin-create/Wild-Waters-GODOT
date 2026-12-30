@@ -14,6 +14,7 @@ const FishingSysScript := preload("res://scripts/fishing_system.gd")
 const CampLandmarksScript := preload("res://scripts/camp_landmarks.gd")
 const WorldLakePropsScript := preload("res://scripts/world_lake_props.gd")
 const WatercolorTexRes := preload("res://scripts/watercolor_tex.gd")
+const PlayerHouseScript := preload("res://scripts/player_house.gd")
 const PlayerHouseScene := preload("res://scenes/props/PlayerHouse.tscn")
 
 @export_group("Aquarela (Wild Arms 3)")
@@ -55,7 +56,7 @@ var _boat_ctrl: BoatController
 var _fishing: FishingSystem
 var _camp: CampLandmarks
 var _lake_props: WorldLakeProps
-var _player_house: PlayerHouse
+var _player_house: PlayerHouseScript
 
 var _campfire_light: OmniLight3D
 var _pier_lantern_light: OmniLight3D
@@ -760,7 +761,7 @@ func _build_frontier_shop() -> void:
 
 func _spawn_player_house_scene() -> void:
 	var inst: Node = PlayerHouseScene.instantiate()
-	_player_house = inst as PlayerHouse
+	_player_house = inst as PlayerHouseScript
 	if _player_house == null:
 		return
 	_player_house.configure_shared_resources(_toon_shader, _wc_paper_tex, _wc_wash_tex, _tex_wood, _tex_shingles, _tex_stone)
