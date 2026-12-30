@@ -53,6 +53,8 @@ var _ambient_fish: Array = []
 var _birds: Array = []
 
 var _nav_obstacles: Array = [] # Array of {x, z, r} for boat collisions
+var _wc_paper_tex: Texture2D
+var _wc_wash_tex: Texture2D
 
 func setup(
 	toon_shader: Shader,
@@ -65,7 +67,9 @@ func setup(
 	splash_stream: AudioStream,
 	crystal_stream: AudioStream,
 	pickup_stream: AudioStream,
-	waterfall_stream: AudioStream
+	waterfall_stream: AudioStream,
+	paper_tex: Texture2D = null,
+	wash_tex: Texture2D = null
 ) -> void:
 	_toon_shader = toon_shader
 	_waterfall_shader = waterfall_shader
@@ -73,6 +77,8 @@ func setup(
 	_tex_cliff = tex_cliff
 	_tex_wood = tex_wood
 	_wave_fn = wave_fn
+	_wc_paper_tex = paper_tex
+	_wc_wash_tex = wash_tex
 
 	_sfx_crystal = _make_2d_sfx(crystal_stream, -7.0)
 	_sfx_pickup = _make_2d_sfx(pickup_stream, -8.0)
@@ -99,8 +105,15 @@ func _make_2d_sfx(stream: AudioStream, vol: float) -> AudioStreamPlayer:
 func _make_mat(col: Color, tex: Texture2D = null, tri_scale: float = 0.45) -> ShaderMaterial:
 	var m: ShaderMaterial = ShaderMaterial.new()
 	m.shader = _toon_shader
-	m.set_shader_parameter("shadow_tint", Color(0.34, 0.30, 0.54, 1.0))
-	m.set_shader_parameter("hatch_strength", 0.24)
+	m.set_shader_parameter("shadow_tint", Color(0.32, 0.30, 0.56, 1.0))
+	m.set_shader_parameter("hatch_strength", 0.08)
+	m.set_shader_parameter("watercolor_wash_strength", 0.22)
+	m.set_shader_parameter("watercolor_paper_strength", 0.045)
+	m.set_shader_parameter("pigment_edge_strength", 0.18)
+	if _wc_paper_tex != null and _wc_wash_tex != null:
+		m.set_shader_parameter("paper_tex", _wc_paper_tex)
+		m.set_shader_parameter("wash_tex", _wc_wash_tex)
+		m.set_shader_parameter("use_wc_maps", true)
 	if tex != null:
 		m.set_shader_parameter("albedo_tex", tex)
 		m.set_shader_parameter("use_texture", true)

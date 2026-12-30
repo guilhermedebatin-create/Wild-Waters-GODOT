@@ -4,14 +4,13 @@ render_mode unshaded, fog_disabled, depth_test_disabled, depth_draw_never, cull_
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 uniform sampler2D normal_tex : hint_normal_roughness_texture, filter_nearest;
 
-uniform vec4 outline_color : source_color = vec4(0.18, 0.11, 0.08, 1.0);
-uniform float edge_strength : hint_range(0.0, 1.0) = 0.84;
-uniform float depth_threshold : hint_range(0.0005, 0.05) = 0.0065;
-uniform float normal_threshold : hint_range(0.05, 1.5) = 0.38;
-uniform float outline_thickness : hint_range(0.5, 2.5) = 1.15;
+uniform vec4 outline_color : source_color = vec4(0.22, 0.16, 0.24, 1.0);
+uniform float edge_strength : hint_range(0.0, 1.0) = 0.62;
+uniform float depth_threshold : hint_range(0.0005, 0.05) = 0.0085;
+uniform float normal_threshold : hint_range(0.05, 1.5) = 0.44;
+uniform float outline_thickness : hint_range(0.5, 2.5) = 0.85;
 
 void vertex() {
-	// Reverse-Z fullscreen quad: far plane clip-space z = 1.0 in Godot 4
 	POSITION = vec4(VERTEX.xy, 1.0, 1.0);
 }
 
@@ -30,7 +29,7 @@ void fragment() {
 	float d_u = linearize_depth(texture(depth_tex, uv + vec2(0.0, -px.y)).r, INV_PROJECTION_MATRIX, uv + vec2(0.0, -px.y));
 	float d_d = linearize_depth(texture(depth_tex, uv + vec2(0.0,  px.y)).r, INV_PROJECTION_MATRIX, uv + vec2(0.0,  px.y));
 
-	float d_grad = max(max(abs(d_l - d_c), abs(d_r - d_c)), max(abs(d_u - d_c), abs(d_d - d_c))) / max(d_c, 0.35);
+	float d_grad = max(max(abs(d_l - d_c), abs(d_r - d_c)), max(abs(d_u - d_c), abs(d_d - d_c))) / max(d_c, 0.45);
 
 	vec3 n_c = texture(normal_tex, uv).xyz * 2.0 - 1.0;
 	vec3 n_l = texture(normal_tex, uv + vec2(-px.x, 0.0)).xyz * 2.0 - 1.0;
@@ -40,17 +39,15 @@ void fragment() {
 
 	float n_grad = max(max(length(n_l - n_c), length(n_r - n_c)), max(length(n_u - n_c), length(n_d - n_c)));
 
-	// Fade outline gently across distant canyon cliffs
-	float sky_mask = 1.0 - smoothstep(140.0, 260.0, d_c);
-	float depth_edge = smoothstep(depth_threshold, depth_threshold * 3.0, d_grad);
-	float normal_edge = smoothstep(normal_threshold, normal_threshold * 2.1, n_grad);
-	float edge = clamp(max(depth_edge, normal_edge * 0.72) * sky_mask, 0.0, 1.0) * edge_strength;
+	float sky_mask = 1.0 - smoothstep(130.0, 240.0, d_c);
+	float depth_edge = smoothstep(depth_threshold, depth_threshold * 2.8, d_grad);
+	float normal_edge = smoothstep(normal_threshold, normal_threshold * 2.0, n_grad);
+	float edge = clamp(max(depth_edge, normal_edge * 0.65) * sky_mask, 0.0, 1.0) * edge_strength;
 
-	// Subtle warm vignette framing via alpha blend so transparent water renders cleanly underneath
 	vec2 vig_uv = uv * (1.0 - uv.yx);
 	float vig = pow(clamp(vig_uv.x * vig_uv.y * 16.0, 0.0, 1.0), 0.14);
-	float vig_alpha = (1.0 - vig) * 0.12;
+	float vig_alpha = (1.0 - vig) * 0.08;
 
-	ALBEDO = mix(vec3(0.05, 0.03, 0.02), outline_color.rgb, clamp(edge * 4.0, 0.0, 1.0));
+	ALBEDO = mix(vec3(0.08, 0.06, 0.10), outline_color.rgb, clamp(edge * 4.0, 0.0, 1.0));
 	ALPHA = clamp(max(edge, vig_alpha), 0.0, 1.0);
 }

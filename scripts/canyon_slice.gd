@@ -13,11 +13,22 @@ const BoatCtrlScript := preload("res://scripts/boat_controller.gd")
 const FishingSysScript := preload("res://scripts/fishing_system.gd")
 const CampLandmarksScript := preload("res://scripts/camp_landmarks.gd")
 const WorldLakePropsScript := preload("res://scripts/world_lake_props.gd")
+const WatercolorTexRes := preload("res://scripts/watercolor_tex.gd")
+const PlayerHouseScene := preload("res://scenes/props/PlayerHouse.tscn")
+
+@export_group("Aquarela (Wild Arms 3)")
+@export_range(0.0, 0.6, 0.01) var watercolor_wash_strength: float = 0.24
+@export_range(0.0, 0.25, 0.005) var watercolor_paper_strength: float = 0.045
+@export_range(0.0, 0.6, 0.01) var pigment_edge_strength: float = 0.20
+@export_range(0.0, 0.5, 0.01) var hatch_strength: float = 0.08
 
 var _toon_shader: Shader
 var _water_shader: Shader
 var _outline_shader: Shader
 var _waterfall_shader: Shader
+
+var _wc_paper_tex: Texture2D
+var _wc_wash_tex: Texture2D
 
 var _tex_terrain: Texture2D
 var _tex_lakebed: Texture2D
@@ -44,6 +55,7 @@ var _boat_ctrl: BoatController
 var _fishing: FishingSystem
 var _camp: CampLandmarks
 var _lake_props: WorldLakeProps
+var _player_house: PlayerHouse
 
 var _campfire_light: OmniLight3D
 var _pier_lantern_light: OmniLight3D
@@ -100,6 +112,9 @@ func _ready() -> void:
 	_outline_shader = load(OUTLINE_SHADER_PATH) as Shader
 	_waterfall_shader = load(WATERFALL_SHADER_PATH) as Shader
 
+	_wc_paper_tex = WatercolorTexRes.create_paper_texture(256)
+	_wc_wash_tex = WatercolorTexRes.create_wash_texture(256)
+
 	_tex_terrain = load("res://assets/textures/wa_terrain_earth.png") as Texture2D
 	_tex_lakebed = load("res://assets/textures/wa_lakebed_sand.png") as Texture2D
 	_tex_cliff = load("res://assets/textures/wa_sandstone_cliff.png") as Texture2D
@@ -116,7 +131,7 @@ func _ready() -> void:
 	_build_canyon_cliffs_and_ruins()
 	_build_pier()
 	_build_frontier_shop()
-	_build_player_house()
+	_spawn_player_house_scene()
 	_build_campfire_spot()
 	_build_starter_boat()
 	_spawn_glb_nature()
@@ -130,29 +145,29 @@ func _setup_environment_and_sun() -> void:
 	var env := Environment.new()
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.24, 0.48, 0.80)
-	sky_mat.sky_horizon_color = Color(0.92, 0.74, 0.54)
-	sky_mat.ground_bottom_color = Color(0.42, 0.28, 0.24)
-	sky_mat.ground_horizon_color = Color(0.78, 0.58, 0.40)
+	sky_mat.sky_top_color = Color(0.22, 0.50, 0.84)
+	sky_mat.sky_horizon_color = Color(0.86, 0.85, 0.78)
+	sky_mat.ground_bottom_color = Color(0.36, 0.28, 0.30)
+	sky_mat.ground_horizon_color = Color(0.76, 0.72, 0.64)
 	sky_mat.sun_curve = 0.08
 	sky.sky_material = sky_mat
 
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.46, 0.40, 0.68)
-	env.ambient_light_energy = 0.34
+	env.ambient_light_color = Color(0.40, 0.44, 0.74)
+	env.ambient_light_energy = 0.36
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 0.92
+	env.tonemap_exposure = 0.94
 	env.ssao_enabled = false
 	env.glow_enabled = true
-	env.glow_intensity = 0.26
+	env.glow_intensity = 0.22
 	env.glow_bloom = 0.0
-	env.glow_hdr_threshold = 1.45
+	env.glow_hdr_threshold = 1.50
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.86, 0.70, 0.54)
-	env.fog_density = 0.0055
-	env.fog_aerial_perspective = 0.30
+	env.fog_light_color = Color(0.76, 0.82, 0.88)
+	env.fog_density = 0.0042
+	env.fog_aerial_perspective = 0.32
 	_world_env.environment = env
 	add_child(_world_env)
 
@@ -211,17 +226,24 @@ func _terrain_height(x: float, z: float) -> float:
 		h = 1.32 + sin(x * 0.25 + z * 0.3) * 0.04
 	return h
 
-func _make_toon_mat(color: Color, shadow_tint := Color(0.38, 0.32, 0.56), _watercolor := 0.22, _wind := 0.0, strata := false, paint_mode := 0) -> ShaderMaterial:
+func _make_toon_mat(color: Color, shadow_tint := Color(0.32, 0.30, 0.56), _watercolor := 0.22, _wind := 0.0, strata := false, paint_mode := 0) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = _toon_shader
 	mat.set_shader_parameter("shadow_tint", shadow_tint)
-	mat.set_shader_parameter("hatch_strength", 0.24)
+	mat.set_shader_parameter("hatch_strength", hatch_strength)
+	mat.set_shader_parameter("watercolor_wash_strength", watercolor_wash_strength)
+	mat.set_shader_parameter("watercolor_paper_strength", watercolor_paper_strength)
+	mat.set_shader_parameter("pigment_edge_strength", pigment_edge_strength)
+	if _wc_paper_tex != null and _wc_wash_tex != null:
+		mat.set_shader_parameter("paper_tex", _wc_paper_tex)
+		mat.set_shader_parameter("wash_tex", _wc_wash_tex)
+		mat.set_shader_parameter("use_wc_maps", true)
 	if paint_mode == 1 and _tex_wood != null:
 		mat.set_shader_parameter("albedo_tex", _tex_wood)
 		mat.set_shader_parameter("use_texture", true)
 		mat.set_shader_parameter("use_triplanar", true)
 		mat.set_shader_parameter("triplanar_scale", 0.56)
-		mat.set_shader_parameter("base_color", color.lerp(Color.WHITE, 0.58) * 1.14)
+		mat.set_shader_parameter("base_color", color.lerp(Color.WHITE, 0.62) * 1.12)
 	elif paint_mode == 2 and _tex_shingles != null:
 		mat.set_shader_parameter("albedo_tex", _tex_shingles)
 		mat.set_shader_parameter("use_texture", true)
@@ -233,12 +255,12 @@ func _make_toon_mat(color: Color, shadow_tint := Color(0.38, 0.32, 0.56), _water
 		mat.set_shader_parameter("use_texture", true)
 		mat.set_shader_parameter("use_triplanar", true)
 		mat.set_shader_parameter("triplanar_scale", 0.48)
-		mat.set_shader_parameter("base_color", color.lerp(Color.WHITE, 0.72) * 1.10)
+		mat.set_shader_parameter("base_color", color.lerp(Color.WHITE, 0.74) * 1.10)
 	elif strata and _tex_cliff != null:
 		mat.set_shader_parameter("albedo_tex", _tex_cliff)
 		mat.set_shader_parameter("use_texture", true)
 		mat.set_shader_parameter("use_triplanar", true)
-		mat.set_shader_parameter("triplanar_scale", 0.14)
+		mat.set_shader_parameter("triplanar_scale", 0.12)
 		mat.set_shader_parameter("base_color", color)
 	else:
 		mat.set_shader_parameter("base_color", color)
@@ -366,30 +388,35 @@ func _add_tapered_prism(st: SurfaceTool, center: Vector3, bot_r: float, top_r: f
 		st.set_color(top_col); st.add_vertex(t1)
 
 func _add_sculpted_butte(st: SurfaceTool, base_center: Vector3, bot_r: float, top_r: float, height: float, seed_v: float) -> void:
-	var sides := 14
-	var tiers := 4
+	var sides: int = 16
+	# Perfis escalonados: paredes quase verticais intercaladas com terraços horizontais
+	var prof_v: Array[float] = [0.00, 0.26, 0.31, 0.58, 0.64, 0.88, 1.00]
+	var prof_r: Array[float] = [1.00, 0.92, 0.74, 0.68, 0.50, 0.45, 0.36]
 	var rings: Array[Array] = []
-	for t_i in range(tiers + 1):
-		var v := float(t_i) / float(tiers)
-		var y := base_center.y + v * height
-		# Degraus de erosão típicos de cânion do velho oeste
-		var shelf := v * 0.75 + sin(v * PI * 2.5) * 0.08
-		var ring_r := lerpf(bot_r, top_r, clampf(shelf, 0.0, 1.0))
+
+	for k in range(prof_v.size()):
+		var v: float = prof_v[k]
+		var r_blend: float = lerpf(top_r, bot_r, prof_r[k])
 		var pts: Array[Vector3] = []
 		for i in range(sides):
-			var ang := (TAU * float(i)) / float(sides) + seed_v
-			var crag := 1.0 + sin(ang * 3.0 + seed_v * 2.1 + v * 1.4) * 0.16 + cos(ang * 5.0 - seed_v) * 0.10
-			var r := ring_r * crag
+			var ang: float = (TAU * float(i)) / float(sides) + seed_v
+			var asym: float = 1.0 + sin(ang * 2.0 + seed_v * 1.3) * 0.22
+			var cleft: float = pow(maxf(0.0, cos(ang * 3.0 - seed_v * 1.9 + v * 0.6)), 3.0) * 0.28
+			var spur: float = sin(ang * 5.0 + seed_v * 2.7) * 0.09
+			var r: float = r_blend * (asym - cleft + spur)
+			var y_off: float = (sin(ang * 2.0 + seed_v) * 0.65 + cos(ang * 3.0) * 0.35) * v
+			var y: float = base_center.y + v * height + y_off
 			pts.append(Vector3(base_center.x + cos(ang) * r, y, base_center.z + sin(ang) * r))
 		rings.append(pts)
 
+	var tiers: int = prof_v.size() - 1
 	for t_i in range(tiers):
 		var r0: Array = rings[t_i]
 		var r1: Array = rings[t_i + 1]
-		var c0 := Color(0.70, 0.56, 0.50).lerp(Color(0.88, 0.74, 0.64), float(t_i) / float(tiers))
-		var c1 := Color(0.70, 0.56, 0.50).lerp(Color(0.92, 0.80, 0.70), float(t_i + 1) / float(tiers))
+		var c0: Color = Color(0.68, 0.54, 0.48).lerp(Color(0.88, 0.74, 0.66), float(t_i) / float(tiers))
+		var c1: Color = Color(0.68, 0.54, 0.48).lerp(Color(0.92, 0.80, 0.72), float(t_i + 1) / float(tiers))
 		for i in range(sides):
-			var ni := (i + 1) % sides
+			var ni: int = (i + 1) % sides
 			st.set_color(c0); st.add_vertex(r0[i])
 			st.set_color(c0); st.add_vertex(r0[ni])
 			st.set_color(c1); st.add_vertex(r1[i])
@@ -399,10 +426,10 @@ func _add_sculpted_butte(st: SurfaceTool, base_center: Vector3, bot_r: float, to
 			st.set_color(c1); st.add_vertex(r1[i])
 
 	var top_ring: Array = rings[tiers]
-	var top_center := Vector3(base_center.x, base_center.y + height + 0.35, base_center.z)
-	var top_c := Color(0.90, 0.78, 0.66)
+	var top_center := Vector3(base_center.x, base_center.y + height + 0.45, base_center.z)
+	var top_c := Color(0.90, 0.78, 0.68)
 	for i in range(sides):
-		var ni := (i + 1) % sides
+		var ni: int = (i + 1) % sides
 		st.set_color(top_c); st.add_vertex(top_center)
 		st.set_color(top_c); st.add_vertex(top_ring[i])
 		st.set_color(top_c); st.add_vertex(top_ring[ni])
@@ -647,30 +674,46 @@ func _build_frontier_shop() -> void:
 	shop.position = Vector3(9.8, _terrain_height(9.8, -3.2), -3.2)
 	add_child(shop)
 
-	# Fundação de arenito arredondada (sem cantos duros)
+	# Fundação de alvenaria e arenito integrada ao solo
 	var base_st := SurfaceTool.new()
 	base_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_add_tapered_prism(base_st, Vector3(0.0, 0.14, 0.0), 2.55, 2.38, 0.28, 8, Color(0.76, 0.45, 0.31), Color(0.84, 0.56, 0.38), PI * 0.125)
+	_add_tapered_prism(base_st, Vector3(0.0, 0.14, 0.0), 2.55, 2.38, 0.28, 8, Color(0.78, 0.62, 0.50), Color(0.86, 0.72, 0.58), PI * 0.125)
 	base_st.generate_normals()
 	var base_mi := MeshInstance3D.new()
 	base_mi.mesh = base_st.commit()
-	base_mi.material_override = _make_toon_mat(Color.WHITE, Color(0.40, 0.31, 0.55), 0.24, 0.0, false, 3)
+	base_mi.material_override = _make_toon_mat(Color.WHITE, Color(0.34, 0.30, 0.56), 0.22, 0.0, false, 3)
 	shop.add_child(base_mi)
 
-	# Corpo da loja com parede de madeira aquecida e janela lateral
-	_add_box_beveled(shop, Vector3(0.0, 1.28, -0.35), Vector3(3.35, 2.02, 1.95), Color(0.70, 0.48, 0.30), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
-	# Platibanda frontal western escalonada (marca registrada de cidade fronteiriça)
-	_add_box_beveled(shop, Vector3(0.0, 2.66, 0.54), Vector3(3.52, 0.78, 0.20), Color(0.76, 0.53, 0.34), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
-	_add_box_beveled(shop, Vector3(0.0, 3.16, 0.54), Vector3(1.95, 0.36, 0.22), Color(0.82, 0.59, 0.38), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
-	# Letreiro de madeira + detalhes de latão oxidado
-	_add_box_beveled(shop, Vector3(0.0, 2.66, 0.68), Vector3(2.25, 0.42, 0.06), Color(0.64, 0.28, 0.21), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
-	_add_box_beveled(shop, Vector3(-1.58, 1.32, 0.64), Vector3(0.16, 2.08, 0.16), Color(0.72, 0.54, 0.26))
-	_add_box_beveled(shop, Vector3(1.58, 1.32, 0.64), Vector3(0.16, 2.08, 0.16), Color(0.72, 0.54, 0.26))
+	# Corpo principal em madeira marrom quente e vigas de canto nítidas
+	_add_box_beveled(shop, Vector3(0.0, 1.28, -0.35), Vector3(3.35, 2.02, 1.95), Color(0.68, 0.48, 0.32), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
+	_add_box_beveled(shop, Vector3(-1.62, 1.32, 0.62), Vector3(0.18, 2.08, 0.18), Color(0.44, 0.28, 0.18), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
+	_add_box_beveled(shop, Vector3( 1.62, 1.32, 0.62), Vector3(0.18, 2.08, 0.18), Color(0.44, 0.28, 0.18), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
 
-	# Telhado inclinado com telhas pintadas
-	_add_box_beveled(shop, Vector3(0.0, 2.40, -0.42), Vector3(3.82, 0.15, 2.38), Color(0.56, 0.26, 0.22), Vector3(-10.0, 0.0, 0.0), Color(0.38, 0.32, 0.56), 2)
-	# Toldo de lona listrada reagindo ao vento!
-	var awning_mat := _make_toon_mat(Color(1.04, 1.02, 0.98), Color(0.45, 0.35, 0.58), 0.18, 0.045)
+	# Platibanda western escalonada em 3 degraus (silhueta Wild Arms 2)
+	_add_box_beveled(shop, Vector3(0.0, 2.52, 0.54), Vector3(3.58, 0.52, 0.22), Color(0.74, 0.53, 0.34), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
+	_add_box_beveled(shop, Vector3(0.0, 2.94, 0.54), Vector3(2.42, 0.36, 0.22), Color(0.78, 0.57, 0.38), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
+	_add_box_beveled(shop, Vector3(0.0, 3.24, 0.54), Vector3(1.26, 0.24, 0.22), Color(0.84, 0.64, 0.42), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
+	_add_box_beveled(shop, Vector3(0.0, 3.38, 0.54), Vector3(1.36, 0.08, 0.26), Color(0.44, 0.26, 0.16), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
+
+	# Letreiro frontal legível com moldura de latão + emblema
+	_add_box_beveled(shop, Vector3(0.0, 2.66, 0.68), Vector3(2.22, 0.48, 0.07), Color(0.84, 0.66, 0.28))
+	_add_box_beveled(shop, Vector3(0.0, 2.66, 0.70), Vector3(2.08, 0.38, 0.06), Color(0.24, 0.16, 0.14))
+	var sign_lbl: Label3D = Label3D.new()
+	sign_lbl.text = "ISCAS • FILGAIA"
+	sign_lbl.position = Vector3(0.0, 2.66, 0.745)
+	sign_lbl.pixel_size = 0.0065
+	sign_lbl.font_size = 42
+	sign_lbl.outline_size = 6
+	sign_lbl.modulate = Color(0.98, 0.90, 0.68)
+	sign_lbl.outline_modulate = Color(0.16, 0.10, 0.08)
+	shop.add_child(sign_lbl)
+	_add_box_beveled(shop, Vector3(0.0, 3.16, 0.68), Vector3(0.36, 0.16, 0.06), Color(0.86, 0.68, 0.30))
+
+	# Telhado inclinado
+	_add_box_beveled(shop, Vector3(0.0, 2.40, -0.42), Vector3(3.82, 0.15, 2.38), Color(0.68, 0.30, 0.26), Vector3(-10.0, 0.0, 0.0), Color(0.34, 0.30, 0.56), 2)
+
+	# Toldo de lona listrada apoiado em braços de madeira
+	var awning_mat := _make_toon_mat(Color(1.02, 1.0, 0.98), Color(0.38, 0.32, 0.56), 0.18, 0.045)
 	if _tex_awning != null:
 		awning_mat.set_shader_parameter("albedo_tex", _tex_awning)
 		awning_mat.set_shader_parameter("use_texture", true)
@@ -678,164 +721,57 @@ func _build_frontier_shop() -> void:
 		awning_mat.set_shader_parameter("triplanar_scale", 0.50)
 	var awning_m := BoxMesh.new()
 	awning_m.size = Vector3(3.55, 0.07, 1.15)
-	awning_m.subdivide_width = 6
-	awning_m.subdivide_depth = 4
 	var awning := MeshInstance3D.new()
 	awning.mesh = awning_m
 	awning.position = Vector3(0.0, 2.02, 1.12)
 	awning.rotation_degrees = Vector3(16.0, 0.0, 0.0)
 	awning.material_override = awning_mat
 	shop.add_child(awning)
+	for ax in [-1.62, 1.62]:
+		_add_box_beveled(shop, Vector3(ax, 1.84, 1.12), Vector3(0.09, 0.09, 1.12), Color(0.42, 0.26, 0.16), Vector3(16.0, 0.0, 0.0), Color(0.34, 0.30, 0.56), 1)
 
-	# Balcão frontal de iscas
-	_add_box_beveled(shop, Vector3(0.58, 0.66, 0.76), Vector3(1.90, 0.76, 0.44), Color(0.58, 0.38, 0.22), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
-	_add_box_beveled(shop, Vector3(0.58, 1.07, 0.78), Vector3(2.05, 0.08, 0.54), Color(0.76, 0.56, 0.34), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
+	# Balcão limpo de madeira
+	_add_box_beveled(shop, Vector3(0.58, 0.66, 0.76), Vector3(1.90, 0.76, 0.44), Color(0.56, 0.37, 0.22), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
+	_add_box_beveled(shop, Vector3(0.58, 1.07, 0.78), Vector3(2.05, 0.08, 0.54), Color(0.74, 0.54, 0.34), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
 
-	# Janela iluminada quente + lampião da loja
+	# Janela com moldura em cruz e luz interna quente
 	var win_mat := StandardMaterial3D.new()
-	win_mat.albedo_color = Color(1.0, 0.84, 0.44)
+	win_mat.albedo_color = Color(1.0, 0.86, 0.52)
 	win_mat.emission_enabled = true
-	win_mat.emission = Color(0.96, 0.72, 0.28)
-	win_mat.emission_energy_multiplier = 1.15
+	win_mat.emission = Color(0.96, 0.74, 0.32)
+	win_mat.emission_energy_multiplier = 1.10
+	_add_box_beveled(shop, Vector3(-0.92, 1.38, 0.62), Vector3(0.96, 0.98, 0.07), Color(0.42, 0.26, 0.16), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
 	var win_bm := BoxMesh.new()
-	win_bm.size = Vector3(0.84, 0.86, 0.08)
+	win_bm.size = Vector3(0.82, 0.84, 0.08)
 	var win_mi := MeshInstance3D.new()
 	win_mi.mesh = win_bm
-	win_mi.position = Vector3(-0.92, 1.38, 0.62)
+	win_mi.position = Vector3(-0.92, 1.38, 0.63)
 	win_mi.material_override = win_mat
 	shop.add_child(win_mi)
+	_add_box_beveled(shop, Vector3(-0.92, 1.38, 0.675), Vector3(0.05, 0.84, 0.03), Color(0.42, 0.26, 0.16), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
+	_add_box_beveled(shop, Vector3(-0.92, 1.38, 0.675), Vector3(0.82, 0.05, 0.03), Color(0.42, 0.26, 0.16), Vector3.ZERO, Color(0.34, 0.30, 0.56), 1)
 
 	_shop_lantern_light = OmniLight3D.new()
 	_shop_lantern_light.position = Vector3(0.0, 1.92, 1.45)
-	_shop_lantern_light.light_color = Color(1.0, 0.78, 0.40)
+	_shop_lantern_light.light_color = Color(1.0, 0.80, 0.44)
 	_shop_lantern_light.light_energy = 0.35
 	_shop_lantern_light.omni_range = 7.0
 	shop.add_child(_shop_lantern_light)
 
-func _build_player_house() -> void:
-	# Casa do Pescador (Velho Oeste Fantasia — Wild Arms 2/3)
-	var house := Node3D.new()
-	house.name = "FishermanWesternHouse"
-	var hy := _terrain_height(11.6, 5.4)
-	house.position = Vector3(11.6, hy, 5.4)
-	house.rotation_degrees.y = -62.0 # Frente (+Z local) voltada para a praça, fogueira e píer
-	add_child(house)
-
-	# 1. Fundação de pedra arenosa escalonada + degraus da varanda (+Z)
-	var stone_st := SurfaceTool.new()
-	stone_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_add_tapered_prism(stone_st, Vector3(0.0, 0.17, 0.15), 3.35, 3.16, 0.34, 8, Color(0.72, 0.47, 0.34), Color(0.84, 0.60, 0.42), PI * 0.125)
-	stone_st.generate_normals()
-	var plinth := MeshInstance3D.new()
-	plinth.mesh = stone_st.commit()
-	plinth.material_override = _make_toon_mat(Color.WHITE, Color(0.38, 0.30, 0.54), 0.24, 0.0, false, 3)
-	house.add_child(plinth)
-
-	_add_box_beveled(house, Vector3(0.0, 0.10, 2.55), Vector3(1.55, 0.18, 0.58), Color(0.72, 0.48, 0.34), Vector3.ZERO, Color(0.38, 0.30, 0.54), 3)
-	_add_box_beveled(house, Vector3(0.0, 0.22, 2.15), Vector3(1.55, 0.20, 0.48), Color(0.78, 0.53, 0.37), Vector3.ZERO, Color(0.38, 0.30, 0.54), 3)
-
-	# 2. Piso e vigas da varanda coberta (+Z = 1.4..2.2)
-	_add_box_beveled(house, Vector3(0.0, 0.34, 1.56), Vector3(4.30, 0.10, 1.25), Color(0.62, 0.42, 0.26), Vector3.ZERO, Color(0.36, 0.29, 0.52), 1)
-	# Corpo principal da casa (madeira ocre-castanho pintada à mão)
-	_add_box_beveled(house, Vector3(0.0, 1.50, -0.25), Vector3(4.10, 2.30, 2.75), Color(0.74, 0.52, 0.33), Vector3.ZERO, Color(0.36, 0.29, 0.54), 1)
-
-	# Empena triangular frontal/traseira para acompanhar o telhado de duas águas
-	var gable_st := SurfaceTool.new()
-	gable_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for gz in [-1.62, 1.12]:
-		var z_dir := -1.0 if gz < 0.0 else 1.0
-		var v_l := Vector3(-2.05, 2.65, gz)
-		var v_r := Vector3( 2.05, 2.65, gz)
-		var v_t := Vector3( 0.00, 3.85, gz)
-		gable_st.set_color(Color(0.76, 0.54, 0.35))
-		if z_dir > 0.0:
-			gable_st.add_vertex(v_l); gable_st.add_vertex(v_t); gable_st.add_vertex(v_r)
-		else:
-			gable_st.add_vertex(v_l); gable_st.add_vertex(v_r); gable_st.add_vertex(v_t)
-	gable_st.generate_normals()
-	var gables := MeshInstance3D.new()
-	gables.mesh = gable_st.commit()
-	gables.material_override = _make_toon_mat(Color.WHITE, Color(0.36, 0.29, 0.54), 0.22, 0.0, false, 1)
-	house.add_child(gables)
-
-	# Vigas estruturais externas escuras nos cantos e faixa horizontal
-	for bx in [-2.02, 2.02]:
-		for bz in [-1.58, 1.08]:
-			_add_box_beveled(house, Vector3(bx, 1.50, bz), Vector3(0.20, 2.34, 0.20), Color(0.40, 0.25, 0.16), Vector3.ZERO, Color(0.34, 0.27, 0.50), 1)
-	_add_box_beveled(house, Vector3(0.0, 2.64, -0.25), Vector3(4.24, 0.14, 2.88), Color(0.42, 0.26, 0.17), Vector3.ZERO, Color(0.34, 0.27, 0.50), 1)
-
-	# 3. Telhado em duas águas inclinado (telhas terracota pintadas em aquarela) + beiral da varanda
-	_add_box_beveled(house, Vector3(-1.26, 3.24, -0.25), Vector3(2.85, 0.16, 3.35), Color(0.64, 0.28, 0.22), Vector3(0.0, 0.0, 30.0), Color(0.36, 0.28, 0.52), 2)
-	_add_box_beveled(house, Vector3( 1.26, 3.24, -0.25), Vector3(2.85, 0.16, 3.35), Color(0.64, 0.28, 0.22), Vector3(0.0, 0.0, -30.0), Color(0.36, 0.28, 0.52), 2)
-	_add_box_beveled(house, Vector3(0.0, 3.92, -0.25), Vector3(0.28, 0.18, 3.42), Color(0.46, 0.24, 0.18), Vector3.ZERO, Color(0.36, 0.28, 0.52), 1)
-	# Telhado da varanda frontal
-	_add_box_beveled(house, Vector3(0.0, 2.28, 1.65), Vector3(4.45, 0.13, 1.38), Color(0.60, 0.27, 0.21), Vector3(14.0, 0.0, 0.0), Color(0.36, 0.28, 0.52), 2)
-
-	# Colunas cilíndricas da varanda + guarda-corpo lateral
-	var post_mat := _make_toon_mat(Color(0.50, 0.32, 0.20), Color(0.35, 0.28, 0.52), 0.20, 0.0, false, 1)
-	for px in [-2.00, -0.82, 0.82, 2.00]:
-		var pm := CylinderMesh.new()
-		pm.top_radius = 0.08
-		pm.bottom_radius = 0.10
-		pm.height = 1.92
-		pm.radial_segments = 10
-		var col_m := MeshInstance3D.new()
-		col_m.mesh = pm
-		col_m.position = Vector3(px, 1.32, 2.10)
-		col_m.material_override = post_mat
-		house.add_child(col_m)
-	_add_box_beveled(house, Vector3(-1.42, 0.92, 2.10), Vector3(1.16, 0.08, 0.09), Color(0.54, 0.35, 0.22), Vector3.ZERO, Color(0.36, 0.29, 0.52), 1)
-	_add_box_beveled(house, Vector3( 1.42, 0.92, 2.10), Vector3(1.16, 0.08, 0.09), Color(0.54, 0.35, 0.22), Vector3.ZERO, Color(0.36, 0.29, 0.52), 1)
-
-	# 4. Chaminé de pedra esculpida + anel de cobre
-	_add_box_beveled(house, Vector3(1.58, 2.30, -0.92), Vector3(0.66, 3.65, 0.66), Color(0.62, 0.44, 0.36), Vector3.ZERO, Color(0.38, 0.30, 0.54), 3)
-	_add_box_beveled(house, Vector3(1.58, 4.18, -0.92), Vector3(0.76, 0.16, 0.76), Color(0.58, 0.38, 0.26), Vector3.ZERO, Color(0.38, 0.30, 0.54))
-
-	# 5. Porta de entrada com dobradiças/maçaneta de latão + moldura + janelas iluminadas
-	_add_box_beveled(house, Vector3(0.0, 1.18, 1.15), Vector3(1.06, 1.66, 0.10), Color(0.42, 0.25, 0.16), Vector3.ZERO, Color(0.34, 0.27, 0.50), 1)
-	_add_box_beveled(house, Vector3(0.0, 1.16, 1.17), Vector3(0.88, 1.54, 0.10), Color(0.58, 0.36, 0.21), Vector3.ZERO, Color(0.34, 0.27, 0.50), 1)
-	_add_box_beveled(house, Vector3(0.30, 1.12, 1.24), Vector3(0.10, 0.10, 0.08), Color(0.86, 0.68, 0.28))
-
-	var win_mat := StandardMaterial3D.new()
-	win_mat.albedo_color = Color(1.0, 0.85, 0.46)
-	win_mat.emission_enabled = true
-	win_mat.emission = Color(0.98, 0.74, 0.30)
-	win_mat.emission_energy_multiplier = 1.18
-	for wp in [
-		{ "p": Vector3(-1.30, 1.48, 1.16), "s": Vector3(0.76, 0.78, 0.08), "f": Vector3(0.90, 0.92, 0.07) },
-		{ "p": Vector3( 1.30, 1.48, 1.16), "s": Vector3(0.76, 0.78, 0.08), "f": Vector3(0.90, 0.92, 0.07) },
-		{ "p": Vector3(-2.08, 1.52, -0.25), "s": Vector3(0.08, 0.78, 0.82), "f": Vector3(0.07, 0.92, 0.96) },
-	]:
-		_add_box_beveled(house, wp.p, wp.f, Color(0.40, 0.24, 0.16), Vector3.ZERO, Color(0.36, 0.28, 0.52), 1)
-		var wbm := BoxMesh.new()
-		wbm.size = wp.s
-		var wmi := MeshInstance3D.new()
-		wmi.mesh = wbm
-		wmi.position = wp.p
-		wmi.material_override = win_mat
-		house.add_child(wmi)
-
-	# Banco rústico e baú de equipamentos na varanda
-	_add_box_beveled(house, Vector3(-1.42, 0.56, 1.58), Vector3(0.95, 0.26, 0.38), Color(0.68, 0.45, 0.27), Vector3.ZERO, Color(0.36, 0.28, 0.52), 1)
-	_add_box_beveled(house, Vector3( 1.45, 0.58, 1.55), Vector3(0.58, 0.38, 0.42), Color(0.54, 0.34, 0.20), Vector3(0.0, -12.0, 0.0), Color(0.36, 0.28, 0.52), 1)
-
-	# Lampião da varanda da casa
-	var hl_m := CylinderMesh.new()
-	hl_m.top_radius = 0.08
-	hl_m.bottom_radius = 0.10
-	hl_m.height = 0.20
-	var hl := MeshInstance3D.new()
-	hl.mesh = hl_m
-	hl.position = Vector3(-0.82, 1.94, 2.20)
-	hl.material_override = win_mat
-	house.add_child(hl)
-
-	_house_lantern_light = OmniLight3D.new()
-	_house_lantern_light.position = hl.position
-	_house_lantern_light.light_color = Color(1.0, 0.78, 0.38)
-	_house_lantern_light.light_energy = 0.35
-	_house_lantern_light.omni_range = 7.5
-	house.add_child(_house_lantern_light)
+func _spawn_player_house_scene() -> void:
+	var inst: Node = PlayerHouseScene.instantiate()
+	_player_house = inst as PlayerHouse
+	if _player_house == null:
+		return
+	_player_house.configure_shared_resources(_toon_shader, _wc_paper_tex, _wc_wash_tex, _tex_wood, _tex_shingles, _tex_stone)
+	_player_house.watercolor_wash_strength = watercolor_wash_strength
+	_player_house.watercolor_paper_strength = watercolor_paper_strength
+	_player_house.pigment_edge_strength = pigment_edge_strength
+	var hy: float = _terrain_height(11.6, 5.4)
+	_player_house.position = Vector3(11.6, hy, 5.4)
+	_player_house.rotation_degrees.y = -62.0
+	add_child(_player_house)
+	_house_lantern_light = _player_house.get_lantern_light()
 
 func _build_campfire_spot() -> void:
 	var camp := Node3D.new()
@@ -959,8 +895,15 @@ func _apply_toon_recursive(node: Node, _wind_amp: float) -> void:
 					mat.set_shader_parameter("albedo_tex", bm.albedo_texture)
 					mat.set_shader_parameter("use_texture", true)
 					mat.set_shader_parameter("use_triplanar", false)
-			mat.set_shader_parameter("shadow_tint", Color(0.38, 0.32, 0.56))
-			mat.set_shader_parameter("hatch_strength", 0.20)
+			mat.set_shader_parameter("shadow_tint", Color(0.32, 0.30, 0.56))
+			mat.set_shader_parameter("hatch_strength", hatch_strength)
+			mat.set_shader_parameter("watercolor_wash_strength", watercolor_wash_strength)
+			mat.set_shader_parameter("watercolor_paper_strength", watercolor_paper_strength)
+			mat.set_shader_parameter("pigment_edge_strength", pigment_edge_strength)
+			if _wc_paper_tex != null and _wc_wash_tex != null:
+				mat.set_shader_parameter("paper_tex", _wc_paper_tex)
+				mat.set_shader_parameter("wash_tex", _wc_wash_tex)
+				mat.set_shader_parameter("use_wc_maps", true)
 			m.set_surface_override_material(s, mat)
 	for child in node.get_children():
 		_apply_toon_recursive(child, _wind_amp)
@@ -982,18 +925,25 @@ func _spawn_glb_item(file_name: String, pos: Vector3, scale_v: float, yaw_deg: f
 		_apply_toon_recursive(inst, wind_amp)
 
 func _spawn_glb_nature() -> void:
-	# Rochas reais (.glb) nas margens, falésias E submersas sob a água cristalina
+	# Rochas reais (.glb) nas margens, bases dos paredões E submersas sob a água cristalina
 	var rocks := [
-		{ "f": "Rock_1.glb", "x": 3.4,  "z": -1.8, "s": 0.95, "y": 24.0 },
-		{ "f": "Rock_3.glb", "x": 2.9,  "z": 6.4,  "s": 1.10, "y": 110.0 },
-		{ "f": "Rock_5.glb", "x": 12.6, "z": 1.8,  "s": 1.25, "y": 65.0 },
-		{ "f": "Rock_4.glb", "x": -1.8, "z": -1.2, "s": 0.85, "y": 42.0 }, # Submersa no raso (visível por refração!)
-		{ "f": "Rock_6.glb", "x": -5.6, "z": 2.8,  "s": 1.15, "y": 15.0 }, # Submersa criando anel de profundidade
-		{ "f": "Rock_2.glb", "x": 7.6,  "z": -7.8, "s": 1.35, "y": 80.0 },
-		{ "f": "Rock_7.glb", "x": 13.8, "z": -6.0, "s": 1.20, "y": 140.0 },
+		{ "f": "Rock_1.glb", "x": 3.4,  "z": -1.8,  "s": 0.95, "y": 24.0 },
+		{ "f": "Rock_3.glb", "x": 2.9,  "z": 6.4,   "s": 1.10, "y": 110.0 },
+		{ "f": "Rock_5.glb", "x": 12.6, "z": 1.8,   "s": 1.25, "y": 65.0 },
+		{ "f": "Rock_4.glb", "x": -1.8, "z": -1.2,  "s": 0.85, "y": 42.0 },
+		{ "f": "Rock_6.glb", "x": -5.6, "z": 2.8,   "s": 1.15, "y": 15.0 },
+		{ "f": "Rock_2.glb", "x": 7.6,  "z": -7.8,  "s": 1.35, "y": 80.0 },
+		{ "f": "Rock_7.glb", "x": 13.8, "z": -6.0,  "s": 1.20, "y": 140.0 },
+		# Aglomerados de rochas menores nas bases dos paredões de arenito
+		{ "f": "Rock_2.glb", "x": 17.5, "z": -13.2, "s": 2.15, "y": 32.0 },
+		{ "f": "Rock_5.glb", "x": 18.8, "z": -10.4, "s": 1.75, "y": 120.0 },
+		{ "f": "Rock_3.glb", "x": 18.4, "z": 10.6,  "s": 2.10, "y": 75.0 },
+		{ "f": "Rock_7.glb", "x": 19.8, "z": 7.2,   "s": 1.85, "y": 190.0 },
+		{ "f": "Rock_6.glb", "x": 6.2,  "z": -18.5, "s": 2.25, "y": 48.0 },
+		{ "f": "Rock_1.glb", "x": 11.4, "z": -17.8, "s": 1.90, "y": 145.0 },
 	]
 	for r in rocks:
-		_spawn_glb_item(r.f, Vector3(r.x, _terrain_height(r.x, r.z), r.z), r.s, r.y, 0.0, -0.08)
+		_spawn_glb_item(r.f, Vector3(r.x, _terrain_height(r.x, r.z), r.z), r.s, r.y, 0.0, -0.10)
 
 	# Cactos, suculentas e arbustos com vento estilizado no planalto
 	var plants := [
@@ -1035,7 +985,7 @@ func _setup_gameplay_systems() -> void:
 	_camp = CampLandmarksScript.new() as CampLandmarks
 	_camp.name = "CampLandmarks"
 	add_child(_camp)
-	_camp.setup(_toon_shader, terrain_cb, _tex_wood, _tex_stone, _tex_shingles, _tex_awning, _tex_ruin)
+	_camp.setup(_toon_shader, terrain_cb, _tex_wood, _tex_stone, _tex_shingles, _tex_awning, _tex_ruin, _wc_paper_tex, _wc_wash_tex)
 
 	_player = PlayerCtrlScript.new() as PlayerController
 	_player.name = "PlayableAngler"
@@ -1072,7 +1022,9 @@ func _setup_gameplay_systems() -> void:
 		_load_audio_opt("splash_big.ogg"),
 		_load_audio_opt("ether_crystal_2.ogg"),
 		_load_audio_opt("fish_bucket_2.ogg"),
-		_load_audio_opt("waterfall.ogg")
+		_load_audio_opt("waterfall.ogg"),
+		_wc_paper_tex,
+		_wc_wash_tex
 	)
 	_lake_props.golem_awakened.connect(_on_golem_awakened)
 	_lake_props.cinematic_focus_requested.connect(_on_cinematic_focus)
@@ -1471,23 +1423,23 @@ func _apply_time_phase(idx: int) -> void:
 	var env := _world_env.environment
 	var sky_mat := env.sky.sky_material as ProceduralSkyMaterial
 	if _phase_idx == 0:
-		_sun.light_color = Color(1.0, 0.92, 0.78)
-		_sun.light_energy = 1.05
+		_sun.light_color = Color(1.0, 0.96, 0.88)
+		_sun.light_energy = 0.98
 		_sun.rotation_degrees = Vector3(-42.0, 132.0, 0.0)
-		env.ambient_light_color = Color(0.46, 0.40, 0.68)
-		env.ambient_light_energy = 0.34
-		env.fog_light_color = Color(0.86, 0.70, 0.54)
-		sky_mat.sky_top_color = Color(0.24, 0.48, 0.80)
-		sky_mat.sky_horizon_color = Color(0.92, 0.74, 0.54)
+		env.ambient_light_color = Color(0.40, 0.44, 0.74)
+		env.ambient_light_energy = 0.36
+		env.fog_light_color = Color(0.76, 0.82, 0.88)
+		sky_mat.sky_top_color = Color(0.22, 0.50, 0.84)
+		sky_mat.sky_horizon_color = Color(0.86, 0.85, 0.78)
 	elif _phase_idx == 1:
-		_sun.light_color = Color(1.0, 0.62, 0.34)
-		_sun.light_energy = 0.92
+		_sun.light_color = Color(1.0, 0.70, 0.44)
+		_sun.light_energy = 0.90
 		_sun.rotation_degrees = Vector3(-19.0, 108.0, 0.0)
-		env.ambient_light_color = Color(0.48, 0.32, 0.60)
-		env.ambient_light_energy = 0.32
-		env.fog_light_color = Color(0.88, 0.52, 0.38)
-		sky_mat.sky_top_color = Color(0.24, 0.20, 0.46)
-		sky_mat.sky_horizon_color = Color(0.92, 0.52, 0.32)
+		env.ambient_light_color = Color(0.44, 0.32, 0.62)
+		env.ambient_light_energy = 0.34
+		env.fog_light_color = Color(0.82, 0.58, 0.52)
+		sky_mat.sky_top_color = Color(0.24, 0.22, 0.48)
+		sky_mat.sky_horizon_color = Color(0.90, 0.58, 0.42)
 	else:
 		_sun.light_color = Color(0.55, 0.68, 0.98)
 		_sun.light_energy = 0.32

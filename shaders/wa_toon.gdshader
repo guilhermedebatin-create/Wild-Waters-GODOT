@@ -8,19 +8,29 @@ uniform bool use_texture = false;
 uniform sampler2D secondary_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform bool use_terrain_blend = false;
 
+uniform sampler2D wash_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform sampler2D paper_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform bool use_wc_maps = false;
+
 uniform bool use_triplanar = true;
 uniform float triplanar_scale = 0.35;
 uniform vec2 uv_scale = vec2(1.0, 1.0);
 
-uniform vec4 shadow_tint : source_color = vec4(0.32, 0.25, 0.42, 1.0);
-uniform vec4 rim_color : source_color = vec4(1.0, 0.88, 0.72, 1.0);
+uniform float watercolor_wash_strength : hint_range(0.0, 0.6) = 0.24;
+uniform float watercolor_paper_strength : hint_range(0.0, 0.25) = 0.045;
+uniform float pigment_edge_strength : hint_range(0.0, 0.6) = 0.20;
+uniform float wash_world_scale : hint_range(0.02, 0.5) = 0.085;
+uniform float paper_world_scale : hint_range(0.1, 2.0) = 0.42;
+
+uniform vec4 shadow_tint : source_color = vec4(0.32, 0.30, 0.56, 1.0);
+uniform vec4 rim_color : source_color = vec4(1.0, 0.94, 0.84, 1.0);
 uniform float shade_threshold : hint_range(-0.5, 0.6) = 0.08;
-uniform float highlight_threshold : hint_range(0.1, 0.95) = 0.58;
-uniform float shade_softness : hint_range(0.01, 0.35) = 0.09;
-uniform float shadow_saturation : hint_range(0.0, 1.0) = 0.55;
-uniform float hatch_strength : hint_range(0.0, 1.0) = 0.26;
+uniform float highlight_threshold : hint_range(0.1, 0.95) = 0.62;
+uniform float shade_softness : hint_range(0.01, 0.35) = 0.11;
+uniform float shadow_saturation : hint_range(0.0, 1.0) = 0.60;
+uniform float hatch_strength : hint_range(0.0, 1.0) = 0.08;
 uniform float hatch_scale : hint_range(0.5, 4.0) = 1.65;
-uniform float rim_strength : hint_range(0.0, 1.0) = 0.24;
+uniform float rim_strength : hint_range(0.0, 1.0) = 0.22;
 uniform float rim_power : hint_range(1.0, 8.0) = 3.2;
 
 uniform vec4 emissive_color : source_color = vec4(0.0, 0.0, 0.0, 1.0);
@@ -38,6 +48,15 @@ vec3 sample_triplanar(sampler2D tex, vec3 wp, vec3 wn, float sc) {
 	return sx * bw.x + sy * bw.y + sz * bw.z;
 }
 
+float sample_triplanar_r(sampler2D tex, vec3 wp, vec3 wn, float sc) {
+	vec3 bw = pow(max(abs(wn), vec3(0.001)), vec3(4.0));
+	bw /= (bw.x + bw.y + bw.z);
+	float sx = texture(tex, wp.zy * sc).r;
+	float sy = texture(tex, wp.xz * sc).r;
+	float sz = texture(tex, wp.xy * sc).r;
+	return sx * bw.x + sy * bw.y + sz * bw.z;
+}
+
 void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_world_nrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
@@ -51,22 +70,45 @@ void fragment() {
 			tex_col = sample_triplanar(albedo_tex, v_world_pos, v_world_nrm, triplanar_scale);
 			if (use_terrain_blend) {
 				vec3 bed_col = sample_triplanar(secondary_tex, v_world_pos, v_world_nrm, triplanar_scale * 1.15);
-				float lum_break = (tex_col.r - bed_col.g) * 0.22;
-				float shore_t = smoothstep(0.02, 0.55, v_world_pos.y + lum_break);
+				float lum_break = (tex_col.r - bed_col.g) * 0.18;
+				float shore_t = smoothstep(0.02, 0.52, v_world_pos.y + lum_break);
 				tex_col = mix(bed_col, tex_col, shore_t);
-				// Subtle dark wet mud/stone band right along the waterline
-				float wet_band = 1.0 - smoothstep(0.0, 0.28, abs(v_world_pos.y - 0.11));
-				tex_col *= mix(1.0, 0.78, wet_band * 0.75);
+				float wet_band = 1.0 - smoothstep(0.0, 0.24, abs(v_world_pos.y - 0.10));
+				tex_col *= mix(1.0, 0.82, wet_band * 0.65);
 			}
 		} else {
 			tex_col = texture(albedo_tex, UV * uv_scale).rgb;
 		}
 		col = tex_col * base_color.rgb;
 	}
+
+	// World-space Wild Arms 3 Watercolor Washes, Subtle Cold-Press Paper & Edge Pigment Pooling
+	if (use_wc_maps) {
+		float wash_m = sample_triplanar_r(wash_tex, v_world_pos, v_world_nrm, wash_world_scale);
+		float wash_l = sample_triplanar_r(wash_tex, v_world_pos + vec3(4.2, 1.7, 7.3), v_world_nrm, wash_world_scale * 0.45);
+		float paper = sample_triplanar_r(paper_tex, v_world_pos, v_world_nrm, paper_world_scale);
+
+		// Organic medium/large washes with subtle warm/cool hue shift inside same surface
+		float blotch = (wash_m * 0.62 + wash_l * 0.38) - 0.5;
+		vec3 cool_pigment = col * vec3(0.92, 0.94, 1.06);
+		vec3 warm_pigment = col * vec3(1.05, 1.01, 0.94);
+		col = mix(cool_pigment, warm_pigment, smoothstep(-0.22, 0.22, blotch));
+		col *= 1.0 + blotch * watercolor_wash_strength;
+
+		// Pigment pooling near watercolor wash boundaries & grazing geometry edges
+		float wash_ring = 1.0 - smoothstep(0.0, 0.10, abs(wash_m - 0.52));
+		float rim_view = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 1.75);
+		float edge_pool = clamp(wash_ring * 0.45 + rim_view * 0.65, 0.0, 1.0) * pigment_edge_strength;
+		col = mix(col, col * vec3(0.84, 0.80, 0.92), edge_pool);
+
+		// Very subtle cold-pressed paper tooth anchored in 3D space
+		col *= 1.0 + (paper - 0.5) * watercolor_paper_strength;
+	}
+
 	ALBEDO = col;
-	ROUGHNESS = 0.92;
+	ROUGHNESS = 0.94;
 	METALLIC = 0.0;
-	SPECULAR = 0.06;
+	SPECULAR = 0.04;
 	EMISSION = emissive_color.rgb * emissive_strength;
 }
 
@@ -75,28 +117,28 @@ void light() {
 	float band1 = smoothstep(shade_threshold - shade_softness, shade_threshold + shade_softness, ndl);
 	float band2 = smoothstep(highlight_threshold - shade_softness, highlight_threshold + shade_softness, ndl);
 
-	vec3 albedo_lit = ALBEDO * (1.0 + band2 * 0.12);
-	vec3 cool_shadow = mix(ALBEDO * shadow_tint.rgb, shadow_tint.rgb * dot(ALBEDO, vec3(0.35, 0.50, 0.15)), shadow_saturation * 0.45);
+	vec3 albedo_lit = ALBEDO * (1.0 + band2 * 0.10);
+	vec3 cool_shadow = mix(ALBEDO * shadow_tint.rgb, shadow_tint.rgb * dot(ALBEDO, vec3(0.32, 0.48, 0.20)), shadow_saturation * 0.50);
 
-	// Wild Arms 3 signature angled ink hatching in shaded zones
+	// Soft pigment pooling right along the shadow terminator edge
+	float terminator_pool = (1.0 - smoothstep(0.0, 0.12, abs(ndl - shade_threshold))) * ATTENUATION * pigment_edge_strength * 0.55;
+	cool_shadow = mix(cool_shadow, cool_shadow * shadow_tint.rgb * 1.35, terminator_pool);
+
+	// Discreet optional ink hatch only in deep shadow
 	float in_shadow = (1.0 - band1) * ATTENUATION;
-	if (hatch_strength > 0.01 && in_shadow > 0.02) {
+	if (hatch_strength > 0.01 && in_shadow > 0.04) {
 		float h1 = sin((FRAGCOORD.x + FRAGCOORD.y) * (0.58 * hatch_scale));
-		float line1 = smoothstep(0.72, 0.96, h1);
-		float deep_shadow = smoothstep(0.15, -0.35, ndl);
-		float h2 = sin((FRAGCOORD.x - FRAGCOORD.y) * (0.58 * hatch_scale));
-		float line2 = smoothstep(0.76, 0.97, h2) * deep_shadow;
-		float hatch = clamp(line1 + line2 * 0.8, 0.0, 1.0) * hatch_strength * in_shadow;
-		cool_shadow = mix(cool_shadow, shadow_tint.rgb * 0.48, hatch);
+		float line1 = smoothstep(0.78, 0.97, h1);
+		float hatch = line1 * hatch_strength * in_shadow;
+		cool_shadow = mix(cool_shadow, shadow_tint.rgb * 0.58, hatch);
 	}
 
 	float light_fac = band1 * ATTENUATION;
 	vec3 shaded = mix(cool_shadow, albedo_lit, light_fac);
 
-	// Normalize Godot 4 Forward+ PI-scaled LIGHT_COLOR
 	vec3 norm_light = LIGHT_COLOR / 3.14159;
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), rim_power);
-	float rim = fres * rim_strength * smoothstep(-0.15, 0.45, ndl) * ATTENUATION;
+	float rim = fres * rim_strength * smoothstep(-0.10, 0.50, ndl) * ATTENUATION;
 
 	DIFFUSE_LIGHT += shaded * norm_light + rim_color.rgb * rim * norm_light;
 }

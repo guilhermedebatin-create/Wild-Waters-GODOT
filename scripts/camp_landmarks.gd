@@ -8,6 +8,8 @@ const WINDMILL_POS: Vector3 = Vector3(14.8, 1.32, 9.8)
 const SHIPYARD_POS: Vector3 = Vector3(5.6, 1.32, -5.6)
 
 var _toon_shader: Shader
+var _wc_paper_tex: Texture2D
+var _wc_wash_tex: Texture2D
 var _tex_wood: Texture2D
 var _tex_stone: Texture2D
 var _tex_shingles: Texture2D
@@ -33,7 +35,9 @@ func setup(
 	tex_stone: Texture2D,
 	tex_shingles: Texture2D,
 	tex_awning: Texture2D,
-	tex_ruin: Texture2D
+	tex_ruin: Texture2D,
+	paper_tex: Texture2D = null,
+	wash_tex: Texture2D = null
 ) -> void:
 	_toon_shader = toon_shader
 	_tex_wood = tex_wood
@@ -41,6 +45,8 @@ func setup(
 	_tex_shingles = tex_shingles
 	_tex_awning = tex_awning
 	_tex_ruin = tex_ruin
+	_wc_paper_tex = paper_tex
+	_wc_wash_tex = wash_tex
 
 	_build_ark_sanctuary(float(terrain_fn.call(ARK_POS.x, ARK_POS.z)))
 	_build_vesper_post(float(terrain_fn.call(VESPER_POS.x, VESPER_POS.z)))
@@ -53,7 +59,7 @@ func get_colliders() -> Array:
 		{"type": "circle", "x": ARK_POS.x, "z": ARK_POS.z, "r": 1.65},
 		{"type": "circle", "x": VESPER_POS.x + 0.35, "z": VESPER_POS.z, "r": 1.45},
 		{"type": "circle", "x": BESTIARY_POS.x, "z": BESTIARY_POS.z, "r": 1.25},
-		{"type": "circle", "x": WINDMILL_POS.x, "z": WINDMILL_POS.z, "r": 1.75},
+		{"type": "circle", "x": WINDMILL_POS.x, "z": WINDMILL_POS.z, "r": 1.85},
 		{"type": "circle", "x": SHIPYARD_POS.x, "z": SHIPYARD_POS.z, "r": 1.85},
 	]
 
@@ -91,14 +97,21 @@ func update_animations(delta: float, elapsed: float, caught_species_count: int) 
 func _make_mat(col: Color, tex: Texture2D = null, tri_scale: float = 0.52, lift: float = 0.60) -> ShaderMaterial:
 	var m: ShaderMaterial = ShaderMaterial.new()
 	m.shader = _toon_shader
-	m.set_shader_parameter("shadow_tint", Color(0.36, 0.29, 0.54, 1.0))
-	m.set_shader_parameter("hatch_strength", 0.24)
+	m.set_shader_parameter("shadow_tint", Color(0.32, 0.30, 0.56, 1.0))
+	m.set_shader_parameter("hatch_strength", 0.08)
+	m.set_shader_parameter("watercolor_wash_strength", 0.22)
+	m.set_shader_parameter("watercolor_paper_strength", 0.045)
+	m.set_shader_parameter("pigment_edge_strength", 0.18)
+	if _wc_paper_tex != null and _wc_wash_tex != null:
+		m.set_shader_parameter("paper_tex", _wc_paper_tex)
+		m.set_shader_parameter("wash_tex", _wc_wash_tex)
+		m.set_shader_parameter("use_wc_maps", true)
 	if tex != null:
 		m.set_shader_parameter("albedo_tex", tex)
 		m.set_shader_parameter("use_texture", true)
 		m.set_shader_parameter("use_triplanar", true)
 		m.set_shader_parameter("triplanar_scale", tri_scale)
-		m.set_shader_parameter("base_color", col.lerp(Color.WHITE, lift) * 1.10)
+		m.set_shader_parameter("base_color", col.lerp(Color.WHITE, lift) * 1.08)
 	else:
 		m.set_shader_parameter("use_texture", false)
 		m.set_shader_parameter("base_color", col)
@@ -334,44 +347,57 @@ func _build_windmill(ground_y: float) -> void:
 	root.rotation_degrees.y = -48.0
 	add_child(root)
 
-	var m_stone: ShaderMaterial = _make_mat(Color(0.84, 0.72, 0.60), _tex_stone, 0.48)
-	var m_wood: ShaderMaterial = _make_mat(Color(0.68, 0.46, 0.26), _tex_wood, 0.56)
-	var m_roof: ShaderMaterial = _make_mat(Color(0.76, 0.34, 0.26), _tex_shingles, 0.60)
+	var m_stone: ShaderMaterial = _make_mat(Color(0.84, 0.72, 0.60), _tex_stone, 0.48, 0.72)
+	var m_wood: ShaderMaterial = _make_mat(Color(0.68, 0.46, 0.26), _tex_wood, 0.56, 0.55)
+	var m_beam: ShaderMaterial = _make_mat(Color(0.46, 0.28, 0.18), _tex_wood, 0.58, 0.40)
+	var m_roof: ShaderMaterial = _make_mat(Color(0.74, 0.32, 0.28), _tex_shingles, 0.60, 0.68)
 	var m_metal: ShaderMaterial = _make_mat(Color(0.46, 0.48, 0.54))
-	var m_sail: ShaderMaterial = _make_mat(Color(0.95, 0.90, 0.78))
+	var m_brass: ShaderMaterial = _make_mat(Color(0.84, 0.66, 0.28))
+	var m_sail: ShaderMaterial = _make_mat(Color(0.95, 0.91, 0.80))
 
-	# Stone base plinth
-	_add_box(root, Vector3(0.0, 0.45, 0.0), Vector3(2.05, 0.90, 2.05), m_stone)
-	# Tapered 4-post timber frame tower
+	# Base de alvenaria escalonada encaixada no terreno
+	_add_cyl(root, Vector3(0.0, 0.22, 0.0), 1.48, 1.76, 0.76, 8, m_stone)
+	_add_box(root, Vector3(0.0, 0.66, 0.0), Vector3(1.96, 0.38, 1.96), m_stone)
+	# Torre estrutural afunilada com diagonais visíveis
 	for sx in [-0.72, 0.72]:
 		for sz in [-0.72, 0.72]:
 			var tilt_x: float = -7.0 if sz < 0.0 else 7.0
 			var tilt_z: float = 7.0 if sx < 0.0 else -7.0
-			_add_box(root, Vector3(sx * 0.86, 2.25, sz * 0.86), Vector3(0.18, 2.95, 0.18), m_wood, Vector3(tilt_x, 0.0, tilt_z))
-	# Cross girt beams
-	_add_box(root, Vector3(0.0, 1.75, 0.0), Vector3(1.52, 0.12, 1.52), m_wood)
-	_add_box(root, Vector3(0.0, 2.75, 0.0), Vector3(1.26, 0.12, 1.26), m_wood)
-	# Upper gearhouse cabin & pitched roof
-	_add_box(root, Vector3(0.0, 3.65, 0.0), Vector3(1.18, 0.95, 1.18), m_wood)
-	_add_box(root, Vector3(0.0, 4.25, 0.0), Vector3(1.38, 0.36, 1.38), m_roof)
+			_add_box(root, Vector3(sx * 0.86, 2.35, sz * 0.86), Vector3(0.18, 3.05, 0.18), m_beam, Vector3(tilt_x, 0.0, tilt_z))
+	# Vigas horizontais e contraventamentos em X
+	_add_box(root, Vector3(0.0, 1.78, 0.0), Vector3(1.52, 0.12, 1.52), m_wood)
+	_add_box(root, Vector3(0.0, 2.78, 0.0), Vector3(1.26, 0.12, 1.26), m_wood)
+	for fz in [-0.66, 0.66]:
+		_add_box(root, Vector3(0.0, 2.28, fz), Vector3(1.38, 0.08, 0.07), m_beam, Vector3(0.0, 0.0, 36.0))
+		_add_box(root, Vector3(0.0, 2.28, fz), Vector3(1.38, 0.08, 0.07), m_beam, Vector3(0.0, 0.0, -36.0))
+	# Cabine superior e telhado em duas águas + grimpa de latão
+	_add_box(root, Vector3(0.0, 3.72, 0.0), Vector3(1.22, 1.02, 1.22), m_wood)
+	_add_box(root, Vector3(-0.42, 4.38, 0.0), Vector3(0.92, 0.14, 1.48), m_roof, Vector3(0.0, 0.0, 28.0))
+	_add_box(root, Vector3( 0.42, 4.38, 0.0), Vector3(0.92, 0.14, 1.48), m_roof, Vector3(0.0, 0.0, -28.0))
+	_add_box(root, Vector3(0.0, 4.62, 0.0), Vector3(0.16, 0.12, 1.52), m_beam)
+	_add_cyl(root, Vector3(0.0, 4.82, -0.35), 0.04, 0.05, 0.36, 8, m_brass)
 
-	# Heavy shaft + glowing cabin lantern
-	_add_box(root, Vector3(0.0, 3.72, 0.65), Vector3(0.22, 0.22, 0.45), m_metal)
-	_add_glow_orb(root, Vector3(0.0, 3.45, -0.62), Color(1.0, 0.82, 0.42), false)
+	# Eixo principal e lanterna discreta
+	_add_box(root, Vector3(0.0, 3.82, 0.68), Vector3(0.24, 0.24, 0.52), m_metal)
+	_add_cyl(root, Vector3(0.0, 3.82, 0.66), 0.26, 0.26, 0.16, 10, m_brass, Vector3(90.0, 0.0, 0.0))
+	_add_glow_orb(root, Vector3(0.0, 3.50, -0.64), Color(1.0, 0.84, 0.46), false)
 
-	# 4-Blade Rotating Rotor
+	# Rotor de 4 pás amplas e proporcionais (leitura marcante à distância)
 	_windmill_rotor = Node3D.new()
-	_windmill_rotor.position = Vector3(0.0, 3.72, 0.88)
+	_windmill_rotor.position = Vector3(0.0, 3.82, 0.94)
 	root.add_child(_windmill_rotor)
-	_add_cyl(_windmill_rotor, Vector3.ZERO, 0.22, 0.22, 0.24, 8, m_metal, Vector3(90.0, 0.0, 0.0))
+	_add_cyl(_windmill_rotor, Vector3.ZERO, 0.26, 0.26, 0.26, 10, m_metal, Vector3(90.0, 0.0, 0.0))
+	_add_cyl(_windmill_rotor, Vector3(0.0, 0.0, 0.14), 0.16, 0.20, 0.10, 10, m_brass, Vector3(90.0, 0.0, 0.0))
 
 	for i in range(4):
 		var arm: Node3D = Node3D.new()
 		arm.rotation_degrees.z = float(i) * 90.0
 		_windmill_rotor.add_child(arm)
-		_add_box(arm, Vector3(0.0, 1.08, 0.0), Vector3(0.11, 2.10, 0.08), m_wood)
-		_add_box(arm, Vector3(0.24, 1.22, 0.02), Vector3(0.38, 1.48, 0.03), m_sail)
-		_add_box(arm, Vector3(0.42, 1.22, 0.0), Vector3(0.05, 1.50, 0.05), m_wood)
+		_add_box(arm, Vector3(0.0, 1.38, 0.0), Vector3(0.12, 2.72, 0.09), m_beam)
+		_add_box(arm, Vector3(0.30, 1.62, 0.02), Vector3(0.52, 1.92, 0.03), m_sail)
+		_add_box(arm, Vector3(0.56, 1.62, 0.0), Vector3(0.06, 1.96, 0.06), m_wood)
+		for ry in [0.95, 1.40, 1.85, 2.30]:
+			_add_box(arm, Vector3(0.30, ry, 0.01), Vector3(0.54, 0.05, 0.05), m_beam)
 
 func _build_shipyard(ground_y: float) -> void:
 	var root: Node3D = Node3D.new()
