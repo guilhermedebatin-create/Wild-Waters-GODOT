@@ -65,6 +65,8 @@ func _run() -> void:
 	check(f.battle_tension > relieved, "Wrong tilt while reeling should increase tension")
 	f.battle_dist = 0.3
 	f._update_battle_progress()
+	check(f.current_state == FishingSystem.State.LANDING, "Catch must start with a landing animation")
+	f._step_landing(0.7, Vector3.ZERO)
 	check(f.current_state == FishingSystem.State.IDLE and f.caught_bag.size() == 1, "Catch should be stored exactly once")
 	check(int(f.last_catch_info.get("score", -1)) >= 0 and int(f.last_catch_info.get("score", 1001)) <= 1000, "Score must be bounded")
 	f._finish_catch()
@@ -105,6 +107,8 @@ func _run() -> void:
 			f.battle_dir_timer = 1000.0
 			f._step_battle(1.0 / fps, float(steps) / fps, Vector3.ZERO, true, 0.0)
 			steps += 1
+		if f.current_state == FishingSystem.State.LANDING:
+			f._step_landing(0.7, Vector3.ZERO)
 		check(f.current_state == FishingSystem.State.IDLE, "Calm fish must be catchable at %d FPS" % fps)
 		check(f.caught_bag.size() == (1 if fps == 30 else 2), "Each battle must produce one catch")
 	f.current_state = FishingSystem.State.CAST_FLIGHT

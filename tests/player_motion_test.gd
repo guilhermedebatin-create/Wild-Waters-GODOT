@@ -58,7 +58,7 @@ func _run() -> void:
 	_check(visual.hero_sprite.frame_coords.x == 12, "Charging must use the charge artwork")
 	visual.rod_cast_anim = 1.0
 	visual.update_on_foot(1.0 / 60.0, Vector3.ZERO, false, true)
-	_check(visual.hero_sprite.frame_coords.x == 13, "Casting must use the swing artwork")
+	_check(visual.hero_sprite.texture == PlayerController.ACTION_ATLAS and visual.hero_sprite.frame_coords.x == 0, "Casting must use the windup artwork")
 	visual.rod_cast_anim = 0.0
 	visual.set_fishing_state(FishingSystem.State.BATTLE)
 	visual.rod_tilt = 1.0
@@ -78,6 +78,10 @@ func _run() -> void:
 	visual.is_reeling_anim = false
 	visual.is_on_boat = false
 	visual.set_fishing_state(FishingSystem.State.IDLE)
+	visual.play_catch_reveal()
+	visual.update_on_foot(1.0 / 60.0, Vector3.ZERO, false, true)
+	_check(visual.hero_sprite.frame_coords.y >= 16, "Catch reveal must use the raised-arm artwork")
+	visual.stop_catch_reveal()
 	visual.set_rod_equipped(false)
 	visual.play_interaction()
 	visual.update_on_foot(1.0 / 60.0, Vector3.ZERO, false, true)

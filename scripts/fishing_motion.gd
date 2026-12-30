@@ -1,0 +1,76 @@
+extends RefCounted
+## Shared motion parameters. Profiles describe how a fish fights and swims.
+
+static func fight_profile(species: Dictionary, behavior: String) -> Dictionary:
+	var p := {"speed": 1.0, "turn": 3.8, "sway": 0.20, "depth": 0.15, "tempo": 1.0, "jump": 1.0}
+	match behavior:
+		"AGGRESSIVE":
+			p = {"speed": 1.30, "turn": 4.8, "sway": 0.27, "depth": 0.12, "tempo": 1.25, "jump": 1.20}
+		"CAUTIOUS":
+			p = {"speed": 0.82, "turn": 2.8, "sway": 0.10, "depth": 0.42, "tempo": 0.78, "jump": 0.65}
+		"APEX":
+			p = {"speed": 1.12, "turn": 3.1, "sway": 0.16, "depth": 0.50, "tempo": 0.90, "jump": 1.10}
+	match str(species.get("body_shape", "")):
+		"eel":
+			p.sway *= 1.55
+			p.turn *= 1.12
+		"chunky", "catfish":
+			p.turn *= 0.83
+			p.depth *= 1.20
+		"ray":
+			p.sway *= 0.65
+			p.turn *= 0.92
+	p["label"] = {"AGGRESSIVE": "Predador", "CAUTIOUS": "Cauteloso", "APEX": "Dominante"}.get(behavior, "Arisco")
+	# Signature traits tune the same motion model for individual species.
+	match str(species.get("id", "")):
+		"trout", "dorado", "riscafio":
+			p["label"] = "Saltador"
+			p.jump *= 1.35
+			p.turn *= 1.12
+		"catfish", "cascudo_campanario", "sand_trout":
+			p["label"] = "Mergulhador"
+			p.depth *= 1.55
+			p.jump *= 0.55
+		"rune_eel":
+			p["label"] = "Serpenteante"
+			p.sway *= 1.3
+			p.turn *= 1.15
+		"carp", "carapaca_valvula", "stone_guardian":
+			p["label"] = "Resistente"
+			p.speed *= 0.88
+			p.depth *= 1.35
+		"ether_manta":
+			p["label"] = "Planador"
+			p.turn *= 0.8
+			p.depth *= 1.2
+	return p
+
+static func cast_arc(start: Vector3, end: Vector3, t: float, power: float) -> Vector3:
+	var u := clampf(t, 0.0, 1.0)
+	var height := clampf(start.distance_to(end) * 0.17 + power * 0.65, 0.65, 4.0)
+	return start.lerp(end, u) + Vector3.UP * (4.0 * u * (1.0 - u) * height)
+
+static func screen_separation(focus: Vector3, yaw: float, pitch: float, distance: float, player: Vector3, fish: Vector3) -> float:
+	return absf(_screen_point(focus, yaw, pitch, distance, player).x - _screen_point(focus, yaw, pitch, distance, fish).x)
+
+static func _screen_point(focus: Vector3, yaw: float, pitch: float, distance: float, point: Vector3) -> Vector2:
+	var back := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
+	var basis := Basis.looking_at(-back, Vector3.UP)
+	var p := basis.inverse() * (point - focus)
+	return Vector2(p.x, p.y) / maxf(0.5, distance - p.z)
+
+static func side_offset(focus: Vector3, yaw: float, pitch: float, distance: float, player: Vector3, fish: Vector3, previous: float) -> float:
+	var a := _screen_point(focus, yaw, pitch, distance, player)
+	var b := _screen_point(focus, yaw, pitch, distance, fish)
+	var gap := (a - b).abs()
+	if gap.x > 0.17 or gap.y > 0.24:
+		return 0.0
+	var best := 0.0
+	var best_score := gap.x
+	for offset in [-0.95, 0.95, -1.35, 1.35, -0.55, 0.55]:
+		var sep := screen_separation(focus, yaw + offset, pitch, distance, player, fish)
+		var score: float = sep - absf(offset) * 0.025 - absf(offset - previous) * 0.008
+		if score > best_score:
+			best_score = score
+			best = offset
+	return best

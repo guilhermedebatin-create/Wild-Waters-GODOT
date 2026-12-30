@@ -15,7 +15,7 @@ const mul=(a,n)=>a.map(v=>v*n), dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const norm=a=>mul(a,1/(Math.sqrt(dot(a,a))||1));
 function rgb(s) { const n=parseInt(s.slice(1),16); return [n>>16&255,n>>8&255,n&255]; }
-function render(dir,p,reelPhase=null) {
+function render(dir,p,reelPhase=null,action=null) {
   const pixels=new Uint8Array(W*H*4), depth=new Float64Array(W*H).fill(-Infinity);
   const angle=dir*Math.PI/4, ca=Math.cos(angle), sa=Math.sin(angle);
   const rotate=v=>[v[0]*ca+v[2]*sa,v[1],v[2]*ca-v[0]*sa];
@@ -72,13 +72,13 @@ function render(dir,p,reelPhase=null) {
     const d=norm(sub(b,a)), u=mul(norm(cross(d,[0,0,1])),width*.5);
     quad(add(a,u),sub(a,u),sub(b,u),add(b,u),col);
   }
-  const seated=p===19||(p>=20&&p<=26)||p>=29;
+  const seated=action?action.seated:p===19||(p>=20&&p<=26)||p>=29;
   const pose=p>=29?[27,18,28][p-29]:p>=20&&p<=26?p-9:p;
   const walking=pose>=3&&pose<=10, running=pose>=7&&pose<=10;
   const phase=walking?((pose-3)%4)*Math.PI/2:0;
   const swing=walking?Math.cos(phase)*(running?.88:.53):0;
   const bob=walking?Math.abs(Math.sin(phase))*(running?.045:.025):pose===1?.018:0;
-  const crouch=seated?.22:0, lean=reelPhase!==null?-.05+Math.sin(reelPhase)*.025:running?.09:pose===12?.045:pose===13?-.045:pose===14?.08:pose>=15&&pose<=17?-.05:0;
+  const crouch=seated?.22:0, lean=action?(action.type==='cast'?Math.sin(action.t*Math.PI*2)*-.10:Math.sin(action.t*Math.PI)*-.045):reelPhase!==null?-.05+Math.sin(reelPhase)*.025:running?.09:pose===12?.045:pose===13?-.045:pose===14?.08:pose>=15&&pose<=17?-.05:0;
   const hipY=.70-crouch+bob, hipZ=0, shoulderY=1.20-crouch+bob, shoulderZ=lean;
   for(const side of [-1,1]) {
     const a=side*swing, bend=seated?1.15:walking?(running?.62:.30)*(0.55+side*Math.sin(phase)*.45):.08;
@@ -126,6 +126,17 @@ function render(dir,p,reelPhase=null) {
     }
     if(pose===18||pose===27||pose===28) {
       armAngle=side===1?(pose===27?.7:pose===28?.45:1.45):.15; elbow=.3;
+    }
+    if(action) {
+      const smooth=t=>t*t*(3-2*t);
+      const t=action.t;
+      if(action.type==='cast') {
+        const keys=[1.75,2.35,2.45,1.40,0.80,0.92,1.03,1.10];
+        armAngle=keys[Math.min(7,Math.round(t*7))]; elbow=0.26;
+      } else {
+        armAngle=0.85+1.75*smooth(Math.min(1,t*1.7));
+        elbow=0.38;
+      }
     }
     const shoulder=[side*.205,shoulderY-.035,shoulderZ];
     const elbowP=add(shoulder,[side*.025,-Math.cos(armAngle)*.235,Math.sin(armAngle)*.235]);
@@ -186,10 +197,12 @@ function chunk(type,data) {
   return Buffer.concat([len,name,data,crc]);
 }
 const fishingOnly=process.argv.includes('--fishing');
-const cols=fishingOnly?8:poses.length, rows=fishingOnly?16:8;
+const actionsOnly=process.argv.includes('--actions');
+const cols=actionsOnly||fishingOnly?8:poses.length, rows=actionsOnly?32:fishingOnly?16:8;
 const width=128*cols,height=128*rows,raw=Buffer.alloc((width*4+1)*height);
 for(let d=0;d<rows;d++) for(let p=0;p<cols;p++) {
-  const frame=fishingOnly?render(d%8,d<8?15:24,p*Math.PI*2/8):render(d,p);
+  const frame=actionsOnly?render(d%8,d<16?13:18,null,{type:d<16?'cast':'catch',seated:Math.floor(d/8)%2===1,t:p/7}):
+    fishingOnly?render(d%8,d<8?15:24,p*Math.PI*2/8):render(d,p);
   for(let y=0;y<128;y++) for(let x=0;x<128;x++) {
     const src=(Math.floor(y/2)*W+Math.floor(x/2))*4;
     const dst=(d*128+y)*(width*4+1)+1+(p*128+x)*4;
@@ -200,5 +213,5 @@ const ihdr=Buffer.alloc(13); ihdr.writeUInt32BE(width); ihdr.writeUInt32BE(heigh
 const png=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',ihdr),
   chunk('IDAT',zlib.deflateSync(raw,{level:9})),chunk('IEND',Buffer.alloc(0))]);
 const dest=path.join(__dirname,'../assets/characters'); fs.mkdirSync(dest,{recursive:true});
-fs.writeFileSync(path.join(dest,fishingOnly?'angler_fishing.png':'angler_directions.png'),png);
+fs.writeFileSync(path.join(dest,actionsOnly?'angler_actions.png':fishingOnly?'angler_fishing.png':'angler_directions.png'),png);
 console.log('Exported '+width+'x'+height+' directional atlas');

@@ -72,6 +72,12 @@ static func _push_tri(
 static func _push_loft(st: SurfaceTool, rings: Array, n_sides: int = 8, smooth: bool = true, nose_len: float = 0.06, tail_cap_len: float = 0.02) -> void:
 	if rings.size() < 2:
 		return
+	# The first loft is the body. Its nose is rigid in the swim shader.
+	if not st.has_meta("mouth_anchor"):
+		var nose: Dictionary = rings[0]
+		st.set_meta("mouth_anchor", _to_gd(Vector3(
+			float(nose.get("x", 0.0)) + nose_len + 0.012,
+			float(nose.get("cy", 0.0)) - 0.012, float(nose.get("cz", 0.0)))))
 	var ring_pts: Array = []
 	for ri in range(rings.size()):
 		var r: Dictionary = rings[ri]
@@ -1110,7 +1116,7 @@ static func _build_species_data(sid: String, sp: Dictionary) -> Dictionary:
 		_:
 			_b_default(st, parts, sp)
 	var main_mesh: ArrayMesh = st.commit()
-	return {"main": main_mesh, "parts": parts}
+	return {"main": main_mesh, "parts": parts, "mouth": st.get_meta("mouth_anchor", Vector3(0.0, -0.01, 0.40))}
 
 static func get_species_bundle(sp: Dictionary) -> Dictionary:
 	var sid: String = str(sp.get("id", "_default"))
@@ -1162,4 +1168,4 @@ static func instantiate_fish_node(sp: Dictionary, fish_shader: Shader, fish_atla
 			"base_pos": p["pivot"],
 		})
 
-	return {"root": root, "mat": mat, "parts": part_nodes}
+	return {"root": root, "mat": mat, "parts": part_nodes, "mouth": bundle["mouth"]}

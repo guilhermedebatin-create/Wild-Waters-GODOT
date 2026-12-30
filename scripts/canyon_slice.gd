@@ -15,6 +15,7 @@ const BoatCtrlScript := preload("res://scripts/boat_controller.gd")
 const FishingSysScript := preload("res://scripts/fishing_system.gd")
 const FishModelsScript := preload("res://scripts/fish_models_3d.gd")
 const FishingCameraFx := preload("res://scripts/fishing_camera_fx.gd")
+const FishingMotion := preload("res://scripts/fishing_motion.gd")
 const SonarRadarScript := preload("res://scripts/sonar_radar.gd")
 const CampLandmarksScript := preload("res://scripts/camp_landmarks.gd")
 const WorldLakePropsScript := preload("res://scripts/world_lake_props.gd")
@@ -96,6 +97,7 @@ var _cam_yaw := deg_to_rad(52.0)
 var _cam_pitch := deg_to_rad(26.0)
 var _cam_dist := 10.2
 var _battle_cam_dist := 10.2
+var _battle_cam_yaw_offset := 0.0
 var _fishing_camera_fx := FishingCameraFx.new()
 var _orbit_dragging := false
 var _free_cam_mode := false
@@ -186,6 +188,12 @@ var _catch_viewport: SubViewport
 var _catch_3d_holder: Node3D
 var _catch_3d_bundle: Dictionary = {}
 var _catch_intro: Tween
+var _catch_reveal_left := 0.0
+var _catch_reveal_info: Dictionary = {}
+var _catch_reveal_holder: Node3D
+var _catch_reveal_spray: CPUParticles3D
+var _catch_reveal_started := false
+var _catch_reveal_mat: ShaderMaterial
 var _shop_panel: PanelContainer
 var _shop_info_label: Label
 var _shop_gear_box: VBoxContainer
@@ -1450,12 +1458,94 @@ func _on_fish_caught(species_name: String, length_cm: int, coins_earned: int, is
 		xp_txt = "  +%d XP" % int(info.get("xp_gain", 0))
 		if bool(info.get("is_new", false)):
 			new_tag = "  ★ NOVA ESPÉCIE!"
-		_show_catch_card(info)
+		_start_catch_reveal(info)
 	_toast_text = "CAPTURA! %s%s — %d cm%s  (Venda: %d Gella%s)%s%s" % [
 		species_name, grade_txt, length_cm, wt_txt, coins_earned, xp_txt, new_tag, rec_tag
 	]
 	_toast_timer = 4.5
 	_save_progress()
+
+func _start_catch_reveal(info: Dictionary) -> void:
+	_clear_catch_reveal()
+	_catch_reveal_info = info.duplicate(true)
+	_catch_reveal_left = 1.05
+	_catch_modal_open = true
+	_player.play_catch_reveal()
+	for sp_raw in _fishing.get_species_catalog():
+		var sp: Dictionary = sp_raw
+		if str(sp.get("id", "")) != str(info.get("id", "")):
+			continue
+		var bundle := FishModelsScript.instantiate_fish_node(sp, _fishing._fish_shader, _fishing._fish_atlas)
+		_catch_reveal_holder = Node3D.new()
+		add_child(_catch_reveal_holder)
+		var model: Node3D = bundle["root"]
+		_catch_reveal_mat = bundle["mat"] as ShaderMaterial
+		var fit := 0.80 / maxf(0.55, float(sp.get("scale", 1.0)) * 1.15)
+		model.scale = Vector3.ONE * fit
+		_catch_reveal_holder.add_child(model)
+		_catch_reveal_spray = CPUParticles3D.new()
+		_catch_reveal_spray.one_shot = true
+		_catch_reveal_spray.explosiveness = 0.85
+		_catch_reveal_spray.amount = 18 if bool(info.get("is_record", false)) else 10
+		_catch_reveal_spray.lifetime = 0.75
+		_catch_reveal_spray.local_coords = false
+		_catch_reveal_spray.emitting = false
+		_catch_reveal_spray.direction = Vector3.UP
+		_catch_reveal_spray.spread = 65.0
+		_catch_reveal_spray.initial_velocity_min = 0.35
+		_catch_reveal_spray.initial_velocity_max = 1.25
+		_catch_reveal_spray.gravity = Vector3(0.0, -3.0, 0.0)
+		var drop := SphereMesh.new()
+		drop.radius = 0.025
+		drop.height = 0.065
+		drop.radial_segments = 6
+		drop.rings = 3
+		var drop_mat := StandardMaterial3D.new()
+		drop_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		drop_mat.albedo_color = Color(1.0, 0.82, 0.28) if bool(info.get("is_record", false)) else Color(0.52, 0.94, 1.0)
+		drop.material = drop_mat
+		_catch_reveal_spray.mesh = drop
+		_catch_reveal_holder.add_child(_catch_reveal_spray)
+		break
+
+func _update_catch_reveal(delta: float) -> void:
+	if _catch_reveal_left <= 0.0:
+		return
+	_catch_reveal_left = maxf(0.0, _catch_reveal_left - delta)
+	if _catch_reveal_mat != null:
+		_catch_reveal_mat.set_shader_parameter("swim_time", _time_elapsed)
+		_catch_reveal_mat.set_shader_parameter("flex_amp", 0.045)
+		_catch_reveal_mat.set_shader_parameter("flex_freq", 6.0)
+	if _catch_reveal_holder != null and _cam != null and _player != null:
+		var basis := _cam.global_basis.orthonormalized()
+		var rise := 1.0 - smoothstep(0.0, 0.55, _catch_reveal_left)
+		var lift := smoothstep(0.0, 0.50, 1.05 - _catch_reveal_left)
+		var pos := _player.pos + Vector3.UP * 0.85 + basis.y * lerpf(0.25, 0.80, lift) + basis.z * 0.20
+		_catch_reveal_holder.global_transform = Transform3D(basis * Basis(Vector3.UP, PI * 0.5) * Basis(Vector3.RIGHT, rise * 0.08), pos)
+		if not _catch_reveal_started and _catch_reveal_spray != null:
+			_catch_reveal_started = true
+			_catch_reveal_spray.restart()
+			_catch_reveal_spray.emitting = true
+	if _catch_reveal_left <= 0.0:
+		_finish_catch_reveal()
+
+func _clear_catch_reveal() -> void:
+	_catch_reveal_left = 0.0
+	_catch_reveal_started = false
+	_catch_reveal_spray = null
+	_catch_reveal_mat = null
+	_catch_reveal_info.clear()
+	if is_instance_valid(_catch_reveal_holder):
+		_catch_reveal_holder.queue_free()
+	_catch_reveal_holder = null
+	if _player != null:
+		_player.stop_catch_reveal()
+
+func _finish_catch_reveal() -> void:
+	var info := _catch_reveal_info.duplicate(true)
+	_clear_catch_reveal()
+	if not info.is_empty():
+		_show_catch_card(info)
 
 func _show_catch_card(info: Dictionary) -> void:
 	if _catch_panel == null:
@@ -1535,6 +1625,7 @@ func _show_catch_card(info: Dictionary) -> void:
 	_catch_intro.tween_property(_catch_panel, "modulate:a", 1.0, 0.18)
 
 func _close_catch_card() -> void:
+	_clear_catch_reveal()
 	_catch_modal_open = false
 	if _catch_intro != null:
 		_catch_intro.kill()
@@ -2803,7 +2894,7 @@ func _refresh_hud() -> void:
 		var start_d: float = maxf(0.5, float(b_snap["start_dist"]))
 		var r_cur: int = int(b_snap["round"])
 		var r_tot: int = int(b_snap["total_rounds"])
-		_battle_label.text = "🐟 %s (%s)   •   Distância: %.1fm   •   Rodada %d/%d" % [sp_name, sp_type, dist_m, r_cur, r_tot]
+		_battle_label.text = "%s (%s)  •  %s  •  %.1fm  •  Prof. %.1fm  •  %d/%d" % [sp_name, sp_type, str(b_snap.get("personality", "")), dist_m, float(b_snap.get("depth", 0.0)), r_cur, r_tot]
 
 		var fdir: int = int(b_snap["fish_dir"])
 		var is_rel: bool = bool(b_snap["is_relieving"])
@@ -2889,7 +2980,7 @@ func _refresh_hud() -> void:
 			stalk_hint = "  •  Finta! Aguarde o comando!"
 		elif _fishing.stalk_stage == "SEARCHING":
 			stalk_hint = "  •  Procurando peixe compatível..."
-		ptxt = "%s  %s%s   (Clique recolhe)" % [sinc_badge, tech_badge, stalk_hint]
+		ptxt = "%s  %s%s  •  Isca %.1fm  (Clique recolhe)" % [sinc_badge, tech_badge, stalk_hint, _fishing.get_bobber_water_depth()]
 	elif _fishing.current_state == FishingSystem.State.IDLE and not modal_any:
 		if _player.is_fishing_equipped:
 			var ctx_f: Dictionary = _get_context_action()
@@ -3448,6 +3539,8 @@ func _face_player_to_aim() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if Engine.is_editor_hint():
 		return
+	if _fishing != null and _fishing.current_state == FishingSystem.State.LANDING:
+		return
 	var modal_open: bool = _shop_modal_open or _info_modal_open or _catch_modal_open
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
@@ -3475,7 +3568,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		var ek: InputEventKey = event
 		if _catch_modal_open and ek.pressed and not ek.echo:
 			if ek.keycode == KEY_SPACE or ek.keycode == KEY_E or ek.keycode == KEY_ENTER or ek.keycode == KEY_ESCAPE:
-				_close_catch_card()
+				if _catch_reveal_left > 0.0:
+					_finish_catch_reveal()
+				else:
+					_close_catch_card()
 			return
 		if ek.keycode == KEY_SPACE and not ek.echo and not modal_open and not _free_cam_mode:
 			if _player != null and _player.is_fishing_equipped and _fishing != null:
@@ -3640,6 +3736,7 @@ func _process(delta: float) -> void:
 	if Engine.is_editor_hint():
 		return
 	_time_elapsed += delta
+	_update_catch_reveal(delta)
 	if _toast_timer > 0.0:
 		_toast_timer = maxf(0.0, _toast_timer - delta)
 	if _cloud_ring != null:
@@ -3656,7 +3753,7 @@ func _process(delta: float) -> void:
 			_water_mat.set_shader_parameter("ripple_age", _water_ripple_age)
 
 	var modal_open: bool = _shop_modal_open or _info_modal_open or _catch_modal_open
-	var in_battle: bool = _fishing != null and _fishing.current_state == FishingSystem.State.BATTLE
+	var in_battle: bool = _fishing != null and _fishing.current_state in [FishingSystem.State.BATTLE, FishingSystem.State.LANDING]
 	var casting_lock: bool = _player != null and _player.is_fishing_equipped and _fishing != null and _fishing.current_state != FishingSystem.State.IDLE
 
 	var move_in := Vector2.ZERO
@@ -3677,7 +3774,7 @@ func _process(delta: float) -> void:
 			_boat_ctrl.update_boat(delta, _time_elapsed, false, 0.0, 0.0)
 	else:
 		if _player != null and _boat_ctrl != null:
-			_player.set_view_yaw(_cam_yaw)
+			_player.set_view_yaw(_cam_yaw + _battle_cam_yaw_offset)
 			if _fishing != null:
 				_player.set_fishing_state(_fishing.current_state)
 			if _player.is_on_boat:
@@ -3706,6 +3803,8 @@ func _process(delta: float) -> void:
 					tilt_in = (1.0 if Input.is_key_pressed(KEY_D) else 0.0) - (1.0 if Input.is_key_pressed(KEY_A) else 0.0)
 				_player.rod_tilt = lerpf(_player.rod_tilt, tilt_in, minf(1.0, delta * 12.0))
 				_player.is_reeling_anim = in_battle and reel_hold and not _fishing.battle_is_relieving
+				var effective_yaw := _cam_yaw + _battle_cam_yaw_offset
+				_fishing.set_battle_screen_right(Vector3(cos(effective_yaw), 0.0, -sin(effective_yaw)))
 				_fishing.update_system(delta, _time_elapsed, _player.rod_tip.global_position, _player.is_fishing_equipped, reel_hold, tilt_in)
 
 			var follow_target: Vector3 = _cinematic_target if _cinematic_active else (_player.pos + Vector3(0.0, 1.35, 0.0))
@@ -3720,9 +3819,17 @@ func _process(delta: float) -> void:
 		_lake_props.update_world(delta, _time_elapsed, _player.pos, _player.is_on_boat)
 
 	# Atualiza câmera orbital suave
+	var side_target := 0.0
+	if in_battle and not _free_cam_mode and not _cinematic_active and _player != null:
+		side_target = FishingMotion.side_offset(_cam_target, _cam_yaw, _cam_pitch, maxf(4.0, _battle_cam_dist),
+			_player.pos + Vector3.UP * 0.9, _fishing.get_battle_fish_position(), _battle_cam_yaw_offset)
+	_battle_cam_yaw_offset = lerpf(_battle_cam_yaw_offset, side_target, 1.0 - exp(-4.0 * delta))
+	var camera_yaw := _cam_yaw + _battle_cam_yaw_offset
 	var cp := cos(_cam_pitch)
-	var cam_dir := Vector3(sin(_cam_yaw) * cp, sin(_cam_pitch), cos(_cam_yaw) * cp)
+	var cam_dir := Vector3(sin(camera_yaw) * cp, sin(_cam_pitch), cos(camera_yaw) * cp)
 	var desired_dist := _cam_dist
+	if _catch_reveal_left > 0.0:
+		desired_dist = _cam_dist * 0.74
 	var battle_points: Array[Vector3] = []
 	var battle_camera_active := in_battle and not _free_cam_mode and not _cinematic_active and _player != null
 	if battle_camera_active:

@@ -34,6 +34,12 @@ func _run() -> void:
 	check(scene._battle_cam_dist > 0.0, "Battle camera must have a valid distance")
 	var species: Dictionary = fishing.hooked_species
 	fishing.cancel_fishing()
+	scene._start_catch_reveal({"id": species.get("id"), "name": species.get("name")})
+	check(scene._catch_modal_open and scene._catch_reveal_holder != null, "Catch reveal must show a held fish")
+	scene._update_catch_reveal(0.3)
+	scene._finish_catch_reveal()
+	check(scene._catch_panel.visible and not scene._catch_3d_bundle.is_empty(), "Reveal must lead to the catch card")
+	scene._close_catch_card()
 	scene._show_catch_card({"id": species.get("id"), "name": species.get("name")})
 	check(scene._catch_panel.visible and not scene._catch_3d_bundle.is_empty(), "Catch must display the species model")
 	scene._close_catch_card()
