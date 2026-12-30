@@ -1,0 +1,45 @@
+{
+  "project": "Wild Waters • Filgaia (PC Vertical Slice)",
+  "artDirection": "Entre Wild Arms 2 (paleta calorosa/aquarela clássica) e Wild Arms 3 (cel-shading em degraus, sombra colorida e contorno de tinta)",
+  "palette": {
+    "sandstoneWarm": "#c46d45",
+    "sandstoneDeep": "#7a3b2e",
+    "plazaEarth": "#cfa36e",
+    "timberSunlit": "#9c663b",
+    "timberDark": "#593822",
+    "roofTerracotta": "#a64935",
+    "brassGold": "#d4a448",
+    "etherTurquoise": "#36e3d8",
+    "shadowViolet": "#524675",
+    "waterShallow": "#3dccbf",
+    "waterDeep": "#0d385c"
+  },
+  "worldAnchors": {
+    "pier": { "x": 1.6, "y": 0.55, "z": 3.5, "length": 5.8, "width": 2.4 },
+    "starterBoat": { "x": -1.2, "y": 0.08, "z": 5.2, "yawDeg": 72.0 },
+    "baitShop": { "id": "bait_shop", "lot": "H3:I3", "x": 9.8, "y": 1.32, "z": -3.2 },
+    "campfire": { "x": 7.8, "y": 1.32, "z": 4.2 }
+  },
+  "sampleSpecies": [
+    {
+      "id": "trout",
+      "name": "Truta do Cânion",
+      "rarity": "Comum",
+      "habitat": "Águas Rasas / Margem",
+      "goalMinCm": 22,
+      "goalMaxCm": 48,
+      "baseVal": 24,
+      "sequence": ["W", "D"]
+    },
+    {
+      "id": "catfish",
+      "name": "Bagre Ancestral",
+      "rarity": "Incomum",
+      "habitat": "Fundo Rochoso",
+      "goalMinCm": 45,
+      "goalMaxCm": 92,
+      "baseVal": 58,
+      "sequence": ["A", "S", "D"]
+    }
+  ]
+}
