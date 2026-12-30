@@ -60,6 +60,14 @@ static func get_rods() -> Array[Dictionary]:
 		},
 	]
 
+static func get_reels() -> Array[Dictionary]:
+	return [
+		{"id": "classic", "name": "Carretel clássico", "price": 0, "retrieve": 1.0, "drag": 1.0, "desc": "Resposta equilibrada."},
+		{"id": "drag", "name": "Molinete de freio", "price": 280, "retrieve": 0.90, "drag": 0.78, "desc": "Recolhe devagar e reduz a tensão."},
+		{"id": "speed", "name": "Molinete veloz", "price": 620, "retrieve": 1.18, "drag": 1.12, "desc": "Recolhe rápido, com maior tensão."},
+		{"id": "ether", "name": "Molinete de éter", "price": 1200, "retrieve": 1.10, "drag": 0.88, "desc": "Recolhimento rápido com freio suave."},
+	]
+
 static func get_lures() -> Array[Dictionary]:
 	return [
 		{

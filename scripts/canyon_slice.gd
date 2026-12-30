@@ -189,6 +189,9 @@ var _catch_3d_holder: Node3D
 var _catch_3d_bundle: Dictionary = {}
 var _catch_intro: Tween
 var _catch_reveal_left := 0.0
+var _catch_reveal_duration := 1.05
+var _capture_cam_orbit := 0.0
+var _water_fight_focus := 0.0
 var _catch_reveal_info: Dictionary = {}
 var _catch_reveal_holder: Node3D
 var _catch_reveal_spray: CPUParticles3D
@@ -1468,9 +1471,10 @@ func _on_fish_caught(species_name: String, length_cm: int, coins_earned: int, is
 func _start_catch_reveal(info: Dictionary) -> void:
 	_clear_catch_reveal()
 	_catch_reveal_info = info.duplicate(true)
-	_catch_reveal_left = 1.05
+	_catch_reveal_duration = 1.55 if str(info.get("type", "")) == "LENDÁRIO" else (1.30 if bool(info.get("is_record", false)) else 1.05)
+	_catch_reveal_left = _catch_reveal_duration
 	_catch_modal_open = true
-	_player.play_catch_reveal()
+	_player.play_catch_reveal(_catch_reveal_duration)
 	for sp_raw in _fishing.get_species_catalog():
 		var sp: Dictionary = sp_raw
 		if str(sp.get("id", "")) != str(info.get("id", "")):
@@ -1486,7 +1490,7 @@ func _start_catch_reveal(info: Dictionary) -> void:
 		_catch_reveal_spray = CPUParticles3D.new()
 		_catch_reveal_spray.one_shot = true
 		_catch_reveal_spray.explosiveness = 0.85
-		_catch_reveal_spray.amount = 18 if bool(info.get("is_record", false)) else 10
+		_catch_reveal_spray.amount = 32 if str(info.get("type", "")) == "LENDÁRIO" else (18 if bool(info.get("is_record", false)) else 10)
 		_catch_reveal_spray.lifetime = 0.75
 		_catch_reveal_spray.local_coords = false
 		_catch_reveal_spray.emitting = false
@@ -1519,7 +1523,7 @@ func _update_catch_reveal(delta: float) -> void:
 	if _catch_reveal_holder != null and _cam != null and _player != null:
 		var basis := _cam.global_basis.orthonormalized()
 		var rise := 1.0 - smoothstep(0.0, 0.55, _catch_reveal_left)
-		var lift := smoothstep(0.0, 0.50, 1.05 - _catch_reveal_left)
+		var lift := smoothstep(0.0, 0.50, _catch_reveal_duration - _catch_reveal_left)
 		var pos := _player.pos + Vector3.UP * 0.85 + basis.y * lerpf(0.25, 0.80, lift) + basis.z * 0.20
 		_catch_reveal_holder.global_transform = Transform3D(basis * Basis(Vector3.UP, PI * 0.5) * Basis(Vector3.RIGHT, rise * 0.08), pos)
 		if not _catch_reveal_started and _catch_reveal_spray != null:
@@ -2492,6 +2496,24 @@ func _refresh_shop_text() -> void:
 		btn.pressed.connect(func() -> void: _on_shop_buy_rod(rid))
 		_shop_gear_box.add_child(btn)
 
+	var sec_reels := Label.new()
+	sec_reels.text = "-- MOLINETES --"
+	sec_reels.add_theme_color_override("font_color", Color(0.98, 0.84, 0.42))
+	_shop_gear_box.add_child(sec_reels)
+	for reel in FilgaiaCatalog.get_reels():
+		var reel_id := str(reel["id"])
+		var btn_reel := Button.new()
+		btn_reel.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var reel_tag := "[EQUIPADO]" if reel_id == _fishing.equipped_reel_id else ("[Equipar]" if reel_id in _fishing.owned_reels else "[Comprar %d Gella]" % _fishing.get_shop_price(int(reel["price"])))
+		btn_reel.text = "%s  %s — %s" % [reel_tag, str(reel["name"]), str(reel["desc"])]
+		btn_reel.pressed.connect(func() -> void:
+			var result: Dictionary = _fishing.buy_or_equip_reel(reel_id)
+			_toast_text = str(result["msg"])
+			_toast_timer = 3.0
+			_refresh_shop_text()
+		)
+		_shop_gear_box.add_child(btn_reel)
+
 	var sec_lures: Label = Label.new()
 	sec_lures.text = "-- ISCAS & PROFUNDIDADES (7) --"
 	sec_lures.add_theme_color_override("font_color", Color(0.42, 0.94, 0.90))
@@ -2723,6 +2745,8 @@ func _refresh_hud() -> void:
 					var b: Dictionary = blips[bi]
 					var mark: String = "★" if bool(b.get("is_target", false)) else ("[OK]" if bool(b.get("in_zone", false)) else "[Prof]")
 					stxt += "%s %s • %.0fm (%.1fm)\n" % [mark, str(b["name"]), float(b["dist"]), float(b["depth"])]
+			if not str(snap.get("rare_hint", "")).is_empty():
+				stxt += "\n" + str(snap["rare_hint"])
 			_sonar_label.text = stxt.strip_edges()
 
 	var modal_any: bool = _shop_modal_open or _info_modal_open or _catch_modal_open
@@ -2894,7 +2918,7 @@ func _refresh_hud() -> void:
 		var start_d: float = maxf(0.5, float(b_snap["start_dist"]))
 		var r_cur: int = int(b_snap["round"])
 		var r_tot: int = int(b_snap["total_rounds"])
-		_battle_label.text = "%s (%s)  •  %s  •  %.1fm  •  Prof. %.1fm  •  %d/%d" % [sp_name, sp_type, str(b_snap.get("personality", "")), dist_m, float(b_snap.get("depth", 0.0)), r_cur, r_tot]
+		_battle_label.text = "%s (%s)  •  %s  •  %.1fm  •  Prof. %.1fm  •  %d/%d %s" % [sp_name, sp_type, str(b_snap.get("personality", "")), dist_m, float(b_snap.get("depth", 0.0)), r_cur, r_tot, str(b_snap.get("fight_phase", ""))]
 
 		var fdir: int = int(b_snap["fish_dir"])
 		var is_rel: bool = bool(b_snap["is_relieving"])
@@ -2921,6 +2945,9 @@ func _refresh_hud() -> void:
 		elif stun_t > 0.0:
 			act_txt = "⚡ ATORDOADO (%.1fs) — SEGURE [ESPAÇO / CLIQUE] P/ PUXAR!" % stun_t
 			act_col = Color(0.42, 0.96, 1.0)
+		elif int(b_snap.get("cue_dir", 0)) != 0:
+			act_txt = "PREPARE-SE — fuga à esquerda [A]" if int(b_snap["cue_dir"]) < 0 else "PREPARE-SE — fuga à direita [D]"
+			act_col = Color(1.0, 0.82, 0.36)
 		elif fdir == 0:
 			act_txt = "🟢 PEIXE CALMO — SEGURE [ESPAÇO / CLIQUE] PARA PUXAR!"
 			act_col = Color(0.45, 0.98, 0.65)
@@ -3777,6 +3804,7 @@ func _process(delta: float) -> void:
 			_player.set_view_yaw(_cam_yaw + _battle_cam_yaw_offset)
 			if _fishing != null:
 				_player.set_fishing_state(_fishing.current_state)
+				_player.set_fishing_load(_fishing.battle_tension / 100.0 if _fishing.current_state == FishingSystem.State.BATTLE else 0.0)
 			if _player.is_on_boat:
 				var throt: float = 0.0
 				var steer: float = 0.0
@@ -3824,7 +3852,13 @@ func _process(delta: float) -> void:
 		side_target = FishingMotion.side_offset(_cam_target, _cam_yaw, _cam_pitch, maxf(4.0, _battle_cam_dist),
 			_player.pos + Vector3.UP * 0.9, _fishing.get_battle_fish_position(), _battle_cam_yaw_offset)
 	_battle_cam_yaw_offset = lerpf(_battle_cam_yaw_offset, side_target, 1.0 - exp(-4.0 * delta))
-	var camera_yaw := _cam_yaw + _battle_cam_yaw_offset
+	var orbit_target := 0.0
+	if _fishing != null and _fishing.current_state == FishingSystem.State.LANDING:
+		orbit_target = sin(_fishing.get_landing_progress() * PI) * 0.22
+	elif _catch_reveal_left > 0.0:
+		orbit_target = sin((_catch_reveal_duration - _catch_reveal_left) / _catch_reveal_duration * PI) * 0.12
+	_capture_cam_orbit = lerpf(_capture_cam_orbit, orbit_target, 1.0 - exp(-7.0 * delta))
+	var camera_yaw := _cam_yaw + _battle_cam_yaw_offset + _capture_cam_orbit
 	var cp := cos(_cam_pitch)
 	var cam_dir := Vector3(sin(camera_yaw) * cp, sin(_cam_pitch), cos(camera_yaw) * cp)
 	var desired_dist := _cam_dist
@@ -3851,6 +3885,12 @@ func _process(delta: float) -> void:
 			if root_node != null:
 				fade_roots.append(root_node)
 	_fishing_camera_fx.update_occlusion(delta, battle_camera_active, _cam.global_position, battle_points, fade_roots)
+	if _water_mat != null:
+		_water_fight_focus = lerpf(_water_fight_focus, 1.0 if in_battle else 0.0, 1.0 - exp(-6.0 * delta))
+		if in_battle and _fishing != null:
+			var fish_focus := _fishing.get_battle_fish_position()
+			_water_mat.set_shader_parameter("focus_position", Vector2(fish_focus.x, fish_focus.z))
+		_water_mat.set_shader_parameter("focus_strength", _water_fight_focus)
 
 	if _rain_particles != null:
 		_rain_particles.global_position = Vector3(_cam_target.x, 13.0, _cam_target.z)

@@ -20,6 +20,8 @@ uniform vec4 sky_reflect_top : source_color = vec4(0.22, 0.50, 0.84, 1.0);
 uniform vec4 sky_reflect_horizon : source_color = vec4(0.86, 0.85, 0.78, 1.0);
 uniform vec2 ripple_center = vec2(-999.0, -999.0);
 uniform float ripple_age = 99.0;
+uniform vec2 focus_position = vec2(0.0);
+uniform float focus_strength : hint_range(0.0, 1.0) = 0.0;
 
 varying vec3 v_world_pos;
 
@@ -89,7 +91,8 @@ void fragment() {
 	}
 
 	float depth_k = clamp(1.0 - exp(-water_depth / max(depth_distance, 0.1)), 0.0, 1.0);
-	vec2 refr_uv = clamp(SCREEN_UV + ripple_offset * refraction_strength * clamp(water_depth, 0.05, 1.2), vec2(0.002), vec2(0.998));
+	float focus = (1.0 - smoothstep(1.2, 4.0, distance(v_world_pos.xz, focus_position))) * focus_strength;
+	vec2 refr_uv = clamp(SCREEN_UV + ripple_offset * refraction_strength * clamp(water_depth, 0.05, 1.2) * (1.0 - 0.72 * focus), vec2(0.002), vec2(0.998));
 	vec3 refr_bg = textureLod(screen_tex, refr_uv, 0.0).rgb;
 
 	vec3 water_tint = mix(shallow_color.rgb, deep_color.rgb, depth_k);
@@ -112,7 +115,7 @@ void fragment() {
 	// Reflexo Fresnel dinâmico sincronizado com céu de dia/entardecer/noite
 	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.2);
 	vec3 reflect_col = mix(sky_reflect_horizon.rgb, sky_reflect_top.rgb, clamp(fresnel * 1.35, 0.0, 1.0));
-	col = mix(col, reflect_col, fresnel * 0.34);
+	col = mix(col, reflect_col, fresnel * 0.34 * (1.0 - 0.55 * focus));
 
 	if (ripple_age < 2.2) {
 		float dist_r = length(v_world_pos.xz - ripple_center);

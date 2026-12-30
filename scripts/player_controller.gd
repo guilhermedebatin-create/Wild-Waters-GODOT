@@ -6,6 +6,7 @@ signal step_sfx_requested(on_wood: bool)
 const HERO_ATLAS := preload("res://assets/characters/angler_directions.png")
 const FISHING_ATLAS := preload("res://assets/characters/angler_fishing.png")
 const ACTION_ATLAS := preload("res://assets/characters/angler_actions.png")
+const FlexibleRod := preload("res://scripts/flexible_rod.gd")
 const FRAME_COUNT := 32
 const DIRECTION_COUNT := 8
 
@@ -24,6 +25,8 @@ var is_reeling_anim := false
 var rod_tilt := 0.0
 var rod_pivot: Node3D
 var rod_tip: Marker3D
+var _flexible_rod: FlexibleRod
+var _fishing_load := 0.0
 var hero_sprite: Sprite3D
 var _holstered_rod: Node3D
 
@@ -35,6 +38,7 @@ var _fishing_lean := 0.0
 var _reel_motion := 0.0
 var _reel_phase := 0.0
 var _catch_pose_left := 0.0
+var _catch_pose_duration := 1.05
 var _interaction_left := 0.0
 var _view_yaw := 0.0
 var _fishing_state: int = 0
@@ -68,11 +72,15 @@ func set_view_yaw(camera_yaw: float) -> void:
 func set_fishing_state(state: int) -> void:
 	_fishing_state = state
 
+func set_fishing_load(tension: float) -> void:
+	_fishing_load = clampf(tension, 0.0, 1.0)
+
 func play_interaction() -> void:
 	_interaction_left = 0.55
 
-func play_catch_reveal() -> void:
-	_catch_pose_left = 1.05
+func play_catch_reveal(duration: float = 1.05) -> void:
+	_catch_pose_duration = duration
+	_catch_pose_left = duration
 
 func stop_catch_reveal() -> void:
 	_catch_pose_left = 0.0
@@ -115,22 +123,10 @@ func _build_sprite() -> void:
 	rod_pivot.name = "RodPivot"
 	rod_pivot.position = Vector3(0.23, 1.03, 0.13)
 	add_child(rod_pivot)
-	var shaft := MeshInstance3D.new()
-	var rod_mesh := CylinderMesh.new()
-	rod_mesh.top_radius = 0.009
-	rod_mesh.bottom_radius = 0.023
-	rod_mesh.height = 1.65
-	rod_mesh.radial_segments = 8
-	shaft.mesh = rod_mesh
-	shaft.position = Vector3(0.0, 0.29, 0.86)
-	shaft.rotation.x = PI * 0.39
-	var wood := StandardMaterial3D.new()
-	wood.albedo_color = Color(0.48, 0.26, 0.10)
-	shaft.material_override = wood
-	rod_pivot.add_child(shaft)
-	rod_tip = Marker3D.new()
-	rod_tip.position = Vector3(0.0, 0.62, 1.68)
-	rod_pivot.add_child(rod_tip)
+	var flexible := FlexibleRod.new()
+	_flexible_rod = flexible
+	rod_pivot.add_child(flexible)
+	rod_tip = flexible.tip
 	rod_pivot.visible = is_fishing_equipped
 
 	_holstered_rod = Node3D.new()
@@ -147,6 +143,8 @@ func _build_sprite() -> void:
 	holster_shaft.mesh = holster_mesh
 	holster_shaft.position = (a + b) * 0.5
 	holster_shaft.basis = Basis(Quaternion(Vector3.UP, a.direction_to(b)))
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.48, 0.26, 0.10)
 	holster_shaft.material_override = wood
 	_holstered_rod.add_child(holster_shaft)
 	_holstered_rod.visible = not is_fishing_equipped
@@ -223,7 +221,7 @@ func _update_visual(delta: float, distance: float, sprinting: bool) -> void:
 	if _catch_pose_left > 0.0:
 		# Face the camera for the trophy pose, with both hands raised.
 		action_row = 16 + (8 if is_on_boat else 0)
-		action_frame = clampi(floori((1.05 - _catch_pose_left) / 0.60 * 7.0), 0, 7)
+		action_frame = clampi(floori((_catch_pose_duration - _catch_pose_left) / (_catch_pose_duration * 0.58) * 7.0), 0, 7)
 	elif is_fishing_equipped and rod_cast_anim > 0.0:
 		action_row = (8 if is_on_boat else 0) + direction
 		action_frame = clampi(floori((1.0 - rod_cast_anim) * 8.0), 0, 7)
@@ -259,7 +257,7 @@ func _update_visual(delta: float, distance: float, sprinting: bool) -> void:
 	_fishing_lean = lerpf(_fishing_lean, rod_tilt if fishing_battle else 0.0, 1.0 - exp(-10.0 * delta))
 	if camera != null:
 		var camera_basis := camera.global_transform.basis.orthonormalized()
-		var lean_angle := -_fishing_lean * 0.27 + sin(_visual_time * 10.0) * 0.035 * _reel_motion
+		var lean_angle := -_fishing_lean * (0.27 + _fishing_load * 0.20) + sin(_visual_time * 10.0) * 0.035 * _reel_motion
 		var lean_basis := Basis(Vector3.BACK, lean_angle)
 		var center := to_global(Vector3(0.0, sprite_center, 0.0))
 		# Rotate around the feet in the camera plane.
@@ -269,9 +267,13 @@ func _update_visual(delta: float, distance: float, sprinting: bool) -> void:
 	else:
 		hero_sprite.position.y = sprite_center
 	if rod_pivot != null:
+		if _flexible_rod != null:
+			var cast_load := sin(rod_cast_anim * PI) * 0.55 if rod_cast_anim > 0.0 else 0.0
+			_flexible_rod.update_load(delta, _fishing_load if fishing_battle else cast_load)
 		rod_pivot.visible = is_fishing_equipped and _catch_pose_left <= 0.0
 		var cast_lift := sin(rod_cast_anim * PI) if rod_cast_anim > 0.0 else 0.0
-		rod_pivot.rotation.x = -cast_lift * 0.65 + sin(_visual_time * 10.0) * 0.08 * _reel_motion
+		var follow_through := sin(rod_cast_anim * TAU) * 0.17 if rod_cast_anim > 0.0 else 0.0
+		rod_pivot.rotation.x = -cast_lift * 0.65 + follow_through + sin(_visual_time * 10.0) * 0.08 * _reel_motion
 		if _fishing_state == FishingSystem.State.LANDING:
 			rod_pivot.rotation.x -= 0.50
 		rod_pivot.rotation.z = -rod_tilt * 0.35 if is_fishing_equipped else 0.0
