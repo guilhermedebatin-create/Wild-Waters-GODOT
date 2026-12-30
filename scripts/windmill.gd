@@ -1,3 +1,4 @@
+@tool
 extends Node3D
 class_name WesternWindmill
 
@@ -69,6 +70,8 @@ func set_phase_lighting(phase_idx: int) -> void:
 		_lantern_light.light_energy = k
 
 func _process(delta: float) -> void:
+	if Engine.is_editor_hint():
+		return
 	var t: float = Time.get_ticks_msec() * 0.001
 	if _rotor != null:
 		_rotor.rotation.z -= delta * (0.85 + sin(t * 0.4) * 0.16)
@@ -127,6 +130,12 @@ func _add_cyl(parent: Node3D, p: Vector3, rt: float, rb: float, h: float, segs: 
 	return mi
 
 func _build_windmill() -> void:
+	var old_vis: Node = get_node_or_null("WindmillVisuals")
+	if old_vis != null:
+		remove_child(old_vis)
+		old_vis.free()
+	_mats.clear()
+	_glow_mats.clear()
 	var vis: Node3D = Node3D.new()
 	vis.name = "WindmillVisuals"
 	add_child(vis)

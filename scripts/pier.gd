@@ -1,3 +1,4 @@
+@tool
 extends Node3D
 class_name ArtisanalPier
 
@@ -55,7 +56,13 @@ func set_watercolor_params(wash_s: float, paper_s: float, edge_s: float, hatch_s
 func get_lantern_light() -> OmniLight3D:
 	return _lantern_light
 
+func get_board_world_pos() -> Vector3:
+	var m: Marker3D = get_node_or_null("BoardAnchor") as Marker3D
+	return m.global_position if m != null else global_position
+
 func _process(_delta: float) -> void:
+	if Engine.is_editor_hint():
+		return
 	if _lantern_pivot != null:
 		var t: float = Time.get_ticks_msec() * 0.001
 		_lantern_pivot.rotation.z = sin(t * 2.0) * 0.055
@@ -113,6 +120,11 @@ func _add_cyl(parent: Node3D, p: Vector3, rt: float, rb: float, h: float, segs: 
 	return mi
 
 func _build_pier() -> void:
+	var old_vis: Node = get_node_or_null("PierVisuals")
+	if old_vis != null:
+		remove_child(old_vis)
+		old_vis.free()
+	_mats.clear()
 	var vis: Node3D = Node3D.new()
 	vis.name = "PierVisuals"
 	add_child(vis)

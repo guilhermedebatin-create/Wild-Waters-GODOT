@@ -1,6 +1,110 @@
-[gd_scene format=3]
+[gd_scene load_steps=27 format=3]
 
-[ext_resource type="Script" path="res://scripts/canyon_slice.gd" id="1_canyon_script"]
+[ext_resource type="Script" path="res://scripts/canyon_slice.gd" id="1_res"]
+[ext_resource type="PackedScene" path="res://scenes/props/Pier.tscn" id="2_res"]
+[ext_resource type="PackedScene" path="res://scenes/props/BaitShop.tscn" id="3_res"]
+[ext_resource type="PackedScene" path="res://scenes/props/PlayerHouse.tscn" id="4_res"]
+[ext_resource type="PackedScene" path="res://scenes/props/Ark.tscn" id="5_res"]
+[ext_resource type="PackedScene" path="res://scenes/props/Vesper.tscn" id="6_res"]
+[ext_resource type="PackedScene" path="res://scenes/props/Bestiary.tscn" id="7_res"]
+[ext_resource type="PackedScene" path="res://scenes/props/Windmill.tscn" id="8_res"]
+[ext_resource type="PackedScene" path="res://scenes/props/Shipyard.tscn" id="9_res"]
+[ext_resource type="PackedScene" path="res://scenes/props/Campfire.tscn" id="10_res"]
+[ext_resource type="PackedScene" path="res://scenes/props/PathLantern.tscn" id="11_res"]
+[ext_resource type="PackedScene" path="res://assets/models/Rock_1.glb" id="12_res"]
+[ext_resource type="PackedScene" path="res://assets/models/Rock_3.glb" id="13_res"]
+[ext_resource type="PackedScene" path="res://assets/models/Rock_5.glb" id="14_res"]
+[ext_resource type="PackedScene" path="res://assets/models/Rock_4.glb" id="15_res"]
+[ext_resource type="PackedScene" path="res://assets/models/Rock_6.glb" id="16_res"]
+[ext_resource type="PackedScene" path="res://assets/models/Rock_2.glb" id="17_res"]
+[ext_resource type="PackedScene" path="res://assets/models/Rock_7.glb" id="18_res"]
+[ext_resource type="PackedScene" path="res://assets/models/Cactus_1.glb" id="19_res"]
+[ext_resource type="PackedScene" path="res://assets/models/Cactus_3.glb" id="20_res"]
+[ext_resource type="PackedScene" path="res://assets/models/CactusFlowers_5.glb" id="21_res"]
+[ext_resource type="PackedScene" path="res://assets/models/Bush_1.glb" id="22_res"]
+[ext_resource type="PackedScene" path="res://assets/models/Bush_2.glb" id="23_res"]
+[ext_resource type="PackedScene" path="res://assets/models/Grass.glb" id="24_res"]
+[ext_resource type="PackedScene" path="res://assets/models/Plant_2.glb" id="25_res"]
+[ext_resource type="PackedScene" path="res://assets/models/Plant_4.glb" id="26_res"]
 
 [node name="CanyonSlice" type="Node3D"]
-script = ExtResource("1_canyon_script")
+script = ExtResource("1_res")
+
+[node name="CampBuildings" type="Node3D" parent="."]
+[node name="Pier" parent="CampBuildings" instance=ExtResource("2_res")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 3.5)
+[node name="BaitShop" parent="CampBuildings" instance=ExtResource("3_res")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.8, 1.3599, -3.2)
+[node name="PlayerHouse" parent="CampBuildings" instance=ExtResource("4_res")]
+transform = Transform3D(0.4695, 0, -0.8829, 0, 1, 0, 0.8829, 0, 0.4695, 11.6, 1.2807, 5.4)
+[node name="Ark" parent="CampBuildings" instance=ExtResource("5_res")]
+transform = Transform3D(0.2588, 0, -0.9659, 0, 1, 0, 0.9659, 0, 0.2588, 14.5, 1.3223, -1.8)
+[node name="Vesper" parent="CampBuildings" instance=ExtResource("6_res")]
+transform = Transform3D(0.9511, 0, -0.309, 0, 1, 0, 0.309, 0, 0.9511, 6, 1.3599, 0.45)
+[node name="Bestiary" parent="CampBuildings" instance=ExtResource("7_res")]
+transform = Transform3D(0.848, 0, 0.5299, 0, 1, 0, -0.5299, 0, 0.848, 6.8, 1.2937, 7.2)
+[node name="Windmill" parent="CampBuildings" instance=ExtResource("8_res")]
+transform = Transform3D(0.6691, 0, -0.7431, 0, 1, 0, 0.7431, 0, 0.6691, 14.8, 1.334, 9.8)
+[node name="Shipyard" parent="CampBuildings" instance=ExtResource("9_res")]
+transform = Transform3D(0.5299, 0, 0.848, 0, 1, 0, -0.848, 0, 0.5299, 5.6, 1.3089, -5.6)
+
+[node name="CampAssets" type="Node3D" parent="."]
+[node name="Campfire" parent="CampAssets" instance=ExtResource("10_res")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.8, 1.3173, 4.2)
+[node name="PathLantern_0" parent="CampAssets" instance=ExtResource("11_res")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.2, 1.3528, 2.1)
+[node name="PathLantern_1" parent="CampAssets" instance=ExtResource("11_res")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.8, 1.357, -0.8)
+[node name="PathLantern_2" parent="CampAssets" instance=ExtResource("11_res")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.6, 1.2943, 4.8)
+[node name="PathLantern_3" parent="CampAssets" instance=ExtResource("11_res")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 1.2943, 1.8)
+
+[node name="NatureAssets" type="Node3D" parent="."]
+[node name="Rocks" type="Node3D" parent="NatureAssets"]
+[node name="Rock_ShoreNorth_1" parent="NatureAssets/Rocks" instance=ExtResource("12_res")]
+transform = Transform3D(0.8679, 0, 0.3864, 0, 0.95, 0, -0.3864, 0, 0.8679, 3.4, -0.2618, -1.8)
+[node name="Rock_ShoreSouth_3" parent="NatureAssets/Rocks" instance=ExtResource("13_res")]
+transform = Transform3D(-0.3762, 0, 1.0337, 0, 1.1, 0, -1.0337, 0, -0.3762, 2.9, -1.0673, 6.4)
+[node name="Rock_CampEast_5" parent="NatureAssets/Rocks" instance=ExtResource("14_res")]
+transform = Transform3D(0.5283, 0, 1.1329, 0, 1.25, 0, -1.1329, 0, 0.5283, 12.6, 1.1991, 1.8)
+[node name="Rock_LagoonNorth_4" parent="NatureAssets/Rocks" instance=ExtResource("15_res")]
+transform = Transform3D(0.6317, 0, 0.5688, 0, 0.85, 0, -0.5688, 0, 0.6317, -1.8, -2.0103, -1.2)
+[node name="Rock_LagoonWest_6" parent="NatureAssets/Rocks" instance=ExtResource("16_res")]
+transform = Transform3D(1.1108, 0, 0.2976, 0, 1.15, 0, -0.2976, 0, 1.1108, -5.6, -2.0858, 2.8)
+[node name="Rock_YardNorth_2" parent="NatureAssets/Rocks" instance=ExtResource("17_res")]
+transform = Transform3D(0.2344, 0, 1.3295, 0, 1.35, 0, -1.3295, 0, 0.2344, 7.6, 1.203, -7.8)
+[node name="Rock_ShopEast_7" parent="NatureAssets/Rocks" instance=ExtResource("18_res")]
+transform = Transform3D(-0.9193, 0, 0.7713, 0, 1.2, 0, -0.7713, 0, -0.9193, 13.8, 1.2599, -6)
+[node name="Rock_CliffNE_2" parent="NatureAssets/Rocks" instance=ExtResource("17_res")]
+transform = Transform3D(1.8233, 0, 1.1393, 0, 2.15, 0, -1.1393, 0, 1.8233, 17.5, 1.2361, -13.2)
+[node name="Rock_CliffNE_5" parent="NatureAssets/Rocks" instance=ExtResource("14_res")]
+transform = Transform3D(-0.875, 0, 1.5155, 0, 1.75, 0, -1.5155, 0, -0.875, 18.8, 1.26, -10.4)
+[node name="Rock_CliffSE_3" parent="NatureAssets/Rocks" instance=ExtResource("13_res")]
+transform = Transform3D(0.5435, 0, 2.0284, 0, 2.1, 0, -2.0284, 0, 0.5435, 18.4, 1.2599, 10.6)
+[node name="Rock_CliffSE_7" parent="NatureAssets/Rocks" instance=ExtResource("18_res")]
+transform = Transform3D(-1.8219, 0, -0.3212, 0, 1.85, 0, 0.3212, 0, -1.8219, 19.8, 1.2494, 7.2)
+[node name="Rock_CliffN_6" parent="NatureAssets/Rocks" instance=ExtResource("16_res")]
+transform = Transform3D(1.5055, 0, 1.6721, 0, 2.25, 0, -1.6721, 0, 1.5055, 6.2, 1.2503, -18.5)
+[node name="Rock_CliffN_1" parent="NatureAssets/Rocks" instance=ExtResource("12_res")]
+transform = Transform3D(-1.5564, 0, 1.0898, 0, 1.9, 0, -1.0898, 0, -1.5564, 11.4, 1.1957, -17.8)
+
+[node name="Plants" type="Node3D" parent="NatureAssets"]
+[node name="Cactus_1" parent="NatureAssets/Plants" instance=ExtResource("19_res")]
+transform = Transform3D(1.0462, 0, 0.3399, 0, 1.1, 0, -0.3399, 0, 1.0462, 3.8, 0.4107, -6.4)
+[node name="Cactus_3" parent="NatureAssets/Plants" instance=ExtResource("20_res")]
+transform = Transform3D(-0.1002, 0, 1.1456, 0, 1.15, 0, -1.1456, 0, -0.1002, 16.5, 1.25, 1.8)
+[node name="CactusFlowers_5" parent="NatureAssets/Plants" instance=ExtResource("21_res")]
+transform = Transform3D(0.7277, 0, 0.6106, 0, 0.95, 0, -0.6106, 0, 0.7277, 4.1, 0.6844, 9.1)
+[node name="Bush_1" parent="NatureAssets/Plants" instance=ExtResource("22_res")]
+transform = Transform3D(0.8601, 0, 0.6023, 0, 1.05, 0, -0.6023, 0, 0.8601, 4.4, 1.156, -2.8)
+[node name="Bush_2" parent="NatureAssets/Plants" instance=ExtResource("23_res")]
+transform = Transform3D(-0.7392, 0, 0.881, 0, 1.15, 0, -0.881, 0, -0.7392, 15.2, 1.2506, 3.6)
+[node name="Grass_Shore" parent="NatureAssets/Plants" instance=ExtResource("24_res")]
+transform = Transform3D(1.0833, 0, 0.191, 0, 1.1, 0, -0.191, 0, 1.0833, 4.6, 1.255, 1)
+[node name="Grass_East" parent="NatureAssets/Plants" instance=ExtResource("24_res")]
+transform = Transform3D(0.2718, 0, 1.0142, 0, 1.05, 0, -1.0142, 0, 0.2718, 15.6, 1.2577, 0.6)
+[node name="Plant_2" parent="NatureAssets/Plants" instance=ExtResource("25_res")]
+transform = Transform3D(0.6428, 0, 0.766, 0, 1, 0, -0.766, 0, 0.6428, 8.4, 1.3063, -5.6)
+[node name="Plant_4" parent="NatureAssets/Plants" instance=ExtResource("26_res")]
+transform = Transform3D(0.861, 0, 0.4015, 0, 0.95, 0, -0.4015, 0, 0.861, 10.4, 1.2925, 1.6)

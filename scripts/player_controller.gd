@@ -24,7 +24,8 @@ var rod_tip: Marker3D
 var _stride_phase: float = 0.0
 var _step_cooldown: float = 0.0
 var _terrain_fn: Callable
-var _colliders: Array = [] # Array of Dictionaries {type: "circle"/"box", x, z, r / hx, hz}
+var _pier_node: Node3D
+var _colliders: Array = [] # Array of Dictionaries {type: "circle"/"box"/"obb", ...}
 
 func setup(terrain_fn: Callable, toon_shader: Shader) -> void:
 	_terrain_fn = terrain_fn
@@ -32,6 +33,9 @@ func setup(terrain_fn: Callable, toon_shader: Shader) -> void:
 	pos.y = float(_terrain_fn.call(pos.x, pos.z))
 	position = pos
 	rotation.y = yaw
+
+func set_pier_node(pier_node: Node3D) -> void:
+	_pier_node = pier_node
 
 func set_colliders(cols: Array) -> void:
 	_colliders = cols
@@ -179,23 +183,40 @@ func _build_rig(toon_shader: Shader) -> void:
 	rod_tip.position = Vector3(0.0, 0.62, 1.82)
 	rod_pivot.add_child(rod_tip)
 
+func _pier_local_xz(x: float, z: float) -> Vector2:
+	if _pier_node != null and is_instance_valid(_pier_node):
+		var lp: Vector3 = _pier_node.to_local(Vector3(x, _pier_node.global_position.y, z))
+		return Vector2(lp.x, lp.z)
+	return Vector2(x, z - 3.5)
+
 func _is_on_pier(x: float, z: float) -> bool:
-	if x >= -0.05 and x <= 5.45 and z >= 2.45 and z <= 4.55:
+	var lp: Vector2 = _pier_local_xz(x, z)
+	var lx: float = lp.x
+	var lz: float = lp.y
+	if lx >= -0.05 and lx <= 5.45 and lz >= -1.05 and lz <= 1.05:
 		return true
-	# Passarelas & Mirantes Norte (z -2.4..2.45) e Sul (z 4.55..8.9)
-	if x >= 1.25 and x <= 2.35 and z >= -1.8 and z <= 8.4:
+	# Passarelas & Mirantes Norte (lz -5.9..4.9) e Sul
+	if lx >= 1.25 and lx <= 2.35 and lz >= -5.3 and lz <= 4.9:
 		return true
-	if x >= 0.92 and x <= 2.60 and ((z >= -2.45 and z <= -1.0) or (z >= 7.75 and z <= 9.0)):
+	if lx >= 0.92 and lx <= 2.60 and ((lz >= -5.95 and lz <= -4.50) or (lz >= 4.25 and lz <= 5.50)):
 		return true
 	return false
 
 func _surface_height_at(x: float, z: float) -> float:
 	if _is_on_pier(x, z):
-		if x <= 4.15:
-			return 0.60
-		var ramp_t: float = clampf((x - 4.15) / 1.35, 0.0, 1.0)
-		var end_h: float = float(_terrain_fn.call(5.5, z))
-		return maxf(lerpf(0.60, end_h, ramp_t), float(_terrain_fn.call(x, z)))
+		var lp: Vector2 = _pier_local_xz(x, z)
+		var base_y: float = _pier_node.global_position.y if (_pier_node != null and is_instance_valid(_pier_node)) else 0.0
+		var deck_y: float = base_y + 0.60
+		if lp.x <= 4.15:
+			return deck_y
+		var ramp_t: float = clampf((lp.x - 4.15) / 1.35, 0.0, 1.0)
+		var shore_pt: Vector3 = Vector3(5.5, base_y, lp.y)
+		if _pier_node != null and is_instance_valid(_pier_node):
+			shore_pt = _pier_node.to_global(shore_pt)
+		else:
+			shore_pt.z += 3.5
+		var end_h: float = float(_terrain_fn.call(shore_pt.x, shore_pt.z))
+		return maxf(lerpf(deck_y, end_h, ramp_t), float(_terrain_fn.call(x, z)))
 	return float(_terrain_fn.call(x, z))
 
 func update_on_foot(delta: float, move_dir: Vector3, sprinting: bool, lock_movement: bool) -> void:
@@ -279,15 +300,14 @@ func update_on_boat(delta: float, seat_world_pos: Vector3, boat_yaw: float) -> v
 		rod_cast_anim = maxf(0.0, rod_cast_anim - delta * 3.0)
 
 func _can_stand_at(x: float, z: float) -> bool:
-	# Playable canyon camp bounds
-	if x < -1.0 or x > 18.5 or z < -13.5 or z > 13.5:
-		return false
-	# Walkable either on the pier OR on dry land (y >= 0.22)
+	# Walkable either on the pier OR on dry land inside camp bounds (y >= 0.22)
 	if not _is_on_pier(x, z):
+		if x < -1.0 or x > 22.0 or z < -16.0 or z > 16.0:
+			return false
 		var h: float = float(_terrain_fn.call(x, z))
 		if h < 0.22 or h > 3.6:
 			return false
-	# Prevent walking straight off the side of the pier into deep water
+	# Collision checks (circles, AABBs, or OBBs extracted from scene CollisionShape3Ds)
 	var player_r: float = 0.34
 	for col in _colliders:
 		var c: Dictionary = col
@@ -304,5 +324,12 @@ func _can_stand_at(x: float, z: float) -> bool:
 			var hx: float = float(c["hx"]) + player_r
 			var hz: float = float(c["hz"]) + player_r
 			if absf(x - cx) < hx and absf(z - cz) < hz:
+				return false
+		elif t == "obb":
+			var dx: float = x - float(c["x"])
+			var dz: float = z - float(c["z"])
+			var local_x: float = dx * float(c["rx"]) + dz * float(c["rz"])
+			var local_z: float = dx * float(c["fx"]) + dz * float(c["fz"])
+			if absf(local_x) < float(c["hx"]) + player_r and absf(local_z) < float(c["hz"]) + player_r:
 				return false
 	return true

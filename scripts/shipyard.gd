@@ -1,3 +1,4 @@
+@tool
 extends Node3D
 class_name CanyonShipyard
 
@@ -63,7 +64,13 @@ func set_phase_lighting(phase_idx: int) -> void:
 	if _lantern_light != null:
 		_lantern_light.light_energy = k
 
+func get_interact_world_pos() -> Vector3:
+	var m: Marker3D = get_node_or_null("InteractAnchor") as Marker3D
+	return m.global_position if m != null else global_position
+
 func _process(delta: float) -> void:
+	if Engine.is_editor_hint():
+		return
 	var t: float = Time.get_ticks_msec() * 0.001
 	if _gear_spin != null:
 		_gear_spin.rotation.z += delta * 0.55
@@ -122,6 +129,12 @@ func _add_cyl(parent: Node3D, p: Vector3, rt: float, rb: float, h: float, segs: 
 	return mi
 
 func _build_shipyard() -> void:
+	var old_vis: Node = get_node_or_null("ShipyardVisuals")
+	if old_vis != null:
+		remove_child(old_vis)
+		old_vis.free()
+	_mats.clear()
+	_glow_mats.clear()
 	var vis: Node3D = Node3D.new()
 	vis.name = "ShipyardVisuals"
 	add_child(vis)

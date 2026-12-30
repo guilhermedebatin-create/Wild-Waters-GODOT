@@ -1,3 +1,4 @@
+@tool
 extends Node3D
 
 # Cena Piloto PC (Godot 4.8 Forward+) — Wild Waters • Filgaia
@@ -20,6 +21,15 @@ const BaitShopScript := preload("res://scripts/bait_shop.gd")
 const BaitShopScene := preload("res://scenes/props/BaitShop.tscn")
 const PierScript := preload("res://scripts/pier.gd")
 const PierScene := preload("res://scenes/props/Pier.tscn")
+const ArkScript := preload("res://scripts/ark_sanctuary.gd")
+const VesperScript := preload("res://scripts/vesper_post.gd")
+const BestiaryScript := preload("res://scripts/bestiary_stand.gd")
+const WindmillScript := preload("res://scripts/windmill.gd")
+const ShipyardScript := preload("res://scripts/shipyard.gd")
+const CampfireScript := preload("res://scripts/campfire_spot.gd")
+const CampfireScene := preload("res://scenes/props/Campfire.tscn")
+const PathLanternScript := preload("res://scripts/path_lantern.gd")
+const PathLanternScene := preload("res://scenes/props/PathLantern.tscn")
 
 @export_group("Aquarela (Wild Arms 3)")
 @export_range(0.0, 0.6, 0.01) var watercolor_wash_strength: float = 0.24
@@ -44,6 +54,7 @@ var _tex_stone: Texture2D
 var _tex_awning: Texture2D
 var _tex_ruin: Texture2D
 
+var _build_backdrop_container: Node3D
 var _cam: Camera3D
 var _outline_quad: MeshInstance3D
 var _sun: DirectionalLight3D
@@ -63,6 +74,12 @@ var _lake_props: WorldLakeProps
 var _player_house: PlayerHouseScript
 var _bait_shop: BaitShopScript
 var _pier: PierScript
+var _ark_node: ArkScript
+var _vesper_node: VesperScript
+var _bestiary_node: BestiaryScript
+var _windmill_node: WindmillScript
+var _shipyard_node: ShipyardScript
+var _campfire_node: CampfireScript
 
 var _campfire_light: OmniLight3D
 var _pier_lantern_light: OmniLight3D
@@ -126,6 +143,11 @@ const CAMERA_PRESETS := [
 ]
 
 func _ready() -> void:
+	var old_backdrop: Node = get_node_or_null("_EditorRuntimeBackdrop")
+	if old_backdrop != null:
+		remove_child(old_backdrop)
+		old_backdrop.free()
+
 	_toon_shader = load(TOON_SHADER_PATH) as Shader
 	_water_shader = load(WATER_SHADER_PATH) as Shader
 	_outline_shader = load(OUTLINE_SHADER_PATH) as Shader
@@ -143,6 +165,18 @@ func _ready() -> void:
 	_tex_awning = load("res://assets/textures/wa_canvas_awning.png") as Texture2D
 	_tex_ruin = load("res://assets/textures/wa_ruin_stone.png") as Texture2D
 
+	if Engine.is_editor_hint():
+		var ed_root := Node3D.new()
+		ed_root.name = "_EditorRuntimeBackdrop"
+		add_child(ed_root)
+		_build_backdrop_container = ed_root
+		_setup_environment_and_sun()
+		_build_terrain_and_lakebed()
+		_build_water_surface()
+		_build_canyon_cliffs_and_ruins()
+		return
+
+	_build_backdrop_container = self
 	_setup_environment_and_sun()
 	_setup_camera_and_outline()
 	_build_terrain_and_lakebed()
@@ -191,7 +225,7 @@ func _setup_environment_and_sun() -> void:
 	env.fog_density = 0.0042
 	env.fog_aerial_perspective = 0.32
 	_world_env.environment = env
-	add_child(_world_env)
+	_build_backdrop_container.add_child(_world_env)
 
 	_sun = DirectionalLight3D.new()
 	_sun.shadow_enabled = true
@@ -204,7 +238,7 @@ func _setup_environment_and_sun() -> void:
 	_sun.light_energy = 1.05
 	_sun.light_color = Color(1.0, 0.92, 0.78)
 	_sun.rotation_degrees = Vector3(-58.0, 144.0, 0.0)
-	add_child(_sun)
+	_build_backdrop_container.add_child(_sun)
 
 func _setup_camera_and_outline() -> void:
 	_cam = Camera3D.new()
@@ -364,7 +398,7 @@ func _build_terrain_and_lakebed() -> void:
 		terrain_mat.set_shader_parameter("secondary_tex", _tex_lakebed)
 		terrain_mat.set_shader_parameter("use_terrain_blend", true)
 	mi.material_override = terrain_mat
-	add_child(mi)
+	_build_backdrop_container.add_child(mi)
 
 func _build_water_surface() -> void:
 	var pm := PlaneMesh.new()
@@ -381,7 +415,7 @@ func _build_water_surface() -> void:
 	water.position = Vector3(-12.0, 0.08, 0.0)
 	water.material_override = _water_mat
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(water)
+	_build_backdrop_container.add_child(water)
 
 func _add_tapered_prism(st: SurfaceTool, center: Vector3, bot_r: float, top_r: float, height: float, sides: int, bot_col: Color, top_col: Color, yaw := 0.0) -> void:
 	var half_h := height * 0.5
@@ -484,13 +518,13 @@ func _build_canyon_cliffs_and_ruins() -> void:
 	cliffs.name = "CanyonButtes"
 	cliffs.mesh = st.commit()
 	cliffs.material_override = _make_toon_mat(Color.WHITE, Color(0.34, 0.27, 0.50), 0.14, 0.0, true)
-	add_child(cliffs)
+	_build_backdrop_container.add_child(cliffs)
 
 	# Pilar ancestral parcialmente submerso com runa turquesa (espuma + profundidade ao redor!)
 	var ruin_root := Node3D.new()
 	ruin_root.name = "AncientLagoonPillar"
 	ruin_root.position = Vector3(-4.4, _terrain_height(-4.4, 0.2), 0.2)
-	add_child(ruin_root)
+	_build_backdrop_container.add_child(ruin_root)
 
 	var p_st := SurfaceTool.new()
 	p_st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -539,17 +573,22 @@ func _add_box_beveled(parent: Node3D, pos: Vector3, size: Vector3, col: Color, r
 	return mi
 
 func _spawn_pier_scene() -> void:
-	var inst: Node = PierScene.instantiate()
-	_pier = inst as PierScript
-	if _pier == null:
-		return
-	_pier.configure_shared_resources(_toon_shader, _wc_paper_tex, _wc_wash_tex, _tex_wood)
-	_pier.watercolor_wash_strength = watercolor_wash_strength
-	_pier.watercolor_paper_strength = watercolor_paper_strength
-	_pier.pigment_edge_strength = pigment_edge_strength
-	_pier.hatch_strength = hatch_strength
-	_pier.position = Vector3(0.0, 0.0, 3.5)
-	add_child(_pier)
+	var existing: Node = get_node_or_null("CampBuildings/Pier")
+	if existing is PierScript:
+		_pier = existing as PierScript
+		_pier.set_watercolor_params(watercolor_wash_strength, watercolor_paper_strength, pigment_edge_strength, hatch_strength)
+	else:
+		var inst: Node = PierScene.instantiate()
+		_pier = inst as PierScript
+		if _pier == null:
+			return
+		_pier.configure_shared_resources(_toon_shader, _wc_paper_tex, _wc_wash_tex, _tex_wood)
+		_pier.watercolor_wash_strength = watercolor_wash_strength
+		_pier.watercolor_paper_strength = watercolor_paper_strength
+		_pier.pigment_edge_strength = pigment_edge_strength
+		_pier.hatch_strength = hatch_strength
+		_pier.position = Vector3(0.0, 0.0, 3.5)
+		add_child(_pier)
 	_pier_lantern_light = _pier.get_lantern_light()
 
 func _add_capsule_part(parent: Node3D, pos: Vector3, r: float, h: float, col: Color, rot_deg := Vector3.ZERO) -> void:
@@ -639,132 +678,88 @@ func _build_pier_angler() -> void:
 	hero.add_child(rod)
 
 func _spawn_bait_shop_scene() -> void:
-	var inst: Node = BaitShopScene.instantiate()
-	_bait_shop = inst as BaitShopScript
-	if _bait_shop == null:
-		return
-	_bait_shop.configure_shared_resources(_toon_shader, _wc_paper_tex, _wc_wash_tex, _tex_wood, _tex_shingles, _tex_stone, _tex_awning)
-	_bait_shop.watercolor_wash_strength = watercolor_wash_strength
-	_bait_shop.watercolor_paper_strength = watercolor_paper_strength
-	_bait_shop.pigment_edge_strength = pigment_edge_strength
-	_bait_shop.hatch_strength = hatch_strength
-	_bait_shop.position = Vector3(9.8, _terrain_height(9.8, -3.2), -3.2)
-	add_child(_bait_shop)
+	var existing: Node = get_node_or_null("CampBuildings/BaitShop")
+	if existing is BaitShopScript:
+		_bait_shop = existing as BaitShopScript
+		_bait_shop.set_watercolor_params(watercolor_wash_strength, watercolor_paper_strength, pigment_edge_strength, hatch_strength)
+	else:
+		var inst: Node = BaitShopScene.instantiate()
+		_bait_shop = inst as BaitShopScript
+		if _bait_shop == null:
+			return
+		_bait_shop.configure_shared_resources(_toon_shader, _wc_paper_tex, _wc_wash_tex, _tex_wood, _tex_shingles, _tex_stone, _tex_awning)
+		_bait_shop.watercolor_wash_strength = watercolor_wash_strength
+		_bait_shop.watercolor_paper_strength = watercolor_paper_strength
+		_bait_shop.pigment_edge_strength = pigment_edge_strength
+		_bait_shop.hatch_strength = hatch_strength
+		_bait_shop.position = Vector3(9.8, _terrain_height(9.8, -3.2), -3.2)
+		add_child(_bait_shop)
 	_shop_lantern_light = _bait_shop.get_lantern_light()
 
 func _spawn_player_house_scene() -> void:
-	var inst: Node = PlayerHouseScene.instantiate()
-	_player_house = inst as PlayerHouseScript
-	if _player_house == null:
-		return
-	_player_house.configure_shared_resources(_toon_shader, _wc_paper_tex, _wc_wash_tex, _tex_wood, _tex_shingles, _tex_stone)
-	_player_house.watercolor_wash_strength = watercolor_wash_strength
-	_player_house.watercolor_paper_strength = watercolor_paper_strength
-	_player_house.pigment_edge_strength = pigment_edge_strength
-	var hy: float = _terrain_height(11.6, 5.4)
-	_player_house.position = Vector3(11.6, hy, 5.4)
-	_player_house.rotation_degrees.y = -62.0
-	add_child(_player_house)
+	var existing: Node = get_node_or_null("CampBuildings/PlayerHouse")
+	if existing is PlayerHouseScript:
+		_player_house = existing as PlayerHouseScript
+		_player_house.set_watercolor_params(watercolor_wash_strength, watercolor_paper_strength, pigment_edge_strength)
+	else:
+		var inst: Node = PlayerHouseScene.instantiate()
+		_player_house = inst as PlayerHouseScript
+		if _player_house == null:
+			return
+		_player_house.configure_shared_resources(_toon_shader, _wc_paper_tex, _wc_wash_tex, _tex_wood, _tex_shingles, _tex_stone)
+		_player_house.watercolor_wash_strength = watercolor_wash_strength
+		_player_house.watercolor_paper_strength = watercolor_paper_strength
+		_player_house.pigment_edge_strength = pigment_edge_strength
+		var hy: float = _terrain_height(11.6, 5.4)
+		_player_house.position = Vector3(11.6, hy, 5.4)
+		_player_house.rotation_degrees.y = -62.0
+		add_child(_player_house)
 	_house_lantern_light = _player_house.get_lantern_light()
 
 func _build_campfire_spot() -> void:
-	var camp := Node3D.new()
-	camp.name = "FrontierCampfire"
-	var cy := _terrain_height(7.8, 4.2)
-	camp.position = Vector3(7.8, cy, 4.2)
-	add_child(camp)
-
-	var ring_st := SurfaceTool.new()
-	ring_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in range(9):
-		var a := (TAU * float(i)) / 9.0
-		_add_tapered_prism(ring_st, Vector3(cos(a) * 0.62, 0.12, sin(a) * 0.62), 0.22, 0.16, 0.24, 6, Color(0.45, 0.42, 0.44), Color(0.62, 0.58, 0.58), a)
-	ring_st.generate_normals()
-	var stones := MeshInstance3D.new()
-	stones.mesh = ring_st.commit()
-	stones.material_override = _make_toon_mat(Color(0.56, 0.50, 0.48), Color(0.32, 0.28, 0.48), 0.18, 0.0, false, 3)
-	camp.add_child(stones)
-
-	# Toras cruzadas de lenha queimada
-	for i in range(3):
-		var ang_l: float = float(i) * 58.0 + 15.0
-		_add_box_beveled(camp, Vector3(0.0, 0.11, 0.0), Vector3(0.76, 0.10, 0.12), Color(0.34, 0.21, 0.14), Vector3(12.0, ang_l, 0.0), Color(0.28, 0.22, 0.36), 1)
-
-	var fire_mat := StandardMaterial3D.new()
-	fire_mat.albedo_color = Color(1.0, 0.52, 0.14)
-	fire_mat.emission_enabled = true
-	fire_mat.emission = Color(1.0, 0.44, 0.08)
-	fire_mat.emission_energy_multiplier = 2.6
-	var cone := CylinderMesh.new()
-	cone.top_radius = 0.02
-	cone.bottom_radius = 0.28
-	cone.height = 0.56
-	var flame := MeshInstance3D.new()
-	flame.mesh = cone
-	flame.position = Vector3(0.0, 0.34, 0.0)
-	flame.material_override = fire_mat
-	camp.add_child(flame)
-
-	var core_mat := StandardMaterial3D.new()
-	core_mat.albedo_color = Color(1.0, 0.88, 0.40)
-	core_mat.emission_enabled = true
-	core_mat.emission = Color(1.0, 0.84, 0.34)
-	core_mat.emission_energy_multiplier = 3.1
-	var core_cone := CylinderMesh.new()
-	core_cone.top_radius = 0.01
-	core_cone.bottom_radius = 0.14
-	core_cone.height = 0.34
-	var core := MeshInstance3D.new()
-	core.mesh = core_cone
-	core.position = Vector3(0.0, 0.26, 0.0)
-	core.material_override = core_mat
-	camp.add_child(core)
-
-	_campfire_light = OmniLight3D.new()
-	_campfire_light.position = Vector3(0.0, 0.65, 0.0)
-	_campfire_light.light_color = Color(1.0, 0.62, 0.24)
-	_campfire_light.light_energy = 2.0
-	_campfire_light.omni_range = 8.0
-	camp.add_child(_campfire_light)
+	var existing: Node = get_node_or_null("CampAssets/Campfire")
+	if existing is CampfireScript:
+		_campfire_node = existing as CampfireScript
+		_campfire_node.set_watercolor_params(watercolor_wash_strength, watercolor_paper_strength, pigment_edge_strength, hatch_strength)
+	else:
+		var inst: Node = CampfireScene.instantiate()
+		_campfire_node = inst as CampfireScript
+		if _campfire_node != null:
+			_campfire_node.position = Vector3(7.8, _terrain_height(7.8, 4.2), 4.2)
+			add_child(_campfire_node)
+	if _campfire_node != null:
+		_campfire_light = _campfire_node.get_lantern_light()
 
 func _build_path_lanterns() -> void:
+	_path_lantern_lights.clear()
+	var assets_group: Node = get_node_or_null("CampAssets")
+	if assets_group != null:
+		for child in assets_group.get_children():
+			if child is PathLanternScript:
+				var lan := child as PathLanternScript
+				lan.set_watercolor_params(watercolor_wash_strength, watercolor_paper_strength, pigment_edge_strength, hatch_strength)
+				var ol: OmniLight3D = lan.get_lantern_light()
+				if ol != null:
+					_path_lantern_lights.append(ol)
+	if not _path_lantern_lights.is_empty():
+		return
+
 	var coords: Array = [
 		Vector2(6.2, 2.1),
 		Vector2(8.8, -0.8),
 		Vector2(9.6, 4.8),
 		Vector2(13.2, 1.8),
 	]
-	var lan_mat := StandardMaterial3D.new()
-	lan_mat.albedo_color = Color(1.0, 0.84, 0.42)
-	lan_mat.emission_enabled = true
-	lan_mat.emission = Color(1.0, 0.72, 0.28)
-	lan_mat.emission_energy_multiplier = 2.0
 	for i in range(coords.size()):
 		var pt: Vector2 = coords[i]
-		var gy: float = _terrain_height(pt.x, pt.y)
-		var post := Node3D.new()
-		post.name = "PathLantern_%d" % i
-		post.position = Vector3(pt.x, gy, pt.y)
-		add_child(post)
-		_add_box_beveled(post, Vector3(0.0, 0.90, 0.0), Vector3(0.11, 1.80, 0.11), Color(0.42, 0.26, 0.16), Vector3.ZERO, Color(0.34, 0.30, 0.54), 1)
-		_add_box_beveled(post, Vector3(0.16, 1.74, 0.0), Vector3(0.42, 0.08, 0.08), Color(0.42, 0.26, 0.16), Vector3.ZERO, Color(0.34, 0.30, 0.54), 1)
-		var l_m := CylinderMesh.new()
-		l_m.top_radius = 0.08
-		l_m.bottom_radius = 0.10
-		l_m.height = 0.20
-		l_m.radial_segments = 8
-		var l_mi := MeshInstance3D.new()
-		l_mi.mesh = l_m
-		l_mi.position = Vector3(0.32, 1.56, 0.0)
-		l_mi.material_override = lan_mat
-		post.add_child(l_mi)
-		var ol := OmniLight3D.new()
-		ol.position = Vector3(0.32, 1.56, 0.0)
-		ol.light_color = Color(1.0, 0.78, 0.38)
-		ol.omni_range = 6.0
-		ol.light_energy = 0.3
-		post.add_child(ol)
-		_path_lantern_lights.append(ol)
+		var lan := PathLanternScene.instantiate() as PathLanternScript
+		if lan != null:
+			lan.name = "PathLantern_%d" % i
+			lan.position = Vector3(pt.x, _terrain_height(pt.x, pt.y), pt.y)
+			add_child(lan)
+			var ol: OmniLight3D = lan.get_lantern_light()
+			if ol != null:
+				_path_lantern_lights.append(ol)
 
 func _build_starter_boat() -> void:
 	# Barco artesanal com casco curvo (proa afilada, popa larga, bancos e lampião) — zero caixas!
@@ -886,8 +881,31 @@ func _spawn_glb_item(file_name: String, pos: Vector3, scale_v: float, yaw_deg: f
 		var is_foliage: bool = ("Grass" in file_name) or ("Bush" in file_name) or ("Plant" in file_name) or ("Cactus" in file_name)
 		_apply_toon_recursive(inst, wind_amp, is_foliage)
 
+func _style_nature_container(node: Node, nature_root: Node) -> void:
+	if node != nature_root and node is Node3D and (node.scene_file_path != "" or node is MeshInstance3D):
+		var label: String = (node.scene_file_path + " " + node.name).to_lower()
+		var is_foliage: bool = ("grass" in label) or ("bush" in label) or ("plant" in label) or ("cactus" in label)
+		var wind_amp: float = 0.0
+		if "grass" in label:
+			wind_amp = 0.065
+		elif "bush" in label:
+			wind_amp = 0.045
+		elif "plant" in label:
+			wind_amp = 0.04
+		elif "cactusflowers" in label:
+			wind_amp = 0.02
+		_apply_toon_recursive(node, wind_amp, is_foliage)
+		return
+	for child in node.get_children():
+		_style_nature_container(child, nature_root)
+
 func _spawn_glb_nature() -> void:
-	# Rochas reais (.glb) nas margens, bases dos paredões E submersas sob a água cristalina
+	var nature_root: Node = get_node_or_null("NatureAssets")
+	if nature_root != null:
+		_style_nature_container(nature_root, nature_root)
+		return
+
+	# Fallback caso NatureAssets não exista na cena
 	var rocks := [
 		{ "f": "Rock_1.glb", "x": 3.4,  "z": -1.8,  "s": 0.95, "y": 24.0 },
 		{ "f": "Rock_3.glb", "x": 2.9,  "z": 6.4,   "s": 1.10, "y": 110.0 },
@@ -896,7 +914,6 @@ func _spawn_glb_nature() -> void:
 		{ "f": "Rock_6.glb", "x": -5.6, "z": 2.8,   "s": 1.15, "y": 15.0 },
 		{ "f": "Rock_2.glb", "x": 7.6,  "z": -7.8,  "s": 1.35, "y": 80.0 },
 		{ "f": "Rock_7.glb", "x": 13.8, "z": -6.0,  "s": 1.20, "y": 140.0 },
-		# Aglomerados de rochas menores nas bases dos paredões de arenito
 		{ "f": "Rock_2.glb", "x": 17.5, "z": -13.2, "s": 2.15, "y": 32.0 },
 		{ "f": "Rock_5.glb", "x": 18.8, "z": -10.4, "s": 1.75, "y": 120.0 },
 		{ "f": "Rock_3.glb", "x": 18.4, "z": 10.6,  "s": 2.10, "y": 75.0 },
@@ -907,7 +924,6 @@ func _spawn_glb_nature() -> void:
 	for r in rocks:
 		_spawn_glb_item(r.f, Vector3(r.x, _terrain_height(r.x, r.z), r.z), r.s, r.y, 0.0, -0.10)
 
-	# Cactos, suculentas e arbustos com espaçamento limpo ao redor dos pontos de interesse
 	var plants := [
 		{ "f": "Cactus_1.glb", "x": 3.8,  "z": -6.4, "s": 1.10, "y": 18.0, "w": 0.0 },
 		{ "f": "Cactus_3.glb", "x": 16.5, "z": 1.8,  "s": 1.15, "y": 95.0, "w": 0.0 },
@@ -921,6 +937,37 @@ func _spawn_glb_nature() -> void:
 	]
 	for p in plants:
 		_spawn_glb_item(p.f, Vector3(p.x, _terrain_height(p.x, p.z), p.z), p.s, p.y, p.w, -0.03)
+
+func _collect_colliders_recursive(node: Node, out_cols: Array) -> void:
+	if node is CollisionShape3D:
+		var cs := node as CollisionShape3D
+		if not cs.disabled and cs.shape != null:
+			var gp: Vector3 = cs.global_position
+			var gb: Basis = cs.global_basis
+			if cs.shape is CylinderShape3D:
+				var cyl := cs.shape as CylinderShape3D
+				var s_rad: float = maxf(gb.x.length(), gb.z.length())
+				out_cols.append({"type": "circle", "x": gp.x, "z": gp.z, "r": cyl.radius * s_rad})
+			elif cs.shape is BoxShape3D:
+				var bx := cs.shape as BoxShape3D
+				var rx_v := Vector2(gb.x.x, gb.x.z)
+				var fz_v := Vector2(gb.z.x, gb.z.z)
+				var sx: float = rx_v.length()
+				var sz: float = fz_v.length()
+				if sx > 0.001 and sz > 0.001:
+					out_cols.append({
+						"type": "obb",
+						"x": gp.x,
+						"z": gp.z,
+						"hx": bx.size.x * 0.5 * sx,
+						"hz": bx.size.z * 0.5 * sz,
+						"rx": rx_v.x / sx,
+						"rz": rx_v.y / sx,
+						"fx": fz_v.x / sz,
+						"fz": fz_v.y / sz,
+					})
+	for child in node.get_children():
+		_collect_colliders_recursive(child, out_cols)
 
 func _load_audio_opt(file_name: String) -> AudioStream:
 	var path: String = "res://assets/audio/%s" % file_name
@@ -944,9 +991,16 @@ func _setup_gameplay_systems() -> void:
 	var terrain_cb: Callable = Callable(self, "_terrain_height")
 	var wave_cb: Callable = Callable(self, "_sample_wave_height")
 
+	_ark_node = get_node_or_null("CampBuildings/Ark") as ArkScript
+	_vesper_node = get_node_or_null("CampBuildings/Vesper") as VesperScript
+	_bestiary_node = get_node_or_null("CampBuildings/Bestiary") as BestiaryScript
+	_windmill_node = get_node_or_null("CampBuildings/Windmill") as WindmillScript
+	_shipyard_node = get_node_or_null("CampBuildings/Shipyard") as ShipyardScript
+
 	_camp = CampLandmarksScript.new() as CampLandmarks
 	_camp.name = "CampLandmarks"
 	add_child(_camp)
+	_camp.bind_existing(_ark_node, _vesper_node, _bestiary_node, _windmill_node, _shipyard_node)
 	_camp.setup(_toon_shader, terrain_cb, _tex_wood, _tex_stone, _tex_shingles, _tex_awning, _tex_ruin, _wc_paper_tex, _wc_wash_tex)
 	_camp.set_watercolor_params(watercolor_wash_strength, watercolor_paper_strength, pigment_edge_strength, hatch_strength)
 
@@ -954,25 +1008,31 @@ func _setup_gameplay_systems() -> void:
 	_player.name = "PlayableAngler"
 	add_child(_player)
 	_player.setup(terrain_cb, _toon_shader)
-	_player.pos = Vector3(5.6, _terrain_height(5.6, 3.5), 3.5)
+	_player.set_pier_node(_pier)
+	var start_world: Vector3 = _pier.to_global(Vector3(5.6, 0.0, 0.0)) if _pier != null else Vector3(5.6, 0.0, 3.5)
+	_player.pos = Vector3(start_world.x, _terrain_height(start_world.x, start_world.z), start_world.z)
 	_player.yaw = -PI * 0.5
 	_player.position = _player.pos
 	_player.rotation.y = _player.yaw
 	_player.step_sfx_requested.connect(_on_player_step)
 
-	var colliders: Array = [
-		{"type": "circle", "x": 9.8, "z": -3.3, "r": 2.15}, # Bait Shop
-		{"type": "circle", "x": 11.9, "z": 5.4, "r": 2.35}, # House Cabin
-		{"type": "circle", "x": 12.6, "z": 5.8, "r": 1.85}, # House Rear
-		{"type": "circle", "x": 7.8, "z": 4.2, "r": 1.05},  # Campfire
-		{"type": "circle", "x": -0.02, "z": 2.45, "r": 0.25}, # Pier Lantern Post
-		{"type": "circle", "x": 6.2, "z": 2.1, "r": 0.22}, # Path Lanterns
-		{"type": "circle", "x": 8.8, "z": -0.8, "r": 0.22},
-		{"type": "circle", "x": 9.6, "z": 4.8, "r": 0.22},
-		{"type": "circle", "x": 13.2, "z": 1.8, "r": 0.22},
-	]
-	for cc in _camp.get_colliders():
-		colliders.append(cc)
+	var colliders: Array = []
+	var buildings_group: Node = get_node_or_null("CampBuildings")
+	var assets_group: Node = get_node_or_null("CampAssets")
+	if buildings_group != null:
+		_collect_colliders_recursive(buildings_group, colliders)
+	if assets_group != null:
+		_collect_colliders_recursive(assets_group, colliders)
+	if colliders.is_empty():
+		colliders = [
+			{"type": "circle", "x": 9.8, "z": -3.3, "r": 2.15},
+			{"type": "circle", "x": 11.9, "z": 5.4, "r": 2.35},
+			{"type": "circle", "x": 12.6, "z": 5.8, "r": 1.85},
+			{"type": "circle", "x": 7.8, "z": 4.2, "r": 1.05},
+			{"type": "circle", "x": -0.02, "z": 2.45, "r": 0.25},
+		]
+		for cc in _camp.get_colliders():
+			colliders.append(cc)
 	_player.set_colliders(colliders)
 
 	_lake_props = WorldLakePropsScript.new() as WorldLakeProps
@@ -1474,23 +1534,30 @@ func _get_context_action() -> Dictionary:
 				return {"action": "WATERFALL_LOCKED", "label": "Cachoeira Norte — Requer Barco Turbo (2 Turbinas) no Estaleiro"}
 			if Vector2(_player.pos.x - WorldLakeProps.SOUTH_PORTAL_POS.x, _player.pos.z - WorldLakeProps.SOUTH_PORTAL_POS.z).length() < 4.4:
 				return {"action": "SOUTH_PORTAL", "label": "[E] Portal Sul — Passagem para Área 1.1 (Santuário do Sino)"}
-		var d_pier: float = Vector2(_player.pos.x - 1.2, _player.pos.z - 3.5).length()
+		var pier_bp: Vector3 = _pier.get_board_world_pos() if _pier != null else Vector3(1.2, 0.6, 3.5)
+		var d_pier: float = Vector2(_player.pos.x - pier_bp.x, _player.pos.z - pier_bp.z).length()
 		if d_pier < 4.8:
 			return {"action": "DISEMBARK", "label": "[E] Desembarcar no Píer   |   [Q] Vara   |   WASD: Navegar"}
 		return {"action": "", "label": "[Q] Vara   |   [B] Trocar Barco   |   WASD: Navegar no Lago"}
 	if _player.pos.distance_to(_boat_ctrl.pos) < 3.9:
 		return {"action": "BOARD", "label": "[E] Embarcar no Barco   |   [Q] Pescar do Píer"}
-	if Vector2(_player.pos.x - 9.4, _player.pos.z - (-2.6)).length() < 3.5:
+	var shop_p: Vector3 = _bait_shop.get_interact_world_pos() if _bait_shop != null else Vector3(9.4, 1.3, -2.6)
+	if Vector2(_player.pos.x - shop_p.x, _player.pos.z - shop_p.z).length() < 3.2:
 		return {"action": "SHOP", "label": "[E] Loja de Iscas (Vender Peixes & Recordes)"}
-	if Vector2(_player.pos.x - 9.8, _player.pos.z - 6.2).length() < 3.3:
+	var house_p: Vector3 = _player_house.get_interact_world_pos() if _player_house != null else Vector3(9.8, 1.3, 6.2)
+	if Vector2(_player.pos.x - house_p.x, _player.pos.z - house_p.z).length() < 3.1:
 		return {"action": "REST", "label": "[E] Descansar na Casa (Mudar Dia / Tarde / Noite)"}
-	if Vector2(_player.pos.x - CampLandmarks.ARK_POS.x, _player.pos.z - CampLandmarks.ARK_POS.z).length() < 3.1:
+	var ark_p: Vector3 = _ark_node.get_interact_world_pos() if _ark_node != null else CampLandmarks.ARK_POS
+	if Vector2(_player.pos.x - ark_p.x, _player.pos.z - ark_p.z).length() < 2.8:
 		return {"action": "ARK", "label": "[E] Falar com ARK (Golem de Missões)"}
-	if Vector2(_player.pos.x - CampLandmarks.VESPER_POS.x, _player.pos.z - CampLandmarks.VESPER_POS.z).length() < 2.9:
+	var vesp_p: Vector3 = _vesper_node.get_interact_world_pos() if _vesper_node != null else CampLandmarks.VESPER_POS
+	if Vector2(_player.pos.x - vesp_p.x, _player.pos.z - vesp_p.z).length() < 2.7:
 		return {"action": "VESPER", "label": "[E] Falar com Vesper (Cartógrafo)"}
-	if Vector2(_player.pos.x - CampLandmarks.BESTIARY_POS.x, _player.pos.z - CampLandmarks.BESTIARY_POS.z).length() < 2.8:
+	var best_p: Vector3 = _bestiary_node.get_interact_world_pos() if _bestiary_node != null else CampLandmarks.BESTIARY_POS
+	if Vector2(_player.pos.x - best_p.x, _player.pos.z - best_p.z).length() < 2.6:
 		return {"action": "BESTIARY", "label": "[E] Consultar Estante do Bestiário"}
-	if Vector2(_player.pos.x - CampLandmarks.SHIPYARD_POS.x, _player.pos.z - CampLandmarks.SHIPYARD_POS.z).length() < 3.1:
+	var yard_p: Vector3 = _shipyard_node.get_interact_world_pos() if _shipyard_node != null else CampLandmarks.SHIPYARD_POS
+	if Vector2(_player.pos.x - yard_p.x, _player.pos.z - yard_p.z).length() < 2.9:
 		return {"action": "SHIPYARD", "label": "[E] Estaleiro (Construir / Equipar Barco Turbo)"}
 	return {"action": "", "label": ""}
 
@@ -1705,7 +1772,8 @@ func _handle_interact_key() -> void:
 		_toast_timer = 3.2
 	elif act == "DISEMBARK":
 		_player.is_on_boat = false
-		_player.pos = Vector3(1.8, 0.60, 3.5)
+		var deck_world: Vector3 = _pier.to_global(Vector3(1.8, 0.60, 0.0)) if _pier != null else Vector3(1.8, 0.60, 3.5)
+		_player.pos = deck_world
 		_player.position = _player.pos
 		_toast_text = "Desembarcou no píer!"
 		_toast_timer = 2.2
@@ -1799,6 +1867,8 @@ func _face_player_to_aim() -> void:
 		_player.rotation.y = _player.yaw
 
 func _unhandled_input(event: InputEvent) -> void:
+	if Engine.is_editor_hint():
+		return
 	var modal_open: bool = _shop_modal_open or _info_modal_open
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
@@ -1921,6 +1991,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_apply_camera_preset(4)
 
 func _process(delta: float) -> void:
+	if Engine.is_editor_hint():
+		return
 	_time_elapsed += delta
 	if _toast_timer > 0.0:
 		_toast_timer = maxf(0.0, _toast_timer - delta)

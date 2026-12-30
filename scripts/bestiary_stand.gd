@@ -1,3 +1,4 @@
+@tool
 extends Node3D
 class_name BestiaryStand
 
@@ -76,7 +77,13 @@ func update_discovered_count(caught_species_count: int) -> void:
 		pm.set_shader_parameter("emissive_color", Color(0.96, 0.78, 0.28) if unlocked else Color.BLACK)
 		pm.set_shader_parameter("emissive_strength", 0.38 if unlocked else 0.0)
 
+func get_interact_world_pos() -> Vector3:
+	var m: Marker3D = get_node_or_null("InteractAnchor") as Marker3D
+	return m.global_position if m != null else global_position
+
 func _process(_delta: float) -> void:
+	if Engine.is_editor_hint():
+		return
 	var t: float = Time.get_ticks_msec() * 0.001
 	for gm in _glow_mats:
 		gm.emission_energy_multiplier = 1.35 + sin(t * 2.8) * 0.25
@@ -118,6 +125,13 @@ func _add_box(parent: Node3D, p: Vector3, sz: Vector3, mat: Material, rot_deg: V
 	return mi
 
 func _build_bestiary() -> void:
+	var old_vis: Node = get_node_or_null("BestiaryVisuals")
+	if old_vis != null:
+		remove_child(old_vis)
+		old_vis.free()
+	_mats.clear()
+	_plaque_mats.clear()
+	_glow_mats.clear()
 	var vis: Node3D = Node3D.new()
 	vis.name = "BestiaryVisuals"
 	add_child(vis)
