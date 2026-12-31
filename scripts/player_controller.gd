@@ -37,6 +37,9 @@ var _visual_time := 0.0
 var _fishing_lean := 0.0
 var _reel_motion := 0.0
 var _reel_phase := 0.0
+var _aim_active := false
+var _aim_yaw := 0.0
+var _cast_charge_pose := 0.0
 var _catch_pose_left := 0.0
 var _catch_pose_duration := 1.05
 var _hook_pose_left := 0.0
@@ -198,9 +201,31 @@ func _build_visual() -> void:
 	_holstered_rod.add_child(holster_shaft)
 	_holstered_rod.visible = not is_fishing_equipped
 
+func update_fishing_aim(target: Vector3, visible: bool, state: int, charge: float, delta: float) -> void:
+	var track := is_fishing_equipped and visible
+	var hold_heading := is_fishing_equipped and state != FishingSystem.State.IDLE
+	if track and not _aim_active:
+		_aim_yaw = rotation.y
+	if track:
+		var direction := target - pos
+		if Vector2(direction.x, direction.z).length_squared() > 0.01:
+			_aim_yaw = rotate_toward(_aim_yaw, atan2(direction.x, direction.z), turn_response * delta)
+	_aim_active = track or (hold_heading and _aim_active)
+	if _aim_active:
+		yaw = _aim_yaw
+		rotation.y = yaw
+	var desired_charge := charge if state == FishingSystem.State.CHARGING else 0.0
+	_cast_charge_pose = lerpf(_cast_charge_pose, desired_charge, 1.0 - exp(-10.0 * delta))
+	if _model != null:
+		_model.cast_charge = _cast_charge_pose
+
 func _sync_rod_to_hand() -> void:
 	if is_fishing_equipped and _model != null and rod_pivot != null:
 		rod_pivot.position = to_local(_model.get_rod_grip_world())
+		if _flexible_rod != null:
+			_flexible_rod.update_reel(_reel_phase)
+			if _model.is_supporting_rod():
+				_model.reach_rod_support(_flexible_rod.support_point(_reel_motion, _reel_phase))
 
 func _pier_local_xz(x: float, z: float) -> Vector2:
 	if _pier_node != null and is_instance_valid(_pier_node):
@@ -283,9 +308,12 @@ func _update_visual(delta: float, distance: float, sprinting: bool) -> void:
 		state = "sit"
 	_fishing_lean = lerpf(_fishing_lean, rod_tilt if fishing_battle else 0.0, 1.0 - exp(-10.0 * delta))
 	var pose_lean := _fishing_lean + _rod_kick.y * 0.65
+	_reel_phase = fmod(_reel_phase + delta * 12.0 * _reel_motion, TAU)
 	_reel_motion = lerpf(_reel_motion, 1.0 if fishing_battle and is_reeling_anim else 0.0, 1.0 - exp(-12.0 * delta))
 	if _model != null:
 		var progress := 1.0 - rod_cast_anim if rod_cast_anim > 0.0 else 0.0
+		if _fishing_state == FishingSystem.State.CHARGING:
+			progress = 0.04 + _cast_charge_pose * 0.30
 		if state in ["stand_up", "sit_down", "grab_rod", "stow_rod"]:
 			progress = phase_progress
 		_model.update_pose(state, sprinting, is_on_boat, pose_lean, strength, _catch_pose_duration, progress)
@@ -299,7 +327,7 @@ func _update_visual(delta: float, distance: float, sprinting: bool) -> void:
 		rod_pivot.visible = is_fishing_equipped and _catch_pose_left <= 0.0
 		var cast_lift := sin(rod_cast_anim * PI) if rod_cast_anim > 0.0 else 0.0
 		var follow_through := sin(rod_cast_anim * TAU) * 0.17 if rod_cast_anim > 0.0 else 0.0
-		rod_pivot.rotation.x = -cast_lift * 0.65 + follow_through + sin(_visual_time * 10.0) * 0.08 * _reel_motion
+		rod_pivot.rotation.x = -0.18 - _cast_charge_pose * 0.95 + cast_lift * 0.32 + follow_through + sin(_visual_time * 10.0) * 0.08 * _reel_motion
 		if _fishing_state == FishingSystem.State.LANDING:
 			rod_pivot.rotation.x -= 0.50
 		rod_pivot.rotation.z = -rod_tilt * 0.35 if is_fishing_equipped else 0.0

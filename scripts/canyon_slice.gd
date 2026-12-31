@@ -601,6 +601,7 @@ func _build_starter_boat() -> void:
 	# Barco artesanal WA3 (~35% maior, casco curvo, baú de tralhas, boias, corda, remo articulado, bandeirola & lampião)
 	_boat_pivot = Node3D.new()
 	_boat_pivot.name = "StarterWoodenSkiff"
+	_boat_pivot.scale = Vector3(1.12, 1.0, 1.12)
 	_boat_pivot.position = _boat_base_pos
 	_boat_pivot.rotation.y = _boat_base_yaw
 	add_child(_boat_pivot)
@@ -653,6 +654,32 @@ func _build_starter_boat() -> void:
 			st.set_color(hull_in); st.add_vertex(pts1[j + 1] + Vector3(0.0, 0.04, 0.0))
 			st.set_color(hull_in); st.add_vertex(pts1[j] + Vector3(0.0, 0.04, 0.0))
 
+	st.set_smooth_group(-1)
+	# Fecha as extremidades e a borda entre a face externa e a interna.
+	for s in [sections[0], sections[sections.size() - 1]]:
+		var edge := [
+			Vector3(-s.w, s.gun, s.z), Vector3(-s.bw, s.keel + 0.09, s.z),
+			Vector3(0, s.keel, s.z), Vector3(s.bw, s.keel + 0.09, s.z),
+			Vector3(s.w, s.gun, s.z)
+		]
+		var middle := Vector3(0, (s.gun + s.keel) * 0.5, s.z)
+		for j in range(edge.size()):
+			var a: Vector3 = edge[j]
+			var b: Vector3 = edge[(j + 1) % edge.size()]
+			for point in [middle, a, b, middle, b, a]:
+				st.set_color(hull_out)
+				st.add_vertex(point)
+	for i in range(sections.size() - 1):
+		var a = sections[i]
+		var b = sections[i + 1]
+		for side in [-1.0, 1.0]:
+			var p0 := Vector3(side * a.w, a.gun, a.z)
+			var p1 := Vector3(side * b.w, b.gun, b.z)
+			var q0 := p0 + Vector3.UP * 0.04
+			var q1 := p1 + Vector3.UP * 0.04
+			for point in [p0, p1, q0, q0, p1, q1, q0, p1, p0, q1, p1, q0]:
+				st.set_color(hull_in)
+				st.add_vertex(point)
 	st.generate_normals()
 	var hull := MeshInstance3D.new()
 	hull.mesh = st.commit()
@@ -661,7 +688,7 @@ func _build_starter_boat() -> void:
 
 	# Convés central, castelo de proa, banco de popa e bordas laterais reforçadas
 	_add_box_beveled(_boat_pivot, Vector3(0.0, 0.14, 0.28), Vector3(1.36, 0.08, 1.75), Color(0.76, 0.55, 0.35), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
-	_add_box_beveled(_boat_pivot, Vector3(0.0, 0.34, 1.28), Vector3(1.42, 0.09, 0.44), Color(0.64, 0.40, 0.22), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
+	_add_box_beveled(_boat_pivot, Vector3(0.0, 0.53, 0.50), Vector3(1.42, 0.10, 0.48), Color(0.64, 0.40, 0.22), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
 	_add_box_beveled(_boat_pivot, Vector3(0.0, 0.34, -1.05), Vector3(0.84, 0.08, 0.58), Color(0.64, 0.40, 0.22), Vector3.ZERO, Color(0.38, 0.32, 0.56), 1)
 
 	# Compartimento / baú de pesca com fecho em latão + rolo de corda na proa
@@ -687,10 +714,10 @@ func _build_starter_boat() -> void:
 	# Remo / Leme articulado na popa (animado por BoatController via OarPivot)
 	var oar_piv := Node3D.new()
 	oar_piv.name = "OarPivot"
-	oar_piv.position = Vector3(0.0, 0.34, 1.80)
+	oar_piv.position = Vector3(0.0, 0.43, 1.75)
 	_boat_pivot.add_child(oar_piv)
 	_add_box_beveled(oar_piv, Vector3(0.0, -0.08, 0.32), Vector3(0.07, 0.07, 0.85), Color(0.54, 0.34, 0.20), Vector3(-22.0, 0.0, 0.0), Color(0.36, 0.30, 0.52), 1)
-	_add_box_beveled(oar_piv, Vector3(0.0, -0.26, 0.70), Vector3(0.10, 0.34, 0.28), Color(0.74, 0.28, 0.22), Vector3(-16.0, 0.0, 0.0), Color(0.36, 0.26, 0.50), 1)
+	_add_box_beveled(oar_piv, Vector3(0.0, -0.19, 0.53), Vector3(0.10, 0.34, 0.28), Color(0.74, 0.28, 0.22), Vector3(-16.0, 0.0, 0.0), Color(0.36, 0.26, 0.50), 1)
 
 	# Pequeno mastro de popa com bandeirola WA3 balançando (PennantPivot)
 	var mast_mi := MeshInstance3D.new()
@@ -3306,28 +3333,16 @@ func _open_campfire_modal() -> void:
 		vbtn.pressed.connect(func() -> void: _open_vesper_modal())
 		_info_actions_box.add_child(vbtn)
 
-func _face_player_to_aim() -> void:
-	if _player == null or _fishing == null or not _fishing.is_aim_valid():
-		return
-	var ap: Vector3 = _fishing.get_aim_pos()
-	var d: Vector3 = ap - _player.pos
-	if d.length_squared() > 0.01:
-		_player.yaw = atan2(d.x, d.z)
-		_player.rotation.y = _player.yaw
-
 func _handle_fishing_action(pressed: bool, button: int) -> void:
 	if _player == null or _fishing == null or not _player.is_fishing_equipped or not _player.can_cast_from_boat():
 		return
 	if pressed:
 		if _fishing.current_state == FishingSystem.State.CHARGING:
 			return
-		if _fishing.current_state == FishingSystem.State.IDLE:
-			_face_player_to_aim()
 		_fishing.handle_action_press(_player.rod_tip.global_position)
 		if _fishing.current_state == FishingSystem.State.CHARGING:
 			_cast_button = button
 	elif _fishing.current_state == FishingSystem.State.CHARGING and _cast_button == button:
-		_face_player_to_aim()
 		_fishing.handle_action_release(_player.rod_tip.global_position)
 		if _fishing.current_state == FishingSystem.State.CAST_WINDUP:
 			_player.rod_cast_anim = 1.0
@@ -3614,6 +3629,7 @@ func _process(delta: float) -> void:
 			var tilt_in: float = 0.0
 			if _fishing != null:
 				_fishing.update_aim(_cam, get_viewport().get_mouse_position(), _player.pos, _player.is_fishing_equipped and not modal_open and not _cinematic_active)
+				_player.update_fishing_aim(_fishing.get_aim_pos(), _fishing.is_aim_visible() and not modal_open and not _cinematic_active, _fishing.current_state, _fishing.charge_power, delta)
 				var reel_hold: bool = (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_SPACE)) and not modal_open
 				if in_battle and not modal_open and not _fishing.voltaic_charging:
 					tilt_in = (1.0 if Input.is_key_pressed(KEY_D) else 0.0) - (1.0 if Input.is_key_pressed(KEY_A) else 0.0)

@@ -128,7 +128,7 @@ void light() {
 	vec3 norm_light = LIGHT_COLOR / 3.14159;
 	float ndl = max(dot(NORMAL, LIGHT), 0.0);
 	float sky_wrap = 0.82 + 0.18 * smoothstep(0.05, 0.55, ndl * ATTENUATION);
-	DIFFUSE_LIGHT += norm_light * sky_wrap * 0.72;
+	DIFFUSE_LIGHT += norm_light * sky_wrap * 0.72 * ATTENUATION;
 
 	vec3 h_vec = normalize(LIGHT + VIEW);
 	float spec = smoothstep(0.96, 0.988, dot(NORMAL, h_vec)) * ATTENUATION;

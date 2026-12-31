@@ -798,7 +798,7 @@ func _build_past_fragments() -> void:
 		var d: Dictionary = defs[i]
 		var root: Node3D = Node3D.new()
 		var q := Layout.lake_to_world(Vector2(float(d["x"]), float(d["z"])))
-		var p: Vector3 = Vector3(q.x, 0.72, q.y)
+		var p: Vector3 = Vector3(q.x, 0.10, q.y)
 		root.position = p
 		add_child(root)
 
@@ -806,8 +806,8 @@ func _build_past_fragments() -> void:
 		crys_mat.albedo_color = Color(0.28, 0.96, 0.92)
 		crys_mat.emission_enabled = true
 		crys_mat.emission = Color(0.24, 0.95, 0.88)
-		crys_mat.emission_energy_multiplier = 1.9
-		_add_box(root, Vector3.ZERO, Vector3(0.24, 0.50, 0.24), crys_mat, Vector3(14.0, 45.0, 12.0))
+		crys_mat.emission_energy_multiplier = 0.22
+		_add_box(root, Vector3.ZERO, Vector3(0.20, 0.25, 0.20), crys_mat, Vector3(14.0, 45.0, 12.0))
 
 		var ring: Node3D = Node3D.new()
 		root.add_child(ring)
@@ -1104,9 +1104,9 @@ func update_world(delta: float, elapsed: float, player_pos: Vector3, player_on_b
 		var node: Node3D = f["node"] as Node3D
 		var ring: Node3D = f["ring"] as Node3D
 		var base_p: Vector3 = f["pos"]
-		node.position.y = base_p.y + sin(elapsed * 2.2 + float(f["phase"])) * 0.16
-		node.rotation.y += delta * 1.1
-		ring.rotation.x += delta * 1.8
+		node.position.y = base_p.y + sin(elapsed * 1.7 + float(f["phase"])) * 0.035
+		node.rotation.y += delta * 0.22
+		ring.rotation.x = sin(elapsed * 1.7 + float(f["phase"])) * 0.08
 
 	# Sequência de Despertar do Golem em 5 Fases
 	if golem_state == GolemState.WAKING:

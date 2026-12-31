@@ -367,8 +367,8 @@ func _can_hull_at(x: float, z: float, heading: float) -> bool:
 	var forward := Vector2(-sin(heading), -cos(heading))
 	var right := Vector2(cos(heading), -sin(heading))
 	var center := Vector2(x, z)
-	var half_width := 0.92 if is_turbo_mode else 0.62
-	for offset in [Vector2.ZERO, forward * 1.22, -forward * 1.12, right * half_width, -right * half_width]:
+	var half_width := 1.03 if is_turbo_mode else 0.70
+	for offset in [Vector2.ZERO, forward * 1.38, -forward * 1.27, right * half_width, -right * half_width]:
 		var point: Vector2 = center + offset
 		if not _can_sail_at(point.x, point.y):
 			return false

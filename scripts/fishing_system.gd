@@ -1261,6 +1261,9 @@ func get_cast_flight_snapshot() -> Dictionary:
 	return {"active": current_state == State.CAST_FLIGHT, "distance": planar,
 		"progress": clampf(_cast_t, 0.0, 1.0), "position": _bobber_pos}
 
+func is_aim_visible() -> bool:
+	return _aim_ring != null and _aim_ring.visible
+
 func is_aim_valid() -> bool:
 	return _aim_valid
 

@@ -28,6 +28,7 @@ func _init() -> void:
 	grip.rotation.x = PI * 0.5
 	grip.position.z = -0.075
 	add_child(grip)
+	_build_reel(metal, grip_mat)
 	for i in range(SEGMENTS):
 		var segment := MeshInstance3D.new()
 		var mesh := CylinderMesh.new()
@@ -52,6 +53,47 @@ func _init() -> void:
 	tip = Marker3D.new()
 	add_child(tip)
 	_update_curve()
+
+var has_reel := true
+var _reel: Node3D
+var _crank: Node3D
+
+func _build_reel(metal: Material, grip_material: Material) -> void:
+	_reel = Node3D.new()
+	_reel.position = Vector3(0.045, -0.04, 0.035)
+	add_child(_reel)
+	var spool := CylinderMesh.new()
+	spool.top_radius = 0.052
+	spool.bottom_radius = 0.052
+	spool.height = 0.075
+	var body := MeshInstance3D.new()
+	body.mesh = spool
+	body.material_override = metal
+	body.rotation.z = PI / 2.0
+	_reel.add_child(body)
+	_crank = Node3D.new()
+	_crank.position.x = 0.055
+	_reel.add_child(_crank)
+	var handle := MeshInstance3D.new()
+	var knob := SphereMesh.new()
+	knob.radius = 0.018
+	knob.height = 0.036
+	handle.mesh = knob
+	handle.material_override = grip_material
+	handle.position.z = 0.057
+	_crank.add_child(handle)
+
+func support_point(reeling: float, phase: float) -> Vector3:
+	if has_reel:
+		var turn := Vector3(0.115, -0.04 + sin(phase) * 0.025 * reeling, 0.035 + cos(phase) * 0.045 * reeling)
+		return to_global(turn)
+	return to_global(Vector3(0, 0, 0.12))
+
+func update_reel(phase: float) -> void:
+	if _reel != null:
+		_reel.visible = has_reel
+	if _crank != null:
+		_crank.rotation.x = phase
 
 func update_load(delta: float, tension: float) -> void:
 	_clock += delta
