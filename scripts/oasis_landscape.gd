@@ -134,59 +134,9 @@ static func build(parent: Node3D, terrain: Callable, make_mat: Callable, add_but
 	var arch := _new_surface()
 	_arch(arch, Layout.lake_point(Vector3(-33.0, -0.2, -5.2)))
 	_add_mesh(root, arch, sandstone, "ArcoNatural")
-	for rock in Layout.camp_rocks():
-		rock_mass(root, Vector3(rock.x, 0.45, rock.y), Vector2(rock.z, rock.w),
-			6.5 + sin(rock.x * 1.7 + rock.y) * 2.0, sandstone, rock.y)
-		rock_mass(root, Vector3(rock.x + 1.8, 0.55, rock.y + 1.2),
-			Vector2(rock.z * 0.65, rock.w * 0.7), 4.2, sandstone, rock.x)
 	for rock in [Vector4(48, -14, 10, 6), Vector4(50, 9, 11, 7), Vector4(68, -18, 15, 9)]:
 		rock_mass(root, Vector3(rock.x, 0.5, rock.y), Vector2(rock.z, rock.w),
 			8.0 + sin(rock.x) * 2.0, sandstone, rock.y)
-	var masonry: Material = make_mat.call(Color(0.74, 0.53, 0.37), Color(0.36, 0.29, 0.46), 0.12, 0.0, false, 3)
-	var transforms: Array[Transform3D] = []
-	for segment in Layout.camp_wall_segments():
-		var a: Vector2 = segment[0]
-		var b: Vector2 = segment[1]
-		var delta := b - a
-		var count := maxi(1, roundi(delta.length() / 1.55))
-		var yaw := -atan2(delta.y, delta.x)
-		for tier in range(3):
-			for i in range(count):
-				var t := (float(i) + 0.5) / float(count)
-				var p := a.lerp(b, t)
-				var basis := Basis(Vector3.UP, yaw).scaled_local(Vector3(delta.length() / float(count) - 0.025, 0.46, 0.72))
-				transforms.append(Transform3D(basis, Vector3(p.x, 1.55 + float(tier) * 0.47, p.y)))
-	var wall := MultiMeshInstance3D.new()
-	var batch := MultiMesh.new()
-	batch.transform_format = MultiMesh.TRANSFORM_3D
-	batch.mesh = BoxMesh.new()
-	batch.instance_count = transforms.size()
-	for i in range(transforms.size()):
-		batch.set_instance_transform(i, transforms[i])
-	wall.name = "MuralhaDeArenito"
-	wall.multimesh = batch
-	wall.material_override = masonry
-	root.add_child(wall)
-	var gate := Node3D.new()
-	gate.name = "PortaoDePedra"
-	root.add_child(gate)
-	for side in [-1.0, 1.0]:
-		for tier in range(5):
-			var block := MeshInstance3D.new()
-			var box := BoxMesh.new()
-			box.size = Vector3(1.55, 0.76, 1.50) * (1.16 if tier == 0 else 1.0)
-			block.mesh = box
-			block.position = Vector3(28, 1.72 + tier * 0.78, side * 2.8)
-			block.rotation.y = sin(float(tier) * 2.1) * 0.045
-			block.material_override = masonry
-			gate.add_child(block)
-	var lintel := MeshInstance3D.new()
-	var lintel_mesh := BoxMesh.new()
-	lintel_mesh.size = Vector3(1.75, 0.90, 7.0)
-	lintel.mesh = lintel_mesh
-	lintel.position = Vector3(28, 5.55, 0)
-	lintel.material_override = masonry
-	gate.add_child(lintel)
 	var distant := _new_surface()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 73109

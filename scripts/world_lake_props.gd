@@ -15,6 +15,35 @@ const GOLEM_POS: Vector3 = Vector3(-45.0, -1.75, -25.0)
 const MOON_ISLET_POS: Vector3 = Vector3(-48.0, 0.08, -16.0)
 const RUIN_CLUE_POS: Vector3 = Vector3(-34.0, 0.08, -23.0)
 
+var waterfall_pos: Vector3 = WATERFALL_POS
+var south_portal_pos: Vector3 = SOUTH_PORTAL_POS
+var lever_pos: Vector3 = LEVER_POS
+var golem_pos: Vector3 = GOLEM_POS
+var moon_islet_pos: Vector3 = MOON_ISLET_POS
+var ruin_clue_pos: Vector3 = RUIN_CLUE_POS
+
+func configure_layout(markers: Node3D) -> void:
+	if markers == null:
+		return
+	var m0 := markers.get_node_or_null("Cachoeira") as Node3D
+	if m0 != null:
+		waterfall_pos = m0.global_position
+	var m1 := markers.get_node_or_null("PortalSul") as Node3D
+	if m1 != null:
+		south_portal_pos = m1.global_position
+	var m2 := markers.get_node_or_null("Alavanca") as Node3D
+	if m2 != null:
+		lever_pos = m2.global_position
+	var m3 := markers.get_node_or_null("Golem") as Node3D
+	if m3 != null:
+		golem_pos = m3.global_position
+	var m4 := markers.get_node_or_null("Ilhota") as Node3D
+	if m4 != null:
+		moon_islet_pos = m4.global_position
+	var m5 := markers.get_node_or_null("Estela") as Node3D
+	if m5 != null:
+		ruin_clue_pos = m5.global_position
+
 enum GolemState {
 	SLEEPING,
 	WAKING,
@@ -226,7 +255,7 @@ func _build_submerged_ruins() -> void:
 	# Estela interativa permanece acessível pela água.
 	var stele := Node3D.new()
 	stele.name = "AncientRuinStele"
-	stele.position = RUIN_CLUE_POS
+	stele.position = ruin_clue_pos
 	stele.rotation_degrees.y = -26.0
 	add_child(stele)
 	_add_cyl(stele, Vector3(0, -0.45, 0), 0.92, 1.15, 1.35, 8, stone)
@@ -238,7 +267,7 @@ func _build_submerged_ruins() -> void:
 	_stele_rune_mat.emission = Color(0.22, 0.92, 0.88)
 	_stele_rune_mat.emission_energy_multiplier = 1.65
 	_add_box(stele, Vector3(0, 0.78, 0.18), Vector3(0.44, 0.56, 0.05), _stele_rune_mat)
-	_nav_obstacles.append({"x": RUIN_CLUE_POS.x, "z": RUIN_CLUE_POS.z, "r": 1.35})
+	_nav_obstacles.append({"x": ruin_clue_pos.x, "z": ruin_clue_pos.z, "r": 1.35})
 func _sample_bed_y(x: float, z: float) -> float:
 	if _terrain_fn.is_valid():
 		return float(_terrain_fn.call(x, z))
@@ -247,7 +276,7 @@ func _sample_bed_y(x: float, z: float) -> float:
 func _build_moon_islet() -> void:
 	var root: Node3D = Node3D.new()
 	root.name = "MoonSanctuaryIslet"
-	root.position = MOON_ISLET_POS
+	root.position = moon_islet_pos
 	add_child(root)
 
 	var m_sand: ShaderMaterial = _make_mat(Color(0.84, 0.68, 0.48), _tex_cliff, 0.25)
@@ -286,7 +315,7 @@ func _build_moon_islet() -> void:
 		var a: float = float(i) * (TAU / 4.0) + 0.5
 		_add_box(root, Vector3(cos(a) * 1.45, 0.42, sin(a) * 1.45), Vector3(0.45, 0.36, 0.42), m_shrub, Vector3(8.0, a * 57.0, 0.0))
 
-	_nav_obstacles.append({"x": MOON_ISLET_POS.x, "z": MOON_ISLET_POS.z, "r": 3.10})
+	_nav_obstacles.append({"x": moon_islet_pos.x, "z": moon_islet_pos.z, "r": 3.10})
 
 func _build_wrecked_boat() -> void:
 	var root: Node3D = Node3D.new()
@@ -364,7 +393,7 @@ func _build_lakebed_life() -> void:
 func _build_south_portal() -> void:
 	var root: Node3D = Node3D.new()
 	root.name = "SouthPassagePortal"
-	root.position = SOUTH_PORTAL_POS
+	root.position = south_portal_pos
 	add_child(root)
 
 	var m_ruin: ShaderMaterial = _make_mat(Color.WHITE, _tex_ruin, 0.40)
@@ -381,7 +410,7 @@ func _build_south_portal() -> void:
 		_add_cyl(root, Vector3(px, 1.45, 0.0), 0.72, 0.92, 3.8, 6, m_ruin)
 		_add_box(root, Vector3(px, 3.45, 0.0), Vector3(1.85, 0.48, 1.85), m_ruin)
 		_add_cyl(root, Vector3(px, 2.55, 0.0), 0.78, 0.78, 0.18, 6, rune_mat)
-		_nav_obstacles.append({"x": SOUTH_PORTAL_POS.x + px, "z": SOUTH_PORTAL_POS.z, "r": 1.55})
+		_nav_obstacles.append({"x": south_portal_pos.x + px, "z": south_portal_pos.z, "r": 1.55})
 
 	# Broken lintel overhang on each pillar
 	_add_box(root, Vector3(-2.1, 3.85, 0.0), Vector3(2.3, 0.55, 1.35), m_ruin, Vector3(0.0, 0.0, -7.0))
@@ -390,7 +419,7 @@ func _build_south_portal() -> void:
 func _build_waterfall(waterfall_stream: AudioStream) -> void:
 	var root: Node3D = Node3D.new()
 	root.name = "NorthernWaterfall"
-	root.position = WATERFALL_POS
+	root.position = waterfall_pos
 	add_child(root)
 
 	var m_cliff: ShaderMaterial = _make_mat(Color.WHITE, _tex_cliff, 0.16)
@@ -482,8 +511,8 @@ func _build_waterfall(waterfall_stream: AudioStream) -> void:
 		asp.autoplay = true
 		root.add_child(asp)
 
-	_nav_obstacles.append({"x": WATERFALL_POS.x - 3.8, "z": WATERFALL_POS.z - 1.2, "r": 2.1})
-	_nav_obstacles.append({"x": WATERFALL_POS.x + 3.8, "z": WATERFALL_POS.z - 1.2, "r": 2.1})
+	_nav_obstacles.append({"x": waterfall_pos.x - 3.8, "z": waterfall_pos.z - 1.2, "r": 2.1})
+	_nav_obstacles.append({"x": waterfall_pos.x + 3.8, "z": waterfall_pos.z - 1.2, "r": 2.1})
 
 func _build_lever_and_golem(gear_stream: AudioStream, splash_stream: AudioStream) -> void:
 	var m_ruin: ShaderMaterial = _make_mat(Color.WHITE, _tex_ruin, 0.44)
@@ -493,7 +522,7 @@ func _build_lever_and_golem(gear_stream: AudioStream, splash_stream: AudioStream
 	# Lever Stone Platform
 	var lp: Node3D = Node3D.new()
 	lp.name = "AncientLeverPedestal"
-	lp.position = LEVER_POS
+	lp.position = lever_pos
 	lp.rotation_degrees.y = 35.0
 	add_child(lp)
 	_add_cyl(lp, Vector3(0.0, -0.55, 0.0), 1.45, 1.85, 1.4, 8, m_ruin)
@@ -521,12 +550,12 @@ func _build_lever_and_golem(gear_stream: AudioStream, splash_stream: AudioStream
 	_sfx_gear.max_distance = 34.0
 	lp.add_child(_sfx_gear)
 
-	_nav_obstacles.append({"x": LEVER_POS.x, "z": LEVER_POS.z, "r": 1.65})
+	_nav_obstacles.append({"x": lever_pos.x, "z": lever_pos.z, "r": 1.65})
 
 	# Colossal Ancient Golem in the northwestern channel
 	_golem_root = Node3D.new()
 	_golem_root.name = "ColossalLagoonGolem"
-	_golem_root.position = GOLEM_POS
+	_golem_root.position = golem_pos
 	_golem_root.rotation_degrees.y = 38.0
 	add_child(_golem_root)
 
@@ -560,7 +589,7 @@ func _build_lever_and_golem(gear_stream: AudioStream, splash_stream: AudioStream
 	_add_box(_golem_arm_r, Vector3(0.0, 0.12, 0.0), Vector3(0.90, 0.46, 0.90), m_brass)
 
 	_golem_splash = CPUParticles3D.new()
-	_golem_splash.position = Vector3(GOLEM_POS.x, 0.15, GOLEM_POS.z)
+	_golem_splash.position = Vector3(golem_pos.x, 0.15, golem_pos.z)
 	_golem_splash.amount = 52
 	_golem_splash.lifetime = 1.4
 	_golem_splash.emitting = false
@@ -597,7 +626,7 @@ func _build_lever_and_golem(gear_stream: AudioStream, splash_stream: AudioStream
 	_golem_wave_ring = MeshInstance3D.new()
 	_golem_wave_ring.mesh = wave_tm
 	_golem_wave_ring.material_override = _golem_wave_mat
-	_golem_wave_ring.position = Vector3(GOLEM_POS.x, 0.14, GOLEM_POS.z)
+	_golem_wave_ring.position = Vector3(golem_pos.x, 0.14, golem_pos.z)
 	_golem_wave_ring.visible = false
 	add_child(_golem_wave_ring)
 
@@ -605,7 +634,7 @@ func _build_lever_and_golem(gear_stream: AudioStream, splash_stream: AudioStream
 	_golem_wave_ring2 = MeshInstance3D.new()
 	_golem_wave_ring2.mesh = wave_tm
 	_golem_wave_ring2.material_override = _golem_wave_mat2
-	_golem_wave_ring2.position = Vector3(GOLEM_POS.x, 0.16, GOLEM_POS.z)
+	_golem_wave_ring2.position = Vector3(golem_pos.x, 0.16, golem_pos.z)
 	_golem_wave_ring2.visible = false
 	add_child(_golem_wave_ring2)
 
@@ -613,7 +642,7 @@ func _build_lever_and_golem(gear_stream: AudioStream, splash_stream: AudioStream
 	_conduit_mats.clear()
 	for ci in range(4):
 		var ct: float = float(ci + 1) / 5.0
-		var cp: Vector3 = LEVER_POS.lerp(Vector3(GOLEM_POS.x, 0.08, GOLEM_POS.z), ct)
+		var cp: Vector3 = lever_pos.lerp(Vector3(golem_pos.x, 0.08, golem_pos.z), ct)
 		var cmat := StandardMaterial3D.new()
 		cmat.albedo_color = Color(0.24, 0.56, 0.60)
 		cmat.emission_enabled = true
@@ -625,7 +654,7 @@ func _build_lever_and_golem(gear_stream: AudioStream, splash_stream: AudioStream
 
 	# Fragmentos de rocha Voronoi arremessados na emersão (Fase 3)
 	_golem_debris = CPUParticles3D.new()
-	_golem_debris.position = Vector3(GOLEM_POS.x, 0.35, GOLEM_POS.z)
+	_golem_debris.position = Vector3(golem_pos.x, 0.35, golem_pos.z)
 	_golem_debris.amount = 24
 	_golem_debris.lifetime = 1.6
 	_golem_debris.one_shot = true
@@ -648,7 +677,7 @@ func _build_lever_and_golem(gear_stream: AudioStream, splash_stream: AudioStream
 
 	# Relâmpago fractal breve acima do Golem (Fase 3)
 	_golem_lightning = Node3D.new()
-	_golem_lightning.position = Vector3(GOLEM_POS.x, 3.2, GOLEM_POS.z)
+	_golem_lightning.position = Vector3(golem_pos.x, 3.2, golem_pos.z)
 	_golem_lightning.visible = false
 	add_child(_golem_lightning)
 	_golem_bolt_mat = StandardMaterial3D.new()
@@ -668,7 +697,7 @@ func _build_lever_and_golem(gear_stream: AudioStream, splash_stream: AudioStream
 	_sfx_splash.max_distance = 40.0
 	_golem_root.add_child(_sfx_splash)
 
-	_nav_obstacles.append({"x": GOLEM_POS.x, "z": GOLEM_POS.z, "r": 2.45})
+	_nav_obstacles.append({"x": golem_pos.x, "z": golem_pos.z, "r": 2.45})
 
 func trigger_golem_awakening() -> bool:
 	if golem_state != GolemState.SLEEPING:
@@ -691,7 +720,7 @@ func trigger_golem_awakening() -> bool:
 	if _golem_wave_ring2 != null:
 		_golem_wave_ring2.visible = false
 		_golem_wave_ring2.scale = Vector3.ONE
-	emit_signal("cinematic_focus_requested", Vector3(GOLEM_POS.x, 1.4, GOLEM_POS.z), true)
+	emit_signal("cinematic_focus_requested", Vector3(golem_pos.x, 1.4, golem_pos.z), true)
 	return true
 
 func reset_golem() -> void:
@@ -709,7 +738,7 @@ func reset_golem() -> void:
 	if _golem_eye_mat != null:
 		_golem_eye_mat.emission_energy_multiplier = 0.0
 	if _golem_root != null:
-		_golem_root.position = GOLEM_POS
+		_golem_root.position = golem_pos
 	if _golem_head != null:
 		_golem_head.rotation = Vector3.ZERO
 	if _golem_arm_l != null and _golem_arm_r != null:
@@ -1096,8 +1125,8 @@ func update_world(delta: float, elapsed: float, player_pos: Vector3, player_on_b
 
 		# Fase 3 (0.85-2.95s): Emersão do Golem, estilhaços, relâmpago fractal e 2 ondas expansivas
 		var rise_t: float = smoothstep(0.85, 2.85, _golem_timer)
-		_golem_root.position.y = lerpf(GOLEM_POS.y, 0.52, rise_t)
-		_golem_root.position.x = GOLEM_POS.x + sin(_golem_timer * 28.0) * 0.06 * (1.0 - rise_t)
+		_golem_root.position.y = lerpf(golem_pos.y, 0.52, rise_t)
+		_golem_root.position.x = golem_pos.x + sin(_golem_timer * 28.0) * 0.06 * (1.0 - rise_t)
 
 		if _golem_lightning != null:
 			var bolt_on: bool = ((_golem_timer >= 1.15 and _golem_timer <= 1.28) or (_golem_timer >= 1.68 and _golem_timer <= 1.80) or (_golem_timer >= 2.18 and _golem_timer <= 2.30))

@@ -1131,6 +1131,11 @@ func _setup_gameplay_systems() -> void:
 		_collect_colliders_recursive(buildings_group, colliders)
 	if assets_group != null:
 		_collect_colliders_recursive(assets_group, colliders)
+	var landmarks := get_node_or_null("EditableLandmarks")
+	if landmarks != null:
+		for landmark in landmarks.get_children():
+			if landmark.has_method("walk_colliders"):
+				colliders.append_array(landmark.walk_colliders())
 	if colliders.is_empty():
 		colliders = [
 			{"type": "circle", "x": 9.8, "z": -3.3, "r": 2.15},
@@ -1147,6 +1152,7 @@ func _setup_gameplay_systems() -> void:
 	_lake_props = WorldLakePropsScript.new() as WorldLakeProps
 	_lake_props.name = "WorldLakeProps"
 	add_child(_lake_props)
+	_lake_props.configure_layout(get_node_or_null("EditableLakeMarkers") as Node3D)
 	_lake_props.setup(
 		_toon_shader,
 		_waterfall_shader,
@@ -2512,18 +2518,18 @@ func _get_context_action() -> Dictionary:
 	if _player.is_on_boat:
 		if _lake_props != null:
 			if _lake_props.golem_state == WorldLakeProps.GolemState.SLEEPING:
-				if Vector2(_player.pos.x - WorldLakeProps.LEVER_POS.x, _player.pos.z - WorldLakeProps.LEVER_POS.z).length() < 4.8:
+				if Vector2(_player.pos.x - _lake_props.lever_pos.x, _player.pos.z - _lake_props.lever_pos.z).length() < 4.8:
 					return {"action": "LEVER", "label": "[E] Acionar Alavanca Ancestral (Despertar Golem)"}
 			var frag_p: String = _lake_props.get_nearest_fragment_prompt(_player.pos)
 			if frag_p != "":
 				return {"action": "FRAGMENT", "label": frag_p}
-			if Vector2(_player.pos.x - WorldLakeProps.WATERFALL_POS.x, _player.pos.z - (WorldLakeProps.WATERFALL_POS.z + 3.2)).length() < 4.6:
+			if Vector2(_player.pos.x - _lake_props.waterfall_pos.x, _player.pos.z - (_lake_props.waterfall_pos.z + 3.2)).length() < 4.6:
 				if _boat_ctrl.is_turbo_mode:
 					return {"action": "WATERFALL", "label": "[E] Acionar Turbinas na Cachoeira (Subida p/ Área 2.0)"}
 				return {"action": "WATERFALL_LOCKED", "label": "Cachoeira Norte — Requer Barco Turbo (2 Turbinas) no Estaleiro"}
-			if Vector2(_player.pos.x - WorldLakeProps.RUIN_CLUE_POS.x, _player.pos.z - WorldLakeProps.RUIN_CLUE_POS.z).length() < 4.2:
+			if Vector2(_player.pos.x - _lake_props.ruin_clue_pos.x, _player.pos.z - _lake_props.ruin_clue_pos.z).length() < 4.2:
 				return {"action": "RUIN_CLUE", "label": "[E] Ler Estela Ancestral das Ruínas"}
-			if Vector2(_player.pos.x - WorldLakeProps.SOUTH_PORTAL_POS.x, _player.pos.z - WorldLakeProps.SOUTH_PORTAL_POS.z).length() < 4.4:
+			if Vector2(_player.pos.x - _lake_props.south_portal_pos.x, _player.pos.z - _lake_props.south_portal_pos.z).length() < 4.4:
 				return {"action": "SOUTH_PORTAL", "label": "[E] Portal Sul — Passagem para Área 1.1 (Santuário do Sino)"}
 		var pier_bp: Vector3 = _pier.get_board_world_pos() if _pier != null else Vector3(1.2, 0.6, 3.5)
 		var d_pier: float = Vector2(_player.pos.x - pier_bp.x, _player.pos.z - pier_bp.z).length()
@@ -3055,7 +3061,7 @@ func _handle_interact_key() -> void:
 		_toast_timer = 2.2
 	elif act == "LEVER" and _lake_props != null:
 		if _lake_props.trigger_golem_awakening():
-			_trigger_water_ripple(Vector2(WorldLakeProps.GOLEM_POS.x, WorldLakeProps.GOLEM_POS.z))
+			_trigger_water_ripple(Vector2(_lake_props.golem_pos.x, _lake_props.golem_pos.z))
 			_toast_text = "Alavanca acionada! Algo colossal desperta sob o lago..."
 			_toast_timer = 3.8
 	elif act == "FRAGMENT" and _lake_props != null:

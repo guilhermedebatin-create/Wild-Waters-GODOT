@@ -365,8 +365,6 @@ func _can_stand_at(x: float, z: float) -> bool:
 	if not _is_on_pier(x, z):
 		if x < -1.0 or x > 30.0 or z < -25.0 or z > 25.0:
 			return false
-		if Layout.camp_rock_blocked(x, z):
-			return false
 		var h: float = float(_terrain_fn.call(x, z))
 		if h < 0.22 or h > 3.6:
 			return false
@@ -380,6 +378,13 @@ func _can_stand_at(x: float, z: float) -> bool:
 			var dz: float = z - float(c["z"])
 			var min_d: float = float(c["r"]) + player_r
 			if dx * dx + dz * dz < min_d * min_d:
+				return false
+		elif t == "ellipse":
+			var dx := x - float(c["x"])
+			var dz := z - float(c["z"])
+			var ex := (dx * float(c["ux"]) + dz * float(c["uz"])) / (float(c["rx"]) + player_r)
+			var ez := (dx * float(c["vx"]) + dz * float(c["vz"])) / (float(c["rz"]) + player_r)
+			if ex * ex + ez * ez < 1.0:
 				return false
 		elif t == "box":
 			var cx: float = float(c["x"])

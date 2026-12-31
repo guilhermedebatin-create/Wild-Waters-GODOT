@@ -27,6 +27,8 @@
 [ext_resource type="PackedScene" uid="uid://cdn1iadcuksri" path="res://assets/models/Plant_2.glb" id="25_res"]
 [ext_resource type="PackedScene" uid="uid://l6sabxhqspfn" path="res://assets/models/Plant_4.glb" id="26_res"]
 
+[ext_resource type="Script" path="res://scripts/editable_arenite.gd" id="27_landmark"]
+
 [node name="CanyonSlice" type="Node3D" unique_id=1537414265]
 script = ExtResource("1_res")
 
@@ -144,3 +146,177 @@ transform = Transform3D(0.6428, 0, 0.766, 0, 1, 0, -0.766, 0, 0.6428, 8.4, 1.306
 
 [node name="Plant_4" parent="NatureAssets/Plants" unique_id=351322465 instance=ExtResource("26_res")]
 transform = Transform3D(0.861, 0, 0.4015, 0, 0.95, 0, -0.4015, 0, 0.861, 18.674017, 1.2925, -5.542171)
+
+[node name="EditableLandmarks" type="Node3D" parent="."]
+
+[node name="Macico_01" type="Node3D" parent="EditableLandmarks"]
+script = ExtResource("27_landmark")
+position = Vector3(22, 0.45, -15)
+rotation = Vector3(0, 0, 0)
+form = 0
+dimensions = Vector3(8.8, 5.704888633757134, 8)
+variation = -15
+
+[node name="Macico_02" type="Node3D" parent="EditableLandmarks"]
+script = ExtResource("27_landmark")
+position = Vector3(25, 0.45, -10)
+rotation = Vector3(0, 0, 0)
+form = 0
+dimensions = Vector3(8, 8.26774084709166, 9.4)
+variation = -10
+
+[node name="Macico_03" type="Node3D" parent="EditableLandmarks"]
+script = ExtResource("27_landmark")
+position = Vector3(28, 0.45, -5.5)
+rotation = Vector3(0, 0, 0)
+form = 0
+dimensions = Vector3(6, 4.596250683306071, 6.8)
+variation = -5.5
+
+[node name="Macico_04" type="Node3D" parent="EditableLandmarks"]
+script = ExtResource("27_landmark")
+position = Vector3(28, 0.45, 6.8)
+rotation = Vector3(0, 0, 0)
+form = 0
+dimensions = Vector3(6.8, 4.824745485705945, 7.4)
+variation = 6.8
+
+[node name="Macico_05" type="Node3D" parent="EditableLandmarks"]
+script = ExtResource("27_landmark")
+position = Vector3(25, 0.45, 12.5)
+rotation = Vector3(0, 0, 0)
+form = 0
+dimensions = Vector3(8.6, 4.50048965328276, 9.6)
+variation = 12.5
+
+[node name="Macico_06" type="Node3D" parent="EditableLandmarks"]
+script = ExtResource("27_landmark")
+position = Vector3(21, 0.45, 18.5)
+rotation = Vector3(0, 0, 0)
+form = 0
+dimensions = Vector3(10.4, 5.075182199280302, 7.2)
+variation = 18.5
+
+[node name="Macico_07" type="Node3D" parent="EditableLandmarks"]
+script = ExtResource("27_landmark")
+position = Vector3(12, 0.45, 22)
+rotation = Vector3(0, 0, 0)
+form = 0
+dimensions = Vector3(11.6, 4.5001322674823925, 6)
+variation = 22
+
+[node name="Macico_08" type="Node3D" parent="EditableLandmarks"]
+script = ExtResource("27_landmark")
+position = Vector3(5, 0.45, 23.5)
+rotation = Vector3(0, 0, 0)
+form = 0
+dimensions = Vector3(7.6, 7.602853362483382, 6)
+variation = 23.5
+
+[node name="Macico_09" type="Node3D" parent="EditableLandmarks"]
+script = ExtResource("27_landmark")
+position = Vector3(13, 0.45, -20.5)
+rotation = Vector3(0, 0, 0)
+form = 0
+dimensions = Vector3(12, 8.49914720608301, 6.8)
+variation = -20.5
+
+[node name="Macico_10" type="Node3D" parent="EditableLandmarks"]
+script = ExtResource("27_landmark")
+position = Vector3(5.5, 0.45, -23)
+rotation = Vector3(0, 0, 0)
+form = 0
+dimensions = Vector3(7.6, 4.73267474647073, 6)
+variation = -23
+
+[node name="Muralha_1" type="Node3D" parent="EditableLandmarks"]
+script = ExtResource("27_landmark")
+position = Vector3(9.25, 1.32, -21.75)
+rotation = Vector3(0, -0.3217505543966422, 0)
+form = 1
+dimensions = Vector3(7.905694150420949, 1.4, 0.72)
+variation = 1
+
+[node name="Muralha_2" type="Node3D" parent="EditableLandmarks"]
+script = ExtResource("27_landmark")
+position = Vector3(17.5, 1.32, -17.75)
+rotation = Vector3(0, -0.5485494024505281, 0)
+form = 1
+dimensions = Vector3(10.547511554864494, 1.4, 0.72)
+variation = 1
+
+[node name="Muralha_3" type="Node3D" parent="EditableLandmarks"]
+script = ExtResource("27_landmark")
+position = Vector3(23.5, 1.32, -12.5)
+rotation = Vector3(0, -1.0303768265243125, 0)
+form = 1
+dimensions = Vector3(5.8309518948453, 1.4, 0.72)
+variation = 1
+
+[node name="Muralha_4" type="Node3D" parent="EditableLandmarks"]
+script = ExtResource("27_landmark")
+position = Vector3(26.5, 1.32, -7.75)
+rotation = Vector3(0, -0.982793723247329, 0)
+form = 1
+dimensions = Vector3(5.408326913195984, 1.4, 0.72)
+variation = 1
+
+[node name="Muralha_5" type="Node3D" parent="EditableLandmarks"]
+script = ExtResource("27_landmark")
+position = Vector3(26.5, 1.32, 9.65)
+rotation = Vector3(0, -2.05527425583192, 0)
+form = 1
+dimensions = Vector3(6.441273166075167, 1.4, 0.72)
+variation = 1
+
+[node name="Muralha_6" type="Node3D" parent="EditableLandmarks"]
+script = ExtResource("27_landmark")
+position = Vector3(23, 1.32, 15.5)
+rotation = Vector3(0, -2.1587989303424644, 0)
+form = 1
+dimensions = Vector3(7.211102550927979, 1.4, 0.72)
+variation = 1
+
+[node name="Muralha_7" type="Node3D" parent="EditableLandmarks"]
+script = ExtResource("27_landmark")
+position = Vector3(16.5, 1.32, 20.25)
+rotation = Vector3(0, -2.770701364777131, 0)
+form = 1
+dimensions = Vector3(9.656603957913983, 1.4, 0.72)
+variation = 1
+
+[node name="Muralha_8" type="Node3D" parent="EditableLandmarks"]
+script = ExtResource("27_landmark")
+position = Vector3(8.5, 1.32, 22.75)
+rotation = Vector3(0, -2.930499320367047, 0)
+form = 1
+dimensions = Vector3(7.158910531638176, 1.4, 0.72)
+variation = 1
+
+[node name="Portao" type="Node3D" parent="EditableLandmarks"]
+script = ExtResource("27_landmark")
+position = Vector3(28, 1.32, 0)
+rotation = Vector3(0, 0, 0)
+form = 2
+dimensions = Vector3(1.55, 3.9, 7)
+variation = 1
+
+[node name="EditableLakeMarkers" type="Node3D" parent="."]
+
+[node name="Cachoeira" type="Marker3D" parent="EditableLakeMarkers"]
+position = Vector3(-14.33, 0.08, -37.76)
+
+[node name="PortalSul" type="Marker3D" parent="EditableLakeMarkers"]
+position = Vector3(-18.66, 0.08, 30.31)
+
+[node name="Alavanca" type="Marker3D" parent="EditableLakeMarkers"]
+position = Vector3(-37, 0.35, -18)
+
+[node name="Golem" type="Marker3D" parent="EditableLakeMarkers"]
+position = Vector3(-45, -1.75, -25)
+
+[node name="Ilhota" type="Marker3D" parent="EditableLakeMarkers"]
+position = Vector3(-48, 0.08, -16)
+
+[node name="Estela" type="Marker3D" parent="EditableLakeMarkers"]
+position = Vector3(-34, 0.08, -23)
