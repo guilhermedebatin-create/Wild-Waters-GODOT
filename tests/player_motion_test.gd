@@ -47,50 +47,37 @@ func _run() -> void:
 	blocked.free()
 
 	var visual := _make_player()
-	visual.set_view_yaw(0.0)
-	for direction in range(8):
-		visual.yaw = direction * PI / 4.0
-		visual.update_on_foot(1.0 / 60.0, Vector3.ZERO, false, true)
-		_check(visual.hero_sprite.frame_coords.y == direction, "Each heading must select its own sprite row")
+	var model = visual._model
+	var animation_player: AnimationPlayer = model._anim
+	_check(animation_player != null and model._skeleton != null, "Meshy model must contain a skeleton and animation player")
+	_check(animation_player.has_animation("Idle_3") and animation_player.has_animation("game/Walk") and animation_player.has_animation("game/Catch"), "All supplied clips must be available")
+	visual.update_on_foot(1.0 / 60.0, Vector3.RIGHT, false, false)
+	_check(model._state == "walk" and animation_player.current_animation == "game/Walk", "Moving should play the 3D walking animation")
 	visual.set_rod_equipped(true)
 	visual.set_fishing_state(FishingSystem.State.CHARGING)
 	visual.update_on_foot(1.0 / 60.0, Vector3.ZERO, false, true)
-	_check(visual.hero_sprite.frame_coords.x == 12, "Charging must use the charge artwork")
-	visual.rod_cast_anim = 1.0
-	visual.update_on_foot(1.0 / 60.0, Vector3.ZERO, false, true)
-	_check(visual.hero_sprite.texture == PlayerController.ACTION_ATLAS and visual.hero_sprite.frame_coords.x == 0, "Casting must use the windup artwork")
-	visual.rod_cast_anim = 0.0
+	_check(model._state == "cast", "Charging should pose the 3D model for casting")
 	visual.set_fishing_state(FishingSystem.State.BATTLE)
 	visual.rod_tilt = 1.0
-	visual.is_reeling_anim = true
 	for i in range(30):
 		visual.update_on_foot(1.0 / 60.0, Vector3.ZERO, false, true)
-	_check(visual.hero_sprite.texture == PlayerController.FIGHT_ATLAS, "Right pull must use the new fight artwork")
-	_check(visual.hero_sprite.hframes == 8 and visual.hero_sprite.vframes == 32, "Fight artwork must support all directional sequences")
-	_check(visual.hero_sprite.frame_coords.y >= 8 and visual.hero_sprite.frame_coords.y < 16, "Right pull must select its sequence")
-	_check(visual._fishing_lean > 0.9, "Right input must lean right smoothly")
+	_check(model._state == "fight" and visual._fishing_lean > 0.9, "Battle should lean with right input")
 	visual.rod_tilt = -1.0
 	for i in range(30):
 		visual.update_on_foot(1.0 / 60.0, Vector3.ZERO, false, true)
-	_check(visual._fishing_lean < -0.9, "Left input must reverse the lean")
-	_check(visual.hero_sprite.frame_coords.y < 8, "Left pull must select its sequence")
+	_check(visual._fishing_lean < -0.9, "Battle should lean with left input")
 	visual.is_on_boat = true
 	visual.update_on_boat(1.0 / 60.0, Vector3.ZERO, 0.0)
-	_check(visual.hero_sprite.texture == PlayerController.BOAT_FIGHT_ATLAS, "Boat battle must use seated artwork")
-	visual.is_reeling_anim = false
-	visual.is_on_boat = false
+	_check(model._boat and is_equal_approx(model.position.y, -0.19), "Boat pose should be lowered to the seat")
 	visual.set_fishing_state(FishingSystem.State.IDLE)
 	visual.play_catch_reveal()
-	visual.update_on_foot(1.0 / 60.0, Vector3.ZERO, false, true)
-	_check(visual.hero_sprite.frame_coords.y >= 16, "Catch reveal must use the raised-arm artwork")
+	visual.update_on_boat(1.0 / 60.0, Vector3.ZERO, 0.0)
+	_check(model._state == "catch" and animation_player.current_animation == "game/Catch", "Catch should play the supplied celebration")
 	visual.stop_catch_reveal()
 	visual.set_rod_equipped(false)
 	visual.play_interaction()
-	visual.update_on_foot(1.0 / 60.0, Vector3.ZERO, false, true)
-	_check(visual.hero_sprite.frame_coords.x == 27, "Interaction must start with a gesture")
-	visual.is_on_boat = true
 	visual.update_on_boat(1.0 / 60.0, Vector3.ZERO, 0.0)
-	_check(visual.hero_sprite.frame_coords.x == 29, "Boat interaction must use seated artwork")
+	_check(model._state == "interact", "Interaction should pose the 3D model")
 	visual.free()
 	if failures == 0:
 		print("Player motion tests passed")

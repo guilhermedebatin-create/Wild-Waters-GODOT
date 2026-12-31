@@ -5,14 +5,8 @@ const Layout := preload("res://scripts/world_layout.gd")
 
 signal step_sfx_requested(on_wood: bool)
 
-const HERO_ATLAS := preload("res://assets/characters/angler_directions.png")
-const FISHING_ATLAS := preload("res://assets/characters/angler_fishing.png")
-const ACTION_ATLAS := preload("res://assets/characters/angler_actions.png")
-const FIGHT_ATLAS := preload("res://assets/characters/angler_fight.png")
-const BOAT_FIGHT_ATLAS := preload("res://assets/characters/angler_boat_fight.png")
+const PlayerModel := preload("res://scripts/player_model.gd")
 const FlexibleRod := preload("res://scripts/flexible_rod.gd")
-const FRAME_COUNT := 32
-const DIRECTION_COUNT := 8
 
 var pos: Vector3 = Vector3(4.3, 1.32, 3.5)
 var yaw: float = -PI * 0.5
@@ -31,7 +25,7 @@ var rod_pivot: Node3D
 var rod_tip: Marker3D
 var _flexible_rod: FlexibleRod
 var _fishing_load := 0.0
-var hero_sprite: Sprite3D
+var _model: PlayerModel
 var _holstered_rod: Node3D
 
 var _velocity := Vector3.ZERO
@@ -54,7 +48,7 @@ var _colliders: Array = []
 
 func setup(terrain_fn: Callable, _toon_shader: Shader) -> void:
 	_terrain_fn = terrain_fn
-	_build_sprite()
+	_build_visual()
 	pos.y = float(_terrain_fn.call(pos.x, pos.z))
 	position = pos
 	rotation.y = yaw
@@ -94,20 +88,10 @@ func play_catch_reveal(duration: float = 1.05) -> void:
 func stop_catch_reveal() -> void:
 	_catch_pose_left = 0.0
 
-func _build_sprite() -> void:
-	hero_sprite = Sprite3D.new()
-	hero_sprite.name = "AnglerDirectionalSprite"
-	hero_sprite.texture = HERO_ATLAS
-	hero_sprite.hframes = FRAME_COUNT
-	hero_sprite.vframes = DIRECTION_COUNT
-	hero_sprite.pixel_size = 0.0145
-	hero_sprite.position.y = 0.85
-	# Orient explicitly to the camera so the player's yaw never turns the quad edge-on.
-	hero_sprite.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-	hero_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	hero_sprite.shaded = false
-	hero_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-	add_child(hero_sprite)
+func _build_visual() -> void:
+	_model = PlayerModel.new()
+	_model.name = "PlayerModel"
+	add_child(_model)
 
 	var shadow := MeshInstance3D.new()
 	shadow.name = "GroundShadow"
@@ -199,100 +183,31 @@ func _update_visual(delta: float, distance: float, sprinting: bool) -> void:
 	_interaction_left = maxf(0.0, _interaction_left - delta)
 	_catch_pose_left = maxf(0.0, _catch_pose_left - delta)
 	_hook_pose_left = maxf(0.0, _hook_pose_left - delta)
-	var relative := wrapf(yaw - _view_yaw, -PI, PI)
-	var direction := posmod(roundi(relative / (PI / 4.0)), DIRECTION_COUNT)
-	var pose := 0
-	if is_fishing_equipped and rod_cast_anim > 0.0:
-		pose = 13 if rod_cast_anim > 0.55 else 14
-	elif is_fishing_equipped and is_reeling_anim:
-		pose = 15 + posmod(int(_visual_time * 10.0), 3)
-	elif is_fishing_equipped and _fishing_state == FishingSystem.State.BATTLE:
-		pose = 15
-	elif is_fishing_equipped and _fishing_state == FishingSystem.State.CHARGING:
-		pose = 12
-	elif _interaction_left > 0.0:
-		pose = 27 if _interaction_left > 0.39 else (18 if _interaction_left > 0.18 else 28)
-	elif is_fishing_equipped and (distance <= 0.0001 or is_on_boat):
-		pose = 11
-	elif is_on_boat:
-		pose = 19
-	elif distance > 0.0001:
-		pose = (7 if sprinting else 3) + posmod(int(_stride_phase / TAU * 4.0), 4)
-	else:
-		var idle_cycle := fmod(_visual_time, 4.2)
-		pose = 2 if idle_cycle > 4.05 else (1 if idle_cycle > 2.1 and idle_cycle < 3.1 else 0)
-	if is_on_boat and pose >= 11 and pose <= 17:
-		pose += 9
-	elif is_on_boat and _interaction_left > 0.0:
-		pose = 29 if pose == 27 else (30 if pose == 18 else 31)
-	var use_fishing_atlas := is_fishing_equipped and _fishing_state in [FishingSystem.State.BATTLE, FishingSystem.State.LANDING] and rod_cast_anim <= 0.0
-	var action_row := -1
-	var action_frame := 0
+	var state := "idle"
+	var strength := 0.0
+	var fishing_battle := is_fishing_equipped and _fishing_state == FishingSystem.State.BATTLE
 	if _catch_pose_left > 0.0:
-		# Face the camera for the trophy pose, with both hands raised.
-		action_row = 16 + (8 if is_on_boat else 0)
-		action_frame = clampi(floori((_catch_pose_duration - _catch_pose_left) / (_catch_pose_duration * 0.58) * 7.0), 0, 7)
+		state = "catch"
 	elif is_fishing_equipped and rod_cast_anim > 0.0:
-		action_row = (8 if is_on_boat else 0) + direction
-		action_frame = clampi(floori((1.0 - rod_cast_anim) * 8.0), 0, 7)
-	_reel_motion = lerpf(_reel_motion, 1.0 if use_fishing_atlas and is_reeling_anim else 0.0, 1.0 - exp(-12.0 * delta))
-	if action_row >= 0:
-		if hero_sprite.texture != ACTION_ATLAS:
-			hero_sprite.frame = 0
-			hero_sprite.texture = ACTION_ATLAS
-			hero_sprite.hframes = 8
-			hero_sprite.vframes = 32
-		hero_sprite.frame_coords = Vector2i(action_frame, action_row)
-	elif use_fishing_atlas and _fishing_state == FishingSystem.State.BATTLE and (absf(rod_tilt) > 0.3 or _hook_pose_left > 0.0 or not is_reeling_anim):
-		# Quatro sequências desenhadas em oito direções, inclusive sentado.
-		_fight_anim_phase = fmod(_fight_anim_phase + delta * 3.0, 1.0)
-		var sequence := 3
-		var frame := mini(7, floori(_fight_anim_phase * 8.0))
-		if _hook_pose_left > 0.0:
-			sequence = 2
-			frame = clampi(floori((1.0 - _hook_pose_left / 0.46) * 8.0), 0, 7)
-		elif absf(rod_tilt) > 0.3:
-			sequence = 0 if rod_tilt < 0.0 else 1
-		var atlas := BOAT_FIGHT_ATLAS if is_on_boat else FIGHT_ATLAS
-		if hero_sprite.texture != atlas:
-			hero_sprite.frame = 0
-			hero_sprite.texture = atlas
-			hero_sprite.hframes = 8
-			hero_sprite.vframes = 32
-		hero_sprite.frame_coords = Vector2i(frame, sequence * 8 + direction)
-	elif use_fishing_atlas:
-		_reel_phase = fmod(_reel_phase + delta * 1.75 * TAU * _reel_motion, TAU)
-		if hero_sprite.texture != FISHING_ATLAS:
-			hero_sprite.frame = 0
-			hero_sprite.texture = FISHING_ATLAS
-			hero_sprite.hframes = 8
-			hero_sprite.vframes = 16
-		hero_sprite.frame_coords = Vector2i(mini(7, floori(_reel_phase / TAU * 8.0)), direction + (8 if is_on_boat else 0))
-	else:
-		_reel_phase = 0.0
-		if hero_sprite.texture != HERO_ATLAS:
-			hero_sprite.frame = 0
-			hero_sprite.texture = HERO_ATLAS
-			hero_sprite.hframes = FRAME_COUNT
-			hero_sprite.vframes = DIRECTION_COUNT
-		hero_sprite.frame_coords = Vector2i(pose, direction)
-	var sprite_center := 0.85 - (0.19 if is_on_boat else 0.0)
+		state = "cast"
+		strength = sin(rod_cast_anim * PI)
+	elif fishing_battle or (is_fishing_equipped and _fishing_state == FishingSystem.State.LANDING):
+		state = "fight"
+		strength = _fishing_load
+	elif is_fishing_equipped and _fishing_state == FishingSystem.State.CHARGING:
+		state = "cast"
+		strength = 0.6
+	elif _interaction_left > 0.0:
+		state = "interact"
+		strength = 0.6
+	elif distance > 0.0001 and not is_on_boat:
+		state = "walk"
+	_fishing_lean = lerpf(_fishing_lean, rod_tilt if fishing_battle else 0.0, 1.0 - exp(-10.0 * delta))
+	_reel_motion = lerpf(_reel_motion, 1.0 if fishing_battle and is_reeling_anim else 0.0, 1.0 - exp(-12.0 * delta))
+	if _model != null:
+		_model.update_pose(state, sprinting, is_on_boat, _fishing_lean, strength, _catch_pose_duration)
 	if _holstered_rod != null:
 		_holstered_rod.position.y = -0.19 if is_on_boat else 0.0
-	var camera := get_viewport().get_camera_3d()
-	var fishing_battle := is_fishing_equipped and _fishing_state == FishingSystem.State.BATTLE
-	_fishing_lean = lerpf(_fishing_lean, rod_tilt if fishing_battle else 0.0, 1.0 - exp(-10.0 * delta))
-	if camera != null:
-		var camera_basis := camera.global_transform.basis.orthonormalized()
-		var lean_angle := -_fishing_lean * (0.27 + _fishing_load * 0.20) + sin(_visual_time * 10.0) * 0.035 * _reel_motion
-		var lean_basis := Basis(Vector3.BACK, lean_angle)
-		var center := to_global(Vector3(0.0, sprite_center, 0.0))
-		# Rotate around the feet in the camera plane.
-		center += camera_basis * ((lean_basis * Vector3.UP - Vector3.UP) * 0.72)
-		hero_sprite.global_transform = Transform3D(
-			camera_basis * lean_basis, center)
-	else:
-		hero_sprite.position.y = sprite_center
 	if rod_pivot != null:
 		if _flexible_rod != null:
 			var cast_load := sin(rod_cast_anim * PI) * 0.55 if rod_cast_anim > 0.0 else 0.0
