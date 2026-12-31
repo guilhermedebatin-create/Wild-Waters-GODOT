@@ -1,6 +1,7 @@
 extends RefCounted
 ## Geometria decorativa e perfil de margem do Oásis do Cânion.
 
+const Rocks := preload("res://scripts/world/canyon_geometry.gd")
 const Layout := preload("res://scripts/world_layout.gd")
 
 static func coast_distance(x: float, z: float) -> float:
@@ -16,13 +17,23 @@ static func coast_distance(x: float, z: float) -> float:
 	d = minf(d, 21.3 - absf(z))
 	var inlet := 4.5 - absf(x + 6.5) * 1.15 - absf(z + 20.5) * 0.65
 	d = maxf(d, inlet)
-	return d * Layout.LAKE_SCALE
+	var irregular := 0.74 * sin(9*a + 0.8) + 0.41 * cos(14*a) + 0.23 * sin(21*a)
+	return (d + irregular * smoothstep(0, 6, -x)) * Layout.LAKE_SCALE
 
 static func shore_height(x: float, z: float, base: float) -> float:
 	# A margem do acampamento mantém suas cotas e colisões.
 	var d := coast_distance(x, z)
-	var shelf := lerpf(1.34, -5.4, smoothstep(-1.2, 3.8, d))
+	var beach := smoothstep(-0.6, 0.7, sin(x*.32 + z*.14) + .42*cos(z*.51))
+	var dry := lerpf(1.34, 0.16, smoothstep(-1.5 - beach*4.2, 0.0, d))
+	var shelf := lerpf(dry, -5.4, smoothstep(-0.2, 3.8 + beach*1.3, d))
+	shelf += 0.75 * smoothstep(5.5, 7.5, -d) * (1.0 - smoothstep(-6,0,x))
 	return lerpf(maxf(base, shelf), base, smoothstep(4.2, 6.0, x))
+
+const SHELVES := [
+	Vector4(-27.5, 0.5, 3.8, 5.0), Vector4(-25.0, 10.0, 4.2, 3.0),
+	Vector4(-17.0, 16.0, 4.0, 2.4), Vector4(-27.0, -11.0, 3.6, 4.0),
+	Vector4(-11.5, -17.0, 3.2, 3.0), Vector4(-4.5, -7.5, 2.8, 4.0)
+]
 
 static func bed_shelves(x: float, z: float, base: float) -> float:
 	# Bancos de arenito submersos em duas cotas, concentrados junto às margens.
@@ -30,16 +41,13 @@ static func bed_shelves(x: float, z: float, base: float) -> float:
 	x = local.x
 	z = local.y
 	var h := base
-	for shelf in [
-		Vector4(-27.5, 0.5, 3.8, 5.0), Vector4(-25.0, 10.0, 4.2, 3.0),
-		Vector4(-17.0, 16.0, 4.0, 2.4), Vector4(-27.0, -11.0, 3.6, 4.0),
-		Vector4(-11.5, -17.0, 3.2, 3.0), Vector4(-4.5, -7.5, 2.8, 4.0)
-	]:
+	for shelf: Vector4 in SHELVES:
 		var p := Vector2((x - shelf.x) / shelf.z, (z - shelf.y) / shelf.w)
-		var r := p.length() + sin(x * 1.1 + z * 0.7) * 0.035
-		var terrace := (1.0 - smoothstep(0.35, 0.50, r)) * 0.55
-		terrace += (1.0 - smoothstep(0.77, 1.05, r)) * 0.45
-		h = maxf(h, lerpf(base, -0.65, terrace))
+		var r := pow(pow(absf(p.x), 3.0) + pow(absf(p.y), 3.0), 0.33333)
+		r += sin(x * 1.1 + z * 0.7) * 0.058 + cos(z * 2.2) * 0.032
+		var terrace := (1.0 - smoothstep(0.43, 0.54, r)) * 0.55
+		terrace += (1.0 - smoothstep(0.83, 0.97, r)) * 0.45
+		h = maxf(h, lerpf(base, -0.54 + 0.16 * sin(shelf.x), terrace))
 	return h
 
 static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
@@ -108,50 +116,71 @@ static func _arch(st: SurfaceTool, center: Vector3) -> void:
 			_double_tri(st, a[i], a[i + 1], b[i])
 			_double_tri(st, b[i], a[i + 1], b[i + 1])
 
-static func build(parent: Node3D, terrain: Callable, make_mat: Callable, add_butte: Callable, terrain_mat: Material) -> void:
+static func build(parent: Node3D, terrain: Callable, make_mat: Callable, terrain_mat: Material) -> void:
 	var root := Node3D.new()
 	root.name = "OasisLandscape"
 	parent.add_child(root)
-	var sandstone: Material = make_mat.call(Color(0.82, 0.55, 0.40), Color(0.38, 0.29, 0.48), 0.14, 0.0, true)
+	var sandstone: Material = make_mat.call(Color("d88a56"), Color("d48a72"), 0.18, 0.0, true)
+	var red: Material = make_mat.call(Color("cc784b"), Color("bd7568"), 0.18, 0.0, true)
+	sandstone.set_shader_parameter("sandstone_wash", 1.0)
+	red.set_shader_parameter("sandstone_wash", 1.0)
 	var cliffs := _new_surface()
-	# Aberturas entre maciços deixam o horizonte visível.
-	for b in [
-		[Vector3(-43, -1, -17), 12.0, 5.8, 14.0, 0.5],
-		[Vector3(-44, -1, 5), 12.0, 5.7, 11.0, 1.5],
-		[Vector3(-26, -1, -32), 10.0, 5.0, 13.0, 1.9],
-		[Vector3(-29, -1, 29), 9.0, 4.2, 10.0, 2.3],
-		[Vector3(-12, -1, -33), 5.0, 2.5, 8.5, 2.8]
-	]:
-		add_butte.call(cliffs, Layout.lake_point(b[0]), b[1] * 1.45, b[2] * 1.45, b[3], b[4])
-	for b in [
-		[Vector3(-41, -1, -8), 10.0, 4.0, 6.5, 0.8],
-		[Vector3(-39, -1, 18), 10.0, 4.0, 6.0, 2.0],
-		[Vector3(-18, -1, -34), 8.0, 4.0, 7.0, 3.1],
-		[Vector3(-16, -1, 29), 9.0, 4.0, 6.0, 4.3]
-	]:
-		add_butte.call(cliffs, Layout.lake_point(b[0]), b[1] * 1.35, b[2] * 1.35, b[3], b[4])
+	var towers := _new_surface()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 73109
+	var center := Vector2(-26.46, 0)
+	for i in range(40):
+		var a := TAU * i / 40.0
+		var outward := Vector2.from_angle(a)
+		var tangent := outward.orthogonal()
+		var shore := center + outward * 20.0
+		while coast_distance(shore.x, shore.y) > 0 and shore.distance_to(center) < 48:
+			shore += outward * 0.5
+		if shore.x > -2.0 and absf(shore.y) < 24:
+			continue
+		var gap := smoothstep(-0.7, 0.85, sin(3*a + 1.1))
+		var depth := rng.randf_range(6, 10)
+		var p := shore + outward * (depth + 4 + gap * 6)
+		# Keep the northern spillway and the southern passage open.
+		if shore.y < -24 and absf(shore.x + 14.33) < 16:
+			p.y = minf(p.y, -53.0)
+		if shore.y > 23 and absf(shore.x + 18.66) < 12:
+			p.y = maxf(p.y, 47.0)
+		var high := rng.randf_range(14, 24) + 8 * cos(5*a) - 4 * sin(3*a)
+		var yaw := -a + rng.randf_range(-0.18, 0.18)
+		var phase := rng.randf_range(0, TAU)
+		Rocks.sandstone(cliffs, Vector3(p.x,-2,p.y), Vector3(depth, high, rng.randf_range(6,10)), yaw, Rocks.WALL, phase)
+		if cos(7*a + 0.7) > 0.0 and i != 21 and p.y > -53.0:
+			var spur := p - outward * (depth * 0.68) + tangent * 3
+			Rocks.sandstone(towers, Vector3(spur.x,-1,spur.y), Vector3(3.6 + sin(3*a), high * rng.randf_range(.42,1.03), 4.6 + cos(6*a)), yaw + .35, Rocks.SPIRE, phase+2)
+		if i in [21, 22]:
+			continue
+		if absf(shore.x + 14.33) < 7 and shore.y < 0 or absf(shore.x + 18.66) < 6 and shore.y > 0:
+			continue
+		var shelf := shore + outward * (5.0 + gap * 4)
+		Rocks.sandstone(towers, Vector3(shelf.x,-1,shelf.y), Vector3(4.1, rng.randf_range(3,7),5), yaw, Rocks.BENCH, phase)
+		for j in range(9):
+			var q := shelf - outward * rng.randf_range(2.8,4.6) + tangent * rng.randf_range(-4,4)
+			var radius := rng.randf_range(.22,1.15)
+			var y := float(terrain.call(q.x,q.y))
+			if y > .25 and coast_distance(q.x,q.y) < -radius:
+				Rocks.sandstone(cliffs, Vector3(q.x,y-radius*.52,q.y), Vector3(radius,radius*1.3,radius*.76), phase+j, Rocks.BENCH, phase+j)
 	_add_mesh(root, cliffs, sandstone, "ArenitoEmTerracos")
+	_add_mesh(root, towers, red, "Contrafortes")
 	var arch := _new_surface()
 	_arch(arch, Layout.lake_point(Vector3(-33.0, -0.2, -5.2)))
 	_add_mesh(root, arch, sandstone, "ArcoNatural")
-	for rock in [Vector4(48, -14, 10, 6), Vector4(50, 9, 11, 7), Vector4(68, -18, 15, 9)]:
-		rock_mass(root, Vector3(rock.x, 0.5, rock.y), Vector2(rock.z, rock.w),
-			8.0 + sin(rock.x) * 2.0, sandstone, rock.y)
 	var distant := _new_surface()
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 73109
-	for i in range(18):
-		var a := TAU * float(i) / 18.0 + rng.randf_range(-0.10, 0.10)
-		var r := rng.randf_range(105.0, 150.0)
-		var pos := Vector3(-27.0 + cos(a) * r, 0.5, sin(a) * r)
-		add_butte.call(distant, pos, rng.randf_range(13, 23), 7.0, rng.randf_range(9, 22), a)
-	var far_mat: Material = make_mat.call(Color(0.70, 0.50, 0.43), Color(0.40, 0.32, 0.50), 0.08, 0.0, true)
+	for i in range(28):
+		var a := TAU * i / 28.0
+		var p := center + Vector2.from_angle(a) * rng.randf_range(90, 134)
+		Rocks.sandstone(distant, Vector3(p.x,-3,p.y), Vector3(16,rng.randf_range(16,38),rng.randf_range(14,26)), -a, Rocks.MESA, a*4)
+	var far_mat: Material = make_mat.call(Color("94869d"), Color("695a79"), 0.08)
 	_add_mesh(root, distant, far_mat, "MesasNoHorizonte")
+	root.get_node("MesasNoHorizonte").cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_vegetation(root, terrain, make_mat)
 
 static func _vegetation(parent: Node3D, terrain: Callable, make_mat: Callable) -> void:
-	var trunks := _new_surface()
-	var leaves := _new_surface()
 	var reeds := _new_surface()
 	var seed_heads := _new_surface()
 	var rng := RandomNumberGenerator.new()
@@ -171,33 +200,6 @@ static func _vegetation(parent: Node3D, terrain: Callable, make_mat: Callable) -
 				break
 	for i in range(spots.size()):
 		var p := spots[i]
-		if i % 5 == 0:
-			var h := rng.randf_range(2.5, 4.0)
-			for k in range(6):
-				var t0 := float(k) / 6.0
-				var t1 := float(k + 1) / 6.0
-				var c0 := p + Vector3(0.45 * t0 * t0, h * t0, 0.18 * t0)
-				var c1 := p + Vector3(0.45 * t1 * t1, h * t1, 0.18 * t1)
-				for side in range(6):
-					var a0 := TAU * float(side) / 6.0
-					var a1 := TAU * float(side + 1) / 6.0
-					var v0 := c0 + Vector3(cos(a0), 0, sin(a0)) * lerpf(0.19, 0.11, t0)
-					var v1 := c0 + Vector3(cos(a1), 0, sin(a1)) * lerpf(0.19, 0.11, t0)
-					var v2 := c1 + Vector3(cos(a0), 0, sin(a0)) * lerpf(0.19, 0.11, t1)
-					var v3 := c1 + Vector3(cos(a1), 0, sin(a1)) * lerpf(0.19, 0.11, t1)
-					_double_tri(trunks, v0, v1, v2)
-					_double_tri(trunks, v1, v3, v2)
-			var crown := p + Vector3(0.45, h, 0.18)
-			for k in range(8):
-				var a := TAU * float(k) / 8.0 + rng.randf_range(-0.15, 0.15)
-				var dir := Vector3(cos(a), 0, sin(a))
-				var side := Vector3(-sin(a), 0, cos(a))
-				var mid := crown + dir * 0.85 + Vector3.UP * 0.34
-				var tip := crown + dir * rng.randf_range(1.4, 1.9) - Vector3.UP * 0.42
-				for edge in [-1.0, 1.0]:
-					var wing: Vector3 = mid + side * 0.48 * float(edge) - Vector3.UP * 0.13
-					_double_tri(leaves, crown, mid, wing)
-					_double_tri(leaves, mid, tip, wing)
 		for k in range(18):
 			var a := rng.randf_range(0, TAU)
 			var base := p + Vector3(cos(a), 0, sin(a)) * rng.randf_range(0.05, 0.72)
@@ -209,7 +211,5 @@ static func _vegetation(parent: Node3D, terrain: Callable, make_mat: Callable) -
 				var top := tip + Vector3.UP * 0.18
 				_double_tri(seed_heads, tip - side * 0.7, tip + side * 0.7, top)
 				_double_tri(seed_heads, tip - side * 0.7, top, tip - Vector3.UP * 0.08)
-	_add_mesh(parent, trunks, make_mat.call(Color(0.48, 0.32, 0.19), Color(0.34, 0.29, 0.43), 0.12), "Troncos")
-	_add_mesh(parent, leaves, make_mat.call(Color(0.43, 0.54, 0.24), Color(0.32, 0.34, 0.48), 0.12), "Palmas")
 	_add_mesh(parent, reeds, make_mat.call(Color(0.49, 0.54, 0.27), Color(0.34, 0.33, 0.46), 0.12), "Juncos")
 	_add_mesh(parent, seed_heads, make_mat.call(Color(0.85, 0.69, 0.37), Color(0.38, 0.30, 0.44), 0.12), "Espigas")

@@ -4,29 +4,19 @@ render_mode blend_mix, depth_draw_opaque, cull_disabled;
 uniform vec4 flow_top_color : source_color = vec4(0.18, 0.72, 0.80, 0.90);
 uniform vec4 flow_bot_color : source_color = vec4(0.76, 0.94, 0.94, 0.96);
 uniform vec4 foam_streak_color : source_color = vec4(0.95, 0.98, 0.95, 1.0);
+uniform bool pool = false;
 uniform float flow_speed : hint_range(0.5, 6.0) = 2.6;
 
-float hash21(vec2 p) {
-	p = fract(p * vec2(123.34, 456.21));
-	p += dot(p, p + 45.32);
-	return fract(p.x * p.y);
-}
-
 float vnoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	vec2 u = f * f * (3.0 - 2.0 * f);
-	return mix(
-		mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-		mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-		u.y
-	);
+	float x = p.x * 3.1 + 0.6*sin(p.y*2.7 + p.x);
+	return 0.5 + 0.24*sin(x + sin(p.y*2.1)) + 0.16*sin(x*1.73 - p.y*2.9) + 0.10*cos(p.y*4.2 + x*0.7);
 }
 
 void vertex() {
 	float t = TIME * flow_speed;
 	float wave = sin(UV.y * 12.0 - t * 3.0 + VERTEX.x * 1.8) * 0.08;
-	VERTEX.z += wave;
+	VERTEX.y += wave * sin(UV.y * 3.14159);
+	VERTEX.x *= 1.0 + UV.y * 0.08 + 0.036 * sin(UV.y * 13.0 - t) + 0.014*sin(UV.y*41.0+t);
 }
 
 void fragment() {
@@ -46,14 +36,21 @@ void fragment() {
 	vec3 base = mix(flow_top_color.rgb, flow_bot_color.rgb, UV.y);
 	vec3 col = mix(base, foam_streak_color.rgb, foam * 0.82);
 
+	if (pool) {
+		float dist = length((UV - vec2(0.5, 0.24)) * vec2(1.0, 1.4)) + 0.04*n2;
+		float rings = smoothstep(0.78, 1.0, sin(dist*45.0 - t*2.0));
+		foam = (1.0 - smoothstep(0.07,0.26,dist)) * n1 + 0.15*rings + 0.4*base_foam;
+		col = mix(vec3(0.045,0.36,0.31), foam_streak_color.rgb, foam);
+	}
 	ALBEDO = col;
 	ROUGHNESS = 0.85;
 	EMISSION = foam_streak_color.rgb * (base_foam * 0.25 + streaks * 0.10);
-	ALPHA = clamp(mix(0.86, 0.98, foam), 0.0, 1.0);
+
 }
 
 void light() {
 	vec3 norm_light = LIGHT_COLOR / 3.14159;
 	float ndl = max(dot(NORMAL, LIGHT), 0.0);
-	DIFFUSE_LIGHT += norm_light * (0.58 + 0.42 * ndl * ATTENUATION);
+	float light = LIGHT_IS_DIRECTIONAL ? 0.46 + 0.34 * ndl * ATTENUATION : ndl * ATTENUATION;
+	DIFFUSE_LIGHT += norm_light * light;
 }

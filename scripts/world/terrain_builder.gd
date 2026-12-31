@@ -30,6 +30,8 @@ static func build(parent: Node3D, height: Callable, make_mat: Callable, tex_terr
 				var wet_k := clampf((0.75 - y) / 0.60, 0.0, 1.0)
 				col = col.lerp(Color(0.50, 0.36, 0.24), wet_k)
 
+			var sand := smoothstep(-0.08, 0.25, y) * (1.0 - smoothstep(0.78, 1.36, y))
+			col = col.lerp(Color("e9c48a"), sand)
 			st.set_color(col)
 			st.set_uv(Vector2(ux * 14.0, vz * 14.0))
 			var road := WorldLayout.road_distance(Vector2(x, z)) if x > 3.0 and x < 60.0 and absf(z) < 25.0 else 10.0

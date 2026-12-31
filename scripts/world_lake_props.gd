@@ -1,6 +1,7 @@
 extends Node3D
 class_name WorldLakeProps
 
+const Rocks := preload("res://scripts/world/canyon_geometry.gd")
 const OasisLandscape := preload("res://scripts/oasis_landscape.gd")
 const Layout := preload("res://scripts/world_layout.gd")
 
@@ -146,12 +147,17 @@ func setup(
 	_build_wrecked_boat()
 	_build_lakebed_life()
 	_build_south_portal()
+	_build_shelf_rocks()
 	_build_waterfall(waterfall_stream)
 	_build_lever_and_golem(gear_stream, splash_stream)
 	_build_floating_planks()
 	_build_past_fragments()
 	_build_old_wood_spots()
 	_build_ambient_life()
+	for packed in [preload("res://scenes/BrokenArch.tscn"), preload("res://scenes/OasisBank.tscn"), preload("res://scenes/PierGear.tscn")]:
+		var detail = packed.instantiate()
+		add_child(detail)
+		detail.build(self)
 
 func get_boat_obstacles() -> Array:
 	return _nav_obstacles
@@ -214,9 +220,15 @@ func _add_cyl(parent: Node3D, p: Vector3, rt: float, rb: float, h: float, segs: 
 	parent.add_child(mi)
 	return mi
 
+func _sandstone_relic() -> ShaderMaterial:
+	var stone := _make_mat(Color("cbb18a"))
+	stone.set_shader_parameter("strata_strength", .34)
+	stone.set_shader_parameter("sandstone_wash", .65)
+	return stone
+
 func _build_submerged_ruins() -> void:
 	# Um único conjunto arqueológico na enseada noroeste.
-	var stone := _make_mat(Color(0.80, 0.83, 0.82), _tex_ruin, 0.42)
+	var stone := _sandstone_relic()
 	var moss := _make_mat(Color(0.32, 0.49, 0.34))
 	var brass := _make_mat(Color(0.69, 0.56, 0.32))
 	var site := Node3D.new()
@@ -234,7 +246,7 @@ func _build_submerged_ruins() -> void:
 	# Colunata partida nas duas laterais do pátio.
 	for side in [-1.0, 1.0]:
 		for i in range(3):
-			var x := float(side) * 3.1
+			var x := -3.1 if side < 0 else 2.15 # Canal livre junto à estela.
 			var z := -2.0 + float(i) * 2.0
 			var h := 2.5 + float((i + (1 if side > 0 else 0)) % 3) * 0.65
 			_add_cyl(site, Vector3(x, 0.25, z), 0.65, 0.72, 0.44, 8, stone)
@@ -243,7 +255,7 @@ func _build_submerged_ruins() -> void:
 			if h + floor_y > -0.7:
 				_nav_obstacles.append({"x": -41.0 + x, "z": -23.0 + z, "r": 0.85})
 	_add_box(site, Vector3(-3.1, 3.2, -1.0), Vector3(0.85, 0.5, 3.0), stone, Vector3(8, 0, 0))
-	_add_box(site, Vector3(3.1, 2.8, 0.5), Vector3(0.85, 0.48, 2.2), stone, Vector3(-12, 0, 0))
+	_add_box(site, Vector3(2.15, 2.8, 0.5), Vector3(0.85, 0.48, 2.2), stone, Vector3(-12, 0, 0))
 	# Altar baixo e degraus submersos, com incrustações de bronze.
 	_add_cyl(site, Vector3(0, 0.35, 0), 1.45, 1.65, 0.55, 8, stone)
 	_add_cyl(site, Vector3(0, 0.68, 0), 1.18, 1.22, 0.14, 8, brass)
@@ -251,6 +263,8 @@ func _build_submerged_ruins() -> void:
 	for i in range(3):
 		_add_box(site, Vector3(0, 0.17 - float(i) * 0.06, 2.0 + float(i) * 0.65),
 			Vector3(2.1, 0.20, 0.70), stone)
+
+	preload("res://scripts/world/static_details.gd").merge(site)
 
 	# Estela interativa permanece acessível pela água.
 	var stele := Node3D.new()
@@ -266,7 +280,11 @@ func _build_submerged_ruins() -> void:
 	_stele_rune_mat.emission_enabled = true
 	_stele_rune_mat.emission = Color(0.22, 0.92, 0.88)
 	_stele_rune_mat.emission_energy_multiplier = 1.65
-	_add_box(stele, Vector3(0, 0.78, 0.18), Vector3(0.44, 0.56, 0.05), _stele_rune_mat)
+	_add_box(stele, Vector3(0, 0.78, 0.18), Vector3(.19,.19,.05), _stele_rune_mat,Vector3(0,0,45))
+	for side in [-1,1]:
+		for edge in [-1,1]:
+			_add_box(stele, Vector3(.14*side,.78+.18*edge,.18),Vector3(.055,.46,.05),brass,Vector3(0,0,side*edge*38))
+		_add_cyl(stele,Vector3(0,.78+.53*side,0),.59,.61,.11,8,stone)
 	_nav_obstacles.append({"x": ruin_clue_pos.x, "z": ruin_clue_pos.z, "r": 1.35})
 func _sample_bed_y(x: float, z: float) -> float:
 	if _terrain_fn.is_valid():
@@ -279,8 +297,8 @@ func _build_moon_islet() -> void:
 	root.position = moon_islet_pos
 	add_child(root)
 
-	var m_sand: ShaderMaterial = _make_mat(Color(0.84, 0.68, 0.48), _tex_cliff, 0.25)
-	var m_ruin: ShaderMaterial = _make_mat(Color.WHITE, _tex_ruin, 0.42)
+	var m_sand: ShaderMaterial = _make_mat(Color("ce9561"))
+	var m_ruin := _sandstone_relic()
 	var m_brass: ShaderMaterial = _make_mat(Color(0.84, 0.66, 0.28))
 	var m_shrub: ShaderMaterial = _make_mat(Color(0.36, 0.54, 0.32))
 	var m_wood: ShaderMaterial = _make_mat(Color(0.56, 0.36, 0.22), _tex_wood, 0.52)
@@ -416,6 +434,44 @@ func _build_south_portal() -> void:
 	_add_box(root, Vector3(-2.1, 3.85, 0.0), Vector3(2.3, 0.55, 1.35), m_ruin, Vector3(0.0, 0.0, -7.0))
 	_add_box(root, Vector3( 2.2, 3.80, 0.0), Vector3(2.1, 0.55, 1.35), m_ruin, Vector3(0.0, 0.0,  9.0))
 
+static func _water_plane(parent: Node3D, material: ShaderMaterial, center: Vector3, size: Vector2, angle: float) -> void:
+	var mesh := PlaneMesh.new()
+	mesh.size = size
+	mesh.subdivide_width = 16
+	mesh.subdivide_depth = 28
+	var sheet := MeshInstance3D.new()
+	sheet.mesh = mesh
+	sheet.material_override = material
+	sheet.position = center
+	sheet.rotation_degrees.x = angle
+	sheet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(sheet)
+
+func _build_shelf_rocks() -> void:
+	var stone := _make_mat(Color("c68c62"))
+	stone.set_shader_parameter("strata_strength", 0.58)
+	stone.set_shader_parameter("submerged_rock", true)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for spot: Vector4 in OasisLandscape.SHELVES:
+		var center := Layout.lake_to_world(Vector2(spot.x, spot.y))
+		for i in range(3):
+			var p := center + Vector2.from_angle(spot.x + i * 2.1) * spot.z * 0.66
+			var bed := _sample_bed_y(p.x, p.y)
+			if bed < -0.60:
+				Rocks.sandstone(st, Vector3(p.x,bed-0.6,p.y), Vector3(1.65, -bed+0.10, 1.15), spot.x+i, Rocks.BENCH, spot.y+i)
+	# Small outcrops only along the non-navigable shoreline.
+	for z in [-18, -13, 5, 14, 21]:
+		var x := -70.0
+		while x < -30 and _sample_bed_y(x,z) > -0.10:
+			x += 0.25
+		if x >= -30:
+			continue
+		for i in range(3):
+			Rocks.sandstone(st, Vector3(x-i*0.28,-0.77,z+i*.52), Vector3(.56,1.18+i*.14,.67), z+i, Rocks.BENCH, x+i)
+		_nav_obstacles.append({"x":x,"z":z+0.5,"r":1.12})
+	OasisLandscape._add_mesh(self, st, stone, "SunkenSandstone")
+
 func _build_waterfall(waterfall_stream: AudioStream) -> void:
 	var root: Node3D = Node3D.new()
 	root.name = "NorthernWaterfall"
@@ -429,53 +485,34 @@ func _build_waterfall(waterfall_stream: AudioStream) -> void:
 	# Arenito erodido em terraços ao redor do canal antigo.
 	OasisLandscape.rock_mass(root, Vector3(-4.5, -5.5, -2.2), Vector2(3.5, 3.6), 15.5, m_cliff, 0.7)
 	OasisLandscape.rock_mass(root, Vector3(4.5, -5.5, -2.5), Vector2(3.6, 3.8), 16.2, m_cliff, 2.1)
-	OasisLandscape.rock_mass(root, Vector3(0.0, -5.5, -5.0), Vector2(4.5, 3.0), 15.5, m_cliff, 1.4)
+	OasisLandscape.rock_mass(root, Vector3(0.0, -5.5, -5.0), Vector2(4.5, 3.0), 13.6, m_cliff, 1.4)
 	OasisLandscape.rock_mass(root, Vector3(-6.3, -4.5, 0.3), Vector2(2.0, 2.0), 7.5, m_cliff, 3.3)
 	OasisLandscape.rock_mass(root, Vector3(6.6, -4.5, 0.1), Vector2(2.1, 2.0), 8.0, m_cliff, 4.2)
 	# O canal nasce num reservatório entre escarpas atrás da queda.
 	OasisLandscape.rock_mass(root, Vector3(-6.0, -5.5, -10.0), Vector2(6.5, 9.0), 16.0, m_cliff, 1.1)
 	OasisLandscape.rock_mass(root, Vector3(6.0, -5.5, -10.0), Vector2(6.5, 9.0), 15.8, m_cliff, 2.8)
 	OasisLandscape.rock_mass(root, Vector3(0.0, -5.5, -19.0), Vector2(10.0, 6.0), 18.5, m_cliff, 4.8)
-	var stream := MeshInstance3D.new()
-	var stream_mesh := SurfaceTool.new()
-	stream_mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in range(20):
-		var t0 := float(i) / 20.0
-		var t1 := float(i + 1) / 20.0
-		var c0 := Vector3(sin(t0 * 5.0) * t0 * 0.7, 9.05 + t0 * 0.55, -0.8 - t0 * 15.0)
-		var c1 := Vector3(sin(t1 * 5.0) * t1 * 0.7, 9.05 + t1 * 0.55, -0.8 - t1 * 15.0)
-		var w0 := 1.9 - t0 * 0.65 + sin(t0 * 19.0) * 0.13
-		var w1 := 1.9 - t1 * 0.65 + sin(t1 * 19.0) * 0.13
-		for v in [c0 - Vector3.RIGHT * w0, c0 + Vector3.RIGHT * w0, c1 - Vector3.RIGHT * w1,
-			c0 + Vector3.RIGHT * w0, c1 + Vector3.RIGHT * w1, c1 - Vector3.RIGHT * w1]:
-			stream_mesh.add_vertex(v)
-	stream_mesh.generate_normals()
-	stream.mesh = stream_mesh.commit()
-	var stream_mat := StandardMaterial3D.new()
-	stream_mat.albedo_color = Color(0.12, 0.52, 0.50)
-	stream_mat.roughness = 0.28
-	stream_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	stream.material_override = stream_mat
-	root.add_child(stream)
-	_add_box(root, Vector3(-2.35, 4.2, -0.9), Vector3(0.85, 8.8, 1.6), m_ruin)
-	_add_box(root, Vector3( 2.35, 4.2, -0.9), Vector3(0.85, 8.8, 1.6), m_ruin)
-
-	# Flow-mapped waterfall curtain
-	var wf_mat: ShaderMaterial = ShaderMaterial.new()
-	wf_mat.shader = _waterfall_shader
-
-	var qm: PlaneMesh = PlaneMesh.new()
-	qm.size = Vector2(3.8, 9.6)
-	qm.subdivide_width = 16
-	qm.subdivide_depth = 28
-	var sheet: MeshInstance3D = MeshInstance3D.new()
-	sheet.mesh = qm
-	sheet.material_override = wf_mat
-	sheet.position = Vector3(0.0, 4.2, -0.75)
-	sheet.rotation_degrees.x = 84.0
-	sheet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(sheet)
-
+	# Basin floor below the waterline, framed by the existing sandstone.
+	var stone := _make_mat(Color("bc7251"))
+	stone.set_shader_parameter("strata_strength", 0.64)
+	var rock_mesh := SurfaceTool.new()
+	rock_mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	Rocks.sandstone(rock_mesh, Vector3(0,-2,-5.2), Vector3(5.2,10.60,5.65), 0, Rocks.BENCH, 0.7)
+	Rocks.sandstone(rock_mesh, Vector3(0,-2,-12.55), Vector3(6.2,20.15,6.35), 0, Rocks.WALL, 1.4)
+	for side in [-1,1]:
+		Rocks.sandstone(rock_mesh, Vector3(side*4.3,0,-8.7), Vector3(3.4,18.7+side,3.8), 0, Rocks.SPIRE, float(side))
+	OasisLandscape._add_mesh(root, rock_mesh, stone, "ReservoirWalls")
+	for side in [-1,1]:
+		OasisLandscape.rock_mass(root, Vector3(side*3.30,-2,-4.55), Vector2(2.35,3.9), 12.0, m_cliff, side)
+		OasisLandscape.rock_mass(root, Vector3(side*2.55,6,-10.6), Vector2(2.4,3.3), 13.5, m_cliff, side)
+	var flow := ShaderMaterial.new()
+	flow.shader = _waterfall_shader
+	var pool := flow.duplicate() as ShaderMaterial
+	pool.set_shader_parameter("pool", true)
+	_water_plane(root, pool, Vector3(0,9.12,-4.75), Vector2(4.03,7.9), 0)
+	_water_plane(root, pool, Vector3(0,18.62,-11.0), Vector2(2.95,5.8), 0)
+	_water_plane(root, flow, Vector3(0,13.78,-7.64), Vector2(2.95,9.85), 83)
+	_water_plane(root, flow, Vector3(0,4.35,-0.39), Vector2(4.05,9.6), 84)
 	# Base foam & mist particle burst
 	var mist: CPUParticles3D = CPUParticles3D.new()
 	mist.position = Vector3(0.0, 0.25, 0.45)
@@ -486,7 +523,13 @@ func _build_waterfall(waterfall_stream: AudioStream) -> void:
 	sm.height = 0.22
 	var mm: StandardMaterial3D = StandardMaterial3D.new()
 	mm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mm.albedo_color = Color(0.92, 0.98, 0.96, 0.65)
+	mm.albedo_color = Color(0.92, 0.98, 0.96, 0.23)
+	mm.vertex_color_use_as_albedo = true
+	var fade := Gradient.new()
+	fade.colors = PackedColorArray([Color.WHITE, Color(1,1,1,0)])
+	mist.color_ramp = fade
+	sm.radial_segments = 8
+	sm.rings = 4
 	mm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	sm.material = mm
 	mist.mesh = sm
@@ -500,6 +543,10 @@ func _build_waterfall(waterfall_stream: AudioStream) -> void:
 	mist.scale_amount_min = 0.65
 	mist.scale_amount_max = 1.65
 	root.add_child(mist)
+	var spray := mist.duplicate() as CPUParticles3D
+	spray.position = Vector3(0,9.15,-6.9)
+	spray.amount = 24
+	root.add_child(spray)
 
 	if waterfall_stream != null:
 		if "loop" in waterfall_stream:
@@ -510,6 +557,11 @@ func _build_waterfall(waterfall_stream: AudioStream) -> void:
 		asp.max_distance = 28.0
 		asp.autoplay = true
 		root.add_child(asp)
+		var upper := asp.duplicate() as AudioStreamPlayer3D
+		upper.position = spray.position
+		upper.volume_db = -17
+		upper.pitch_scale = 1.12
+		root.add_child(upper)
 
 	_nav_obstacles.append({"x": waterfall_pos.x - 3.8, "z": waterfall_pos.z - 1.2, "r": 2.1})
 	_nav_obstacles.append({"x": waterfall_pos.x + 3.8, "z": waterfall_pos.z - 1.2, "r": 2.1})
@@ -525,8 +577,9 @@ func _build_lever_and_golem(gear_stream: AudioStream, splash_stream: AudioStream
 	lp.position = lever_pos
 	lp.rotation_degrees.y = 35.0
 	add_child(lp)
-	_add_cyl(lp, Vector3(0.0, -0.55, 0.0), 1.45, 1.85, 1.4, 8, m_ruin)
-	_add_box(lp, Vector3(0.0, 0.35, 0.0), Vector3(0.76, 0.62, 0.58), m_ruin)
+	var base_stone := _sandstone_relic()
+	_add_cyl(lp, Vector3(0.0, -0.55, 0.0), 1.45, 1.85, 1.4, 8, base_stone)
+	_add_box(lp, Vector3(0.0, 0.35, 0.0), Vector3(0.76, 0.62, 0.58), base_stone)
 	_add_cyl(lp, Vector3(-0.42, 0.45, 0.0), 0.26, 0.26, 0.10, 8, m_brass, Vector3(0.0, 0.0, 90.0))
 
 	_lever_rune_mat = StandardMaterial3D.new()
@@ -802,17 +855,19 @@ func _build_past_fragments() -> void:
 		root.position = p
 		add_child(root)
 
-		var crys_mat: StandardMaterial3D = StandardMaterial3D.new()
-		crys_mat.albedo_color = Color(0.28, 0.96, 0.92)
-		crys_mat.emission_enabled = true
-		crys_mat.emission = Color(0.24, 0.95, 0.88)
-		crys_mat.emission_energy_multiplier = 0.22
-		_add_box(root, Vector3.ZERO, Vector3(0.20, 0.25, 0.20), crys_mat, Vector3(14.0, 45.0, 12.0))
-
-		var ring: Node3D = Node3D.new()
+		var ring := Node3D.new()
 		root.add_child(ring)
-		_add_box(ring, Vector3.ZERO, Vector3(0.54, 0.08, 0.10), m_ring, Vector3(22.0, 0.0, 16.0))
-		_add_box(ring, Vector3.ZERO, Vector3(0.10, 0.08, 0.54), m_ring, Vector3(22.0, 0.0, 16.0))
+		var timber := _make_mat(Color(0.62, 0.38, 0.20), _tex_wood)
+		_add_cyl(root, Vector3.ZERO, 0.29, 0.25, 0.16, 10, timber)
+		_add_cyl(root, Vector3.UP * 0.075, 0.30, 0.30, 0.035, 10, m_ring)
+		_add_cyl(ring, Vector3.UP * 0.13, 0.14, 0.19, 0.09, 8, m_ring)
+		var crystal := StandardMaterial3D.new()
+		crystal.albedo_color = Color(0.13, 0.57, 0.53)
+		crystal.emission_enabled = true
+		crystal.emission = Color(0.12, 0.78, 0.71)
+		crystal.emission_energy_multiplier = 0.42
+		_add_cyl(ring, Vector3.UP * 0.24, 0.10, 0.135, 0.15, 6, crystal)
+		_add_cyl(ring, Vector3.UP * 0.37, 0.0, 0.10, 0.11, 6, crystal)
 
 		_frag_nodes.append({"node": root, "ring": ring, "name": str(d["name"]), "pos": p, "phase": float(i) * 0.9, "collected": false})
 
@@ -1012,7 +1067,7 @@ func _build_ambient_life() -> void:
 	# Golem Voador Distante cruzando o horizonte do cânion
 	_flying_golem = Node3D.new()
 	_flying_golem.name = "DistantFlyingGolem"
-	_flying_golem.position = Vector3(-16.0, 21.0, -34.0)
+	_flying_golem.position = Vector3(1, 29, -4)
 	add_child(_flying_golem)
 	var m_fg := _make_mat(Color(0.58, 0.62, 0.70), _tex_ruin, 0.35)
 	var m_fg_core := StandardMaterial3D.new()
@@ -1020,10 +1075,15 @@ func _build_ambient_life() -> void:
 	m_fg_core.emission_enabled = true
 	m_fg_core.emission = Color(0.28, 0.96, 0.92)
 	m_fg_core.emission_energy_multiplier = 1.8
-	_add_box(_flying_golem, Vector3.ZERO, Vector3(1.2, 0.8, 2.4), m_fg)
-	_add_box(_flying_golem, Vector3(-2.1, 0.1, 0.1), Vector3(3.2, 0.16, 0.95), m_fg, Vector3(0.0, 12.0, 8.0))
-	_add_box(_flying_golem, Vector3( 2.1, 0.1, 0.1), Vector3(3.2, 0.16, 0.95), m_fg, Vector3(0.0, -12.0, -8.0))
+	_add_cyl(_flying_golem,Vector3.ZERO,.25,.66,2.4,7,m_fg,Vector3(-90,0,0))
+	for side in [-1,1]:
+		for j in 4:
+			var p := Vector3(side*(.8+j*.76),.04*j*j,.23*j)
+			_add_box(_flying_golem,p,Vector3(.91,.24-.035*j,1.42-.31*j),m_fg,Vector3(0,-side*15,side*j*6))
+		_add_cyl(_flying_golem,Vector3(.63*side,.14,.93),.08,.28,1.5,6,m_fg,Vector3(59,0,-side*18))
 	_add_box(_flying_golem, Vector3(0.0, -0.35, -0.4), Vector3(0.45, 0.45, 0.45), m_fg_core, Vector3(0.0, 0.0, 45.0))
+
+	preload("res://scripts/world/static_details.gd").merge(_flying_golem)
 
 func set_ambient_time(phase_idx: int) -> void:
 	var night_or_dusk: bool = (phase_idx == 2 or phase_idx == 3)
@@ -1068,7 +1128,7 @@ func update_world(delta: float, elapsed: float, player_pos: Vector3, player_on_b
 		var node: Node3D = p["node"] as Node3D
 		var pos: Vector3 = p["pos"]
 		var wh: float = float(_wave_fn.call(pos.x, pos.z, elapsed))
-		node.position.y = 0.08 + wh
+		node.position.y = 0.08 + wh - 0.012
 		node.rotation.z = sin(elapsed * 2.1 + float(p["phase"])) * 0.08
 		if player_on_boat and Vector2(player_pos.x - pos.x, player_pos.z - pos.z).length() < 2.25:
 			p["collected"] = true
@@ -1102,11 +1162,10 @@ func update_world(delta: float, elapsed: float, player_pos: Vector3, player_on_b
 		if bool(f["collected"]):
 			continue
 		var node: Node3D = f["node"] as Node3D
-		var ring: Node3D = f["ring"] as Node3D
 		var base_p: Vector3 = f["pos"]
-		node.position.y = base_p.y + sin(elapsed * 1.7 + float(f["phase"])) * 0.035
+		node.position.y = 0.08 + float(_wave_fn.call(base_p.x, base_p.z, elapsed)) + 0.012
 		node.rotation.y += delta * 0.22
-		ring.rotation.x = sin(elapsed * 1.7 + float(f["phase"])) * 0.08
+		node.rotation.x = sin(elapsed * 1.7 + float(f["phase"])) * 0.08
 
 	# Sequência de Despertar do Golem em 5 Fases
 	if golem_state == GolemState.WAKING:
@@ -1243,11 +1302,13 @@ func update_world(delta: float, elapsed: float, player_pos: Vector3, player_on_b
 		b["ang"] = ang
 		var rad: float = float(b["rad"])
 		var bn: Node3D = b["node"] as Node3D
-		bn.position = Vector3(-6.0 + cos(ang) * rad, float(b["y"]) + sin(elapsed * 1.8) * 0.35, sin(ang) * rad)
+		bn.position = Vector3(-23.0 + cos(ang) * rad * 1.8, float(b["y"]) + sin(elapsed * 1.8) * 0.35, sin(ang) * rad * 1.8)
 		bn.rotation.y = -ang
+		for wing in [1, 2]:
+			bn.get_child(wing).rotation.z = (1 if wing == 2 else -1) * (0.14 + 0.24*sin(elapsed*6.0 + rad)*maxf(0,sin(ang*3)))
 
 	if _flying_golem != null:
 		_flying_golem_ang += delta * 0.12
-		var fg_r: float = 34.0
-		_flying_golem.position = Vector3(-8.0 + cos(_flying_golem_ang) * fg_r, 20.5 + sin(elapsed * 0.8) * 1.4, -4.0 + sin(_flying_golem_ang) * fg_r)
-		_flying_golem.rotation.y = -_flying_golem_ang
+		var fg_r: float = 24.0
+		_flying_golem.position = Vector3(-23.0 + cos(_flying_golem_ang) * fg_r, 29.0 + sin(elapsed * 0.8) * 1.4, -4.0 + sin(_flying_golem_ang) * fg_r)
+		_flying_golem.rotation.y = PI - _flying_golem_ang

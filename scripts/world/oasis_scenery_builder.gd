@@ -3,10 +3,9 @@ extends RefCounted
 ## Monta a paisagem e os limites da margem.
 
 const OasisLandscape := preload("res://scripts/oasis_landscape.gd")
-const CanyonGeometry := preload("res://scripts/world/canyon_geometry.gd")
 
 static func build(parent: Node3D, height: Callable, make_mat: Callable, terrain_mat: Material) -> void:
-	OasisLandscape.build(parent, height, make_mat, Callable(CanyonGeometry, "add_sculpted_butte"), terrain_mat)
+	OasisLandscape.build(parent, height, make_mat, terrain_mat)
 
 	# Mureta de arenito e cerca de fronteira na borda oeste do acampamento (abertura livre no Píer!)
 	var rim_root := Node3D.new()

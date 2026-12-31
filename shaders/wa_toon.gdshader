@@ -7,6 +7,8 @@ uniform bool use_texture = false;
 
 uniform sampler2D secondary_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform bool use_terrain_blend = false;
+uniform bool submerged_rock = false;
+uniform float sandstone_wash = 0.0;
 uniform float strata_strength : hint_range(0.0, 1.0) = 0.0;
 
 uniform sampler2D wash_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
@@ -103,10 +105,16 @@ void fragment() {
 	if (strata_strength > 0.0) {
 		float y = v_world_pos.y + sin(v_world_pos.x * 0.33 + v_world_pos.z * 0.27) * 0.28
 			+ sin(v_world_pos.z * 0.71 - v_world_pos.x * 0.19) * 0.12;
-		float light_layer = smoothstep(0.70, 0.97, sin(y * 3.7));
+		float pigment = sample_triplanar_r(wash_tex, v_world_pos, v_world_nrm, 0.13);
+		y += 0.58 * (pigment - 0.5);
+		float light_layer = smoothstep(0.48, 0.98, sin(y * 3.7 + sin(y * 1.31)));
+		col *= mix(vec3(0.83, 0.73, 0.72), vec3(1.17, 1.12, 1.03),
+			smoothstep(-0.95, 0.95, sin(y * 1.67 + pigment * 2.0))) * strata_strength + (1.0 - strata_strength);
 		float dark_layer = smoothstep(0.81, 0.99, sin(y * 2.2 + 0.8));
 		col = mix(col, col * vec3(1.28, 1.13, 0.91), light_layer * strata_strength);
-		col *= 1.0 - dark_layer * 0.19 * strata_strength;
+		col *= 1.0 - dark_layer * 0.16 * strata_strength;
+		float ochre = smoothstep(0.25,0.85,pigment) * sandstone_wash;
+		col.gb += col.r * vec2(.078,.023) * ochre;
 	}
 
 	// World-space Wild Arms 3 Watercolor Washes, Subtle Cold-Press Paper & Edge Pigment Pooling
@@ -151,6 +159,15 @@ void fragment() {
 		col = clamp(floor(col * q + bayer * 0.35) / q, vec3(0.0), vec3(1.0));
 	}
 
+	if ((use_terrain_blend || submerged_rock) && v_world_pos.y < 0.08) {
+		vec2 p = v_world_pos.xz * 3.7;
+		float t = TIME * 0.73;
+		p += 0.55 * sin(p.yx * 1.31 + vec2(t, -t));
+		float rays = sin(p.x + t) + sin(p.y - t) + sin(0.81 * (p.x + p.y) + t * 0.66);
+		float caustic = 1.0 - smoothstep(0.02, 0.31, abs(rays));
+		float fade = smoothstep(-4.2, -0.6, v_world_pos.y) * (1.0 - smoothstep(-0.18, 0.08, v_world_pos.y));
+		col += vec3(0.12, 0.20, 0.17) * caustic * fade * max(v_world_nrm.y, 0.0);
+	}
 	ALBEDO = col;
 	ROUGHNESS = 0.94;
 	METALLIC = 0.0;
@@ -179,6 +196,11 @@ void light() {
 		cool_shadow = mix(cool_shadow, shadow_tint.rgb * 0.58, hatch);
 	}
 
+	// Warm reflected sand on the canyon faces, modulated by the sun.
+	if (LIGHT_IS_DIRECTIONAL && sandstone_wash > 0.0) {
+		float bounce = 0.34 + 0.29 * smoothstep(-0.9, 0.65, ndl);
+		cool_shadow = mix(cool_shadow, albedo_lit * vec3(1.0, 0.93, 0.84), bounce * sandstone_wash);
+	}
 	float light_fac = band1 * ATTENUATION;
 	vec3 shaded = mix(cool_shadow, albedo_lit, light_fac);
 

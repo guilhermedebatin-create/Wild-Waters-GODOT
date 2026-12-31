@@ -96,7 +96,7 @@ var _terrain_material: ShaderMaterial
 var _outline_mat: ShaderMaterial
 
 var _boat_pivot: Node3D
-var _boat_base_pos := Vector3(-1.35, 0.15, 5.15)
+var _boat_base_pos := Vector3(-3.15, 0.15, 4.35)
 var _boat_base_yaw := deg_to_rad(72.0)
 
 var _player: PlayerController
@@ -132,6 +132,18 @@ var _cinematic_active := false
 var _cinematic_target := Vector3.ZERO
 
 var _time_elapsed := 0.0
+@export_group("Atmosfera do oásis")
+@export var ciclo_automatico := false
+@export_range(60,7200,10) var duracao_ciclo := 1200.0
+@export_range(.2,12,.1) var transicao_luz := 3.0
+@export_range(0.,2.,.05) var nevoa := 1.
+@export_range(.5,2.,.05) var luz_ambiente := 1.
+@export_range(0.,3.,.1) var vento_nuvens := 1.
+@export_group("")
+var _clock := 1.
+var _light_state := []
+var _light_start := []
+var _fade := 1.
 var _phase_idx := 1 # 0 = Amanhecer, 1 = Dia Dourado, 2 = Entardecer WA3, 3 = Noite na Fronteira
 var _weather_idx := 0 # 0 = Sol, 1 = Chuva, 2 = Chuva de Éter
 var _outline_enabled := true
@@ -617,6 +629,15 @@ func _build_starter_boat() -> void:
 		{ "z":  0.95, "w": 0.96, "bw": 0.66, "keel": -0.22, "gun": 0.44 },
 		{ "z":  1.82, "w": 0.74, "bw": 0.50, "keel": -0.13, "gun": 0.48 },
 	]
+	var profile := PackedVector4Array()
+	var rims := PackedFloat32Array()
+	for section in sections:
+		profile.append(Vector4(section.z, section.w, section.bw, section.keel))
+		rims.append(section.gun)
+	_water_mat.set_shader_parameter("hull_sections", profile)
+	_water_mat.set_shader_parameter("gunwale", rims)
+	_water_mat.set_shader_parameter("hull_enabled", true)
+	RenderingServer.frame_pre_draw.connect(_sync_water_mask)
 	var hull_out := Color(0.68, 0.43, 0.25)
 	var hull_keel := Color(0.46, 0.28, 0.17)
 	var hull_in := Color(0.80, 0.58, 0.36)
@@ -745,6 +766,10 @@ func _build_starter_boat() -> void:
 	var l_mi := MeshInstance3D.new(); var l_cm := CylinderMesh.new(); l_cm.top_radius = 0.07; l_cm.bottom_radius = 0.09; l_cm.height = 0.18; l_cm.radial_segments = 8
 	l_mi.mesh = l_cm; l_mi.position = Vector3(0.0, -0.14, 0.0); l_mi.material_override = lan_mat
 	lan_piv.add_child(l_mi)
+
+func _sync_water_mask() -> void:
+	if is_inside_tree() and is_instance_valid(_boat_pivot):
+		_water_mat.set_shader_parameter("world_to_hull", _boat_pivot.global_transform.affine_inverse())
 
 func _apply_toon_recursive(node: Node, _wind_amp: float, fallback_foliage: bool = false) -> void:
 	if node is MeshInstance3D and node.mesh != null:
@@ -990,6 +1015,7 @@ func _setup_gameplay_systems() -> void:
 	)
 	_lake_props.golem_awakened.connect(_on_golem_awakened)
 	_lake_props.cinematic_focus_requested.connect(_on_cinematic_focus)
+	_water_mat.set_shader_parameter("falls_base", Vector2(_lake_props.waterfall_pos.x, _lake_props.waterfall_pos.z))
 	_lake_props.collectible_picked.connect(_on_collectible_picked)
 
 	var water_lap_stream: AudioStream = _load_audio_opt("water_lap.ogg")
@@ -1400,6 +1426,7 @@ func _save_progress() -> void:
 	var data: Dictionary = {
 		"version": 2,
 		"phase_idx": _phase_idx,
+		"oasis_clock": _clock,
 		"weather_idx": _weather_idx,
 		"fishing": _fishing.export_state(),
 		"world": _lake_props.export_state(),
@@ -1435,6 +1462,7 @@ func _load_progress() -> void:
 		_shipyard_node.set_assembly_stage(_lake_props.fragments_installed)
 	_restore_positions(d)
 	_apply_time_phase(int(d.get("phase_idx", 1)))
+	_clock = fposmod(float(d.get("oasis_clock",_clock)),5.)
 	_apply_weather(int(d.get("weather_idx", 0)))
 	_refresh_hud()
 
@@ -1447,6 +1475,10 @@ func _restore_positions(data: Dictionary) -> void:
 		var z := float(b["z"])
 		var heading := float(b["yaw"])
 		if is_finite(x) and is_finite(z) and is_finite(heading) and absf(x) < 100.0 and absf(z) < 100.0 and _terrain_height(x, z) < 0.22:
+			if _boat_ctrl.touches_pier(x, z, heading):
+				x = _boat_base_pos.x
+				z = _boat_base_pos.z
+				heading = _boat_base_yaw
 			_boat_ctrl.pos.x = x
 			_boat_ctrl.pos.z = z
 			_boat_ctrl.yaw = heading
@@ -2453,9 +2485,8 @@ func _get_context_action() -> Dictionary:
 				return {"action": "RUIN_CLUE", "label": "[E] Ler Estela Ancestral das Ruínas"}
 			if Vector2(_player.pos.x - _lake_props.south_portal_pos.x, _player.pos.z - _lake_props.south_portal_pos.z).length() < 4.4:
 				return {"action": "SOUTH_PORTAL", "label": "[E] Portal Sul — Passagem para Área 1.1 (Santuário do Sino)"}
-		var pier_bp: Vector3 = _pier.get_board_world_pos() if _pier != null else Vector3(1.2, 0.6, 3.5)
-		var d_pier: float = Vector2(_player.pos.x - pier_bp.x, _player.pos.z - pier_bp.z).length()
-		if d_pier < 4.8:
+		var pier_bp: Vector3 = _pier.closest_landing(_boat_ctrl.pos) if _pier != null else Vector3(1.2, 0.6, 3.5)
+		if _boat_ctrl.pos.distance_to(pier_bp) < 3.85:
 			return {"action": "DISEMBARK", "label": "[E] Desembarcar no Píer   |   [Q] Vara   |   WASD: Navegar"}
 		return {"action": "", "label": "[Q] Vara   |   [B] Trocar Barco   |   WASD: Navegar no Lago"}
 	if _player.pos.distance_to(_boat_ctrl.pos) < 3.9:
@@ -2825,8 +2856,30 @@ func _refresh_hud() -> void:
 	if ptxt != "":
 		_prompt_label.text = ptxt
 
+func _update_atmosphere(delta: float) -> void:
+	if ciclo_automatico and _fade >= 1. and delta > 0.:
+		_clock = fposmod(_clock + delta*5./duracao_ciclo,5.)
+		var phase: int = [0,1,1,2,3][roundi(_clock)%5]
+		if phase != _phase_idx:
+			_phase_idx = phase
+			_sync_lighting_and_weather()
+			_fade = 1.
+			return
+	_fade = minf(1.,_fade+delta/transicao_luz)
+	_light_state = WorldLighting.sample(_clock,_weather_idx)
+	if _fade < 1.:
+		for i in _light_state.size():
+			_light_state[i] = lerp(_light_start[i],_light_state[i],smoothstep(0.,1.,_fade))
+	WorldLighting.apply(_world_env.environment,_sun,_water_mat,_light_state,luz_ambiente,nevoa,vento_nuvens)
+	var energy: float = _light_state[8]
+	if _pier_lantern_light: _pier_lantern_light.light_energy = energy
+	if _shop_lantern_light: _shop_lantern_light.light_energy = energy
+	for pl in _path_lantern_lights:
+		pl.light_energy = energy
+
 func _apply_time_phase(idx: int) -> void:
 	_phase_idx = posmod(idx, 4)
+	_clock = [0.,1.,3.,4.][_phase_idx]
 	_sync_lighting_and_weather()
 
 func _apply_weather(idx: int) -> void:
@@ -2836,7 +2889,9 @@ func _apply_weather(idx: int) -> void:
 func _sync_lighting_and_weather() -> void:
 	if _world_env == null or _sun == null:
 		return
-	WorldLighting.apply(_world_env, _sun, _water_mat, _phase_idx, _weather_idx)
+	_light_start = _light_state.duplicate()
+	_fade = 0. if _save_ready else 1.
+	_update_atmosphere(0.)
 	if _lake_props != null:
 		_lake_props.set_ambient_time(_phase_idx)
 	if _rain_particles != null:
@@ -2848,14 +2903,9 @@ func _sync_lighting_and_weather() -> void:
 	if _firefly_particles != null:
 		_firefly_particles.emitting = (_weather_idx != 1 and (_phase_idx == 2 or _phase_idx == 3))
 
-	var lantern_k: float = 1.65 if _phase_idx == 3 else (0.95 if (_phase_idx == 0 or _phase_idx == 2) else 0.30)
-	if _pier_lantern_light: _pier_lantern_light.light_energy = lantern_k
-	if _shop_lantern_light: _shop_lantern_light.light_energy = lantern_k
 	if _player_house != null:
 		_player_house.set_ambient_phase(_phase_idx, _weather_idx)
-	if _campfire_light: _campfire_light.light_energy = lantern_k * 1.25
-	for pl in _path_lantern_lights:
-		pl.light_energy = lantern_k
+
 	if _camp != null:
 		var legacy_phase: int = 2 if _phase_idx == 3 else (1 if (_phase_idx == 0 or _phase_idx == 2) else 0)
 		_camp.set_phase_lighting(legacy_phase)
@@ -2922,7 +2972,7 @@ func _handle_interact_key() -> void:
 		_toast_timer = 3.2
 	elif act == "DISEMBARK":
 		_player.is_on_boat = false
-		var deck_world: Vector3 = _pier.to_global(Vector3(1.8, 0.60, 0.0)) if _pier != null else Vector3(1.8, 0.60, 3.5)
+		var deck_world: Vector3 = _pier.closest_landing(_boat_ctrl.pos) if _pier != null else Vector3(1.8, 0.60, 3.5)
 		_player.pos = deck_world
 		_player.position = _player.pos
 		_toast_text = "Desembarcou no píer!"
@@ -3488,7 +3538,13 @@ func _unhandled_input(event: InputEvent) -> void:
 				_cam_dist = 10.2
 				_cam_pitch = deg_to_rad(26.0)
 		elif ek.keycode == KEY_T:
-			_apply_time_phase(_phase_idx + 1)
+			if _phase_idx == 1 and _clock < 1.5:
+				_clock = 2.
+				_sync_lighting_and_weather()
+				_toast_text = "Tarde dourada"
+				_toast_timer = 2.
+			else:
+				_apply_time_phase(_phase_idx + 1)
 			_save_progress()
 		elif ek.keycode == KEY_K:
 			_apply_weather(_weather_idx + 1)
@@ -3552,6 +3608,8 @@ func _process(delta: float) -> void:
 		if _autosave_elapsed >= AUTOSAVE_INTERVAL:
 			_save_progress()
 	_time_elapsed += delta
+	if ciclo_automatico or _fade < 1.:
+		_update_atmosphere(delta)
 	if _cast_button != 0 and _fishing != null and _fishing.current_state == FishingSystem.State.CHARGING:
 		var held := Input.is_key_pressed(KEY_SPACE) if _cast_button == KEY_SPACE else Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 		if not get_window().has_focus() or not held:
@@ -3715,7 +3773,7 @@ func _process(delta: float) -> void:
 
 	# Cintilação suave de fogueira e runas ancestrais
 	if _campfire_light != null:
-		var base_e := 2.0 if _phase_idx == 3 else (1.15 if (_phase_idx == 0 or _phase_idx == 2) else 0.40)
+		var base_e := .25 + float(_light_state[8])
 		_campfire_light.light_energy = base_e + sin(_time_elapsed * 9.5) * 0.14 + cos(_time_elapsed * 15.2) * 0.08
 	for rm in _rune_glow_mats:
 		rm.emission_energy_multiplier = 1.25 + sin(_time_elapsed * 2.6) * 0.22

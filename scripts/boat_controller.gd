@@ -110,20 +110,25 @@ func _create_wake_emitter(local_pos: Vector3, amt: int, col: Color) -> CPUPartic
 	em.lifetime = 0.85
 	em.emitting = false
 	var wake_mesh: SphereMesh = SphereMesh.new()
-	wake_mesh.radius = 0.14
-	wake_mesh.height = 0.10
+	wake_mesh.radius = 0.095
+	wake_mesh.height = 0.045
 	var wake_mat: StandardMaterial3D = StandardMaterial3D.new()
 	wake_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	wake_mat.albedo_color = col
+	wake_mat.vertex_color_use_as_albedo = true
+	var fade := Gradient.new()
+	fade.offsets = PackedFloat32Array([0.0, 0.2, 1.0])
+	fade.colors = PackedColorArray([Color(1, 1, 1, 0), Color(1, 1, 1, 0.65), Color(1, 1, 1, 0)])
+	em.color_ramp = fade
 	wake_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	wake_mesh.material = wake_mat
 	em.mesh = wake_mesh
 	em.direction = Vector3(0.0, 0.35, 1.0)
-	em.spread = 32.0
+	em.spread = 52.0
 	em.initial_velocity_min = 0.6
 	em.initial_velocity_max = 1.6
 	em.gravity = Vector3(0.0, -1.2, 0.0)
-	em.scale_amount_min = 0.55
+	em.scale_amount_min = 0.26
 	em.scale_amount_max = 1.35
 	boat_node.add_child(em)
 	return em
@@ -363,7 +368,26 @@ func update_boat(delta: float, elapsed: float, is_piloted: bool, throttle_input:
 		_turbine_audio.volume_db = lerpf(-22.0, -8.5, spd_ratio)
 		_turbine_audio.pitch_scale = lerpf(0.85, 1.45, spd_ratio)
 
+func touches_pier(x: float, z: float, heading: float) -> bool:
+	if _pier_node == null:
+		return false
+	var local := _pier_node.to_local(Vector3(x, _pier_node.global_position.y, z))
+	if absf(local.x) > 8.5 or absf(local.z) > 9.2:
+		return false
+	var center := Vector2(local.x, local.z)
+	var forward := Vector2(-sin(heading), -cos(heading)).rotated(_pier_node.global_rotation.y)
+	# Circles follow the broad stern and narrow towards the bow.
+	for sample in [Vector2(-1.38, 0.78), Vector2(-0.62, 1.0), Vector2(0.25, 0.97), Vector2(1.05, 0.73), Vector2(1.8, 0.38)]:
+		var point: Vector2 = center + forward * sample.x
+		var radius: float = 1.44 if is_turbo_mode and sample.x == -0.62 else sample.y
+		for deck: Rect2 in ArtisanalPier.DECKS:
+			if point.distance_squared_to(point.clamp(deck.position, deck.end)) < radius * radius:
+				return true
+	return false
+
 func _can_hull_at(x: float, z: float, heading: float) -> bool:
+	if touches_pier(x, z, heading):
+		return false
 	var forward := Vector2(-sin(heading), -cos(heading))
 	var right := Vector2(cos(heading), -sin(heading))
 	var center := Vector2(x, z)
@@ -381,9 +405,7 @@ func _can_sail_at(x: float, z: float) -> bool:
 	# Keep away from pier deck box (dynamic local-space check when Pier node is bound)
 	if _pier_node != null:
 		var lp: Vector3 = _pier_node.to_local(Vector3(x, _pier_node.global_position.y, z))
-		if lp.x >= -0.35 and lp.x <= 5.5 and lp.z >= -1.2 and lp.z <= 1.2:
-			return false
-		if lp.x >= 1.0 and lp.x <= 2.75 and absf(lp.z) <= 5.95:
+		if ArtisanalPier.covers(Vector2(lp.x, lp.z), 0.18):
 			return false
 	elif x > -0.8 and x < 4.5 and z > 2.0 and z < 4.9:
 		return false

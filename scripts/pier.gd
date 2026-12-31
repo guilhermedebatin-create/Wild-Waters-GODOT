@@ -119,6 +119,38 @@ func _add_cyl(parent: Node3D, p: Vector3, rt: float, rb: float, h: float, segs: 
 	parent.add_child(mi)
 	return mi
 
+const DECKS := [
+	Rect2(-0.3, -1.2, 3.75, 2.4),
+	Rect2(0.85, -4.0, 1.9, 2.8),
+	Rect2(0.85, 1.2, 1.9, 2.8),
+	Rect2(-0.3, -6.2, 3.4, 2.2),
+	Rect2(-0.3, 4.0, 3.4, 2.2)
+]
+const RAMP := Rect2(3.45, -1.2, 2.05, 2.4)
+
+static func covers(point: Vector2, margin: float = 0.0) -> bool:
+	if RAMP.grow(margin).has_point(point):
+		return true
+	for deck: Rect2 in DECKS:
+		if deck.grow(margin).has_point(point):
+			return true
+	return false
+
+static func walkable(point: Vector2) -> bool:
+	for offset in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+		if not covers(point + offset * 0.29):
+			return false
+	if absf(point.y) > 5.65 or (point.x > 1.90 and absf(point.y) > 4.27):
+		return false
+	if point.x < 0.38 and absf(point.y) > 0.60 and absf(point.y) < 1.2:
+		return false
+	return true
+
+func closest_landing(world: Vector3) -> Vector3:
+	var p := to_local(world)
+	var z := clampf(roundf(p.z / 5.1), -1.0, 1.0) * 5.1
+	return to_global(Vector3(0.45, 0.60, z))
+
 func _build_pier() -> void:
 	var old_vis: Node = get_node_or_null("PierVisuals")
 	if old_vis != null:
@@ -136,21 +168,6 @@ func _build_pier() -> void:
 	var m_rope: ShaderMaterial = _make_mat(Color(0.76, 0.66, 0.44))
 	var m_brass: ShaderMaterial = _make_mat(Color(0.84, 0.66, 0.28))
 
-	# Estacas cilíndricas profundas com faixa de umidade junto à água
-	for px in [3.6, 1.8, 0.0]:
-		for pz in [-1.05, 1.05]:
-			_add_cyl(vis, Vector3(px, -0.32, pz), 0.14, 0.17, 2.95, 10, m_pile)
-			_add_cyl(vis, Vector3(px, 0.02, pz), 0.155, 0.165, 0.52, 10, m_wet)
-			# Amarração de corda nos cabeços frontais e médios
-			if px <= 1.8:
-				_add_cyl(vis, Vector3(px, pier_y + 0.18, pz), 0.165, 0.165, 0.14, 10, m_rope)
-
-	# Longarinas inferiores e defensas laterais
-	_add_box(vis, Vector3(1.85, pier_y - 0.12, -0.85), Vector3(4.5, 0.14, 0.16), m_beam)
-	_add_box(vis, Vector3(1.85, pier_y - 0.12,  0.85), Vector3(4.5, 0.14, 0.16), m_beam)
-	_add_box(vis, Vector3(1.75, pier_y - 0.04, -1.16), Vector3(3.9, 0.10, 0.10), m_beam)
-	_add_box(vis, Vector3(1.75, pier_y - 0.04,  1.16), Vector3(3.9, 0.10, 0.10), m_beam)
-
 	# Tábuas individuais com variação de comprimento, altura e pigmentação
 	var plank_cols: Array[Color] = [
 		Color(0.68, 0.46, 0.28),
@@ -160,64 +177,53 @@ func _build_pier() -> void:
 	]
 	var plank_mats: Array[ShaderMaterial] = []
 	for pc in plank_cols:
-		plank_mats.append(_make_mat(pc, _tex_wood, 0.58, 0.52))
-	for i in range(13):
-		var px: float = 4.05 - float(i) * 0.35
-		var p_len: float = 2.36 + sin(float(i) * 2.1) * 0.08
-		var p_y: float = pier_y + cos(float(i) * 3.7) * 0.012
-		_add_box(vis, Vector3(px, p_y, 0.0), Vector3(0.30, 0.08, p_len), plank_mats[i % plank_mats.size()], Vector3(0.0, sin(float(i) * 1.4) * 0.9, 0.0))
+		var wood := _make_mat(pc, _tex_wood, 0.42, 0.62)
+		wood.set_shader_parameter("shadow_tint",Color("996957"))
+		plank_mats.append(wood)
+	for index in range(DECKS.size()):
+		var deck: Rect2 = DECKS[index]
+		var center := deck.get_center()
+		var across := index == 1 or index == 2
+		var length := deck.size.y if across else deck.size.x
+		var width := deck.size.x if across else deck.size.y
+		var platform := Node3D.new()
+		platform.position = Vector3(center.x, 0, center.y)
+		platform.rotation.y = PI * 0.5 if across else 0.0
+		vis.add_child(platform)
+		var count := ceili(length / 0.29)
+		var step := length / count
+		for i in range(count):
+			var x := step * (i + 0.5) - length * 0.5
+			var tint := (i * 3 + index + i / 3) % plank_mats.size()
+			_add_box(platform, Vector3(x, pier_y, 0), Vector3(step - 0.009, 0.08, width + 0.024 * sin(i * 2.7)), plank_mats[tint])
+		for side in [-1.0, 1.0]:
+			var z: float = side * (width * 0.5 - 0.19)
+			_add_box(platform, Vector3(0, 0.44, z), Vector3(length, 0.16, 0.16), m_beam)
+			for end in [-1.0, 1.0]:
+				var x: float = end * (length * 0.5 - 0.21)
+				_add_cyl(platform, Vector3(x, -1.32, z), 0.13, 0.17, 3.44, 9, m_pile)
+				_add_cyl(platform, Vector3(x, 0.02, z), 0.15, 0.16, 0.48, 9, m_wet)
 
-	# Rampa natural descendo até a terra firme no leste
-	_add_box(vis, Vector3(4.78, 0.86, 0.0), Vector3(1.65, 0.11, 2.15), m_beam, Vector3(0.0, 0.0, 22.0))
-
-	# Pequena escada de embarque na lateral norte + caixote de iscas no canto
-	for sy in [0.12, 0.34]:
-		_add_box(vis, Vector3(0.85, sy, -1.20), Vector3(0.52, 0.05, 0.08), m_beam)
-	_add_box(vis, Vector3(0.58, pier_y + 0.18, -0.78), Vector3(0.46, 0.32, 0.36), m_beam, Vector3(0.0, 14.0, 0.0))
-	_add_box(vis, Vector3(0.58, pier_y + 0.36, -0.78), Vector3(0.48, 0.04, 0.38), m_brass, Vector3(0.0, 14.0, 0.0))
-
-	# Passarela & Mirante Norte (local z = -1.05 .. -5.9 -> world z = +2.45 .. -2.4)
-	_add_box(vis, Vector3(1.80, pier_y - 0.10, -3.15), Vector3(0.14, 0.12, 4.30), m_beam)
-	_add_box(vis, Vector3(1.80, pier_y, -3.15), Vector3(1.14, 0.08, 4.28), plank_mats[0])
-	_add_box(vis, Vector3(1.75, pier_y, -5.25), Vector3(1.82, 0.09, 1.52), plank_mats[2])
-	for nx in [1.02, 2.48]:
-		_add_cyl(vis, Vector3(nx, -0.35, -5.85), 0.12, 0.15, 2.75, 8, m_pile)
-		_add_cyl(vis, Vector3(nx, 0.02, -5.85), 0.135, 0.145, 0.48, 8, m_wet)
-		_add_cyl(vis, Vector3(nx, pier_y + 0.32, -5.85), 0.11, 0.12, 0.64, 8, m_pile)
-		_add_cyl(vis, Vector3(nx, pier_y + 0.46, -5.85), 0.125, 0.125, 0.10, 8, m_rope)
-	_add_box(vis, Vector3(1.75, pier_y + 0.56, -5.88), Vector3(1.62, 0.07, 0.08), m_beam)
-	_add_box(vis, Vector3(0.92, pier_y + 0.32, -5.25), Vector3(0.08, 0.58, 1.32), m_beam)
-	_add_box(vis, Vector3(0.92, pier_y + 0.58, -5.25), Vector3(0.09, 0.07, 1.38), m_beam)
-
-	# Passarela & Mirante Sul (local z = +1.05 .. +5.5 -> world z = +4.55 .. +9.0)
-	_add_box(vis, Vector3(1.80, pier_y - 0.10, 2.95), Vector3(0.14, 0.12, 3.85), m_beam)
-	_add_box(vis, Vector3(1.80, pier_y, 2.95), Vector3(1.14, 0.08, 3.84), plank_mats[1])
-	_add_box(vis, Vector3(1.75, pier_y, 4.85), Vector3(1.82, 0.09, 1.46), plank_mats[3])
-	for sx in [1.02, 2.48]:
-		_add_cyl(vis, Vector3(sx, -0.35, 5.42), 0.12, 0.15, 2.75, 8, m_pile)
-		_add_cyl(vis, Vector3(sx, 0.02, 5.42), 0.135, 0.145, 0.48, 8, m_wet)
-		_add_cyl(vis, Vector3(sx, pier_y + 0.32, 5.42), 0.11, 0.12, 0.64, 8, m_pile)
-		_add_cyl(vis, Vector3(sx, pier_y + 0.46, 5.42), 0.125, 0.125, 0.10, 8, m_rope)
-	_add_box(vis, Vector3(1.75, pier_y + 0.56, 5.46), Vector3(1.62, 0.07, 0.08), m_beam)
-	_add_box(vis, Vector3(0.92, pier_y + 0.32, 4.85), Vector3(0.08, 0.58, 1.26), m_beam)
-	_add_box(vis, Vector3(0.92, pier_y + 0.58, 4.85), Vector3(0.09, 0.07, 1.32), m_beam)
-
-	# Pórtico Rústico de Entrada do Píer (lado leste junto à rampa, passagem central aberta!)
-	for gz in [-1.18, 1.18]:
-		_add_cyl(vis, Vector3(4.15, pier_y + 1.12, gz), 0.11, 0.13, 2.45, 8, m_pile)
-		_add_cyl(vis, Vector3(4.15, pier_y + 0.42, gz), 0.135, 0.135, 0.14, 8, m_rope)
-		_add_box(vis, Vector3(4.15, pier_y + 2.02, gz * 0.72), Vector3(0.10, 0.10, 0.64), m_beam, Vector3(38.0 * signf(gz), 0.0, 0.0))
-	_add_box(vis, Vector3(4.15, pier_y + 2.34, 0.0), Vector3(0.18, 0.16, 2.75), m_beam)
-	_add_box(vis, Vector3(4.15, pier_y + 2.16, 0.0), Vector3(0.08, 0.22, 1.10), m_brass)
-
-	# Balde de Peixes e Rolo de Cordas no píer com água e aros de latão
-	_add_cyl(vis, Vector3(2.35, pier_y + 0.22, -0.72), 0.22, 0.18, 0.36, 10, m_beam)
-	_add_cyl(vis, Vector3(2.35, pier_y + 0.32, -0.72), 0.225, 0.225, 0.04, 10, m_brass)
-	_add_cyl(vis, Vector3(2.35, pier_y + 0.14, -0.72), 0.195, 0.195, 0.04, 10, m_brass)
-	_add_cyl(vis, Vector3(2.35, pier_y + 0.37, -0.72), 0.19, 0.19, 0.02, 10, _make_mat(Color(0.18, 0.62, 0.72)))
-	_add_cyl(vis, Vector3(0.85, pier_y + 0.08, 0.78), 0.24, 0.28, 0.12, 12, m_rope)
-	_add_box(vis, Vector3(3.15, pier_y + 0.15, 0.80), Vector3(0.38, 0.26, 0.32), m_beam, Vector3(0.0, -18.0, 0.0))
-
+	var slope := atan2(0.72, RAMP.size.x)
+	_add_box(vis, Vector3(RAMP.get_center().x, 0.91, 0), Vector3(RAMP.size.x / cos(slope), 0.10, RAMP.size.y), m_beam, Vector3(0, 0, rad_to_deg(slope)))
+	for side in [-1.0, 1.0]:
+		var z: float = side * 6.08
+		for x in [-0.13, 1.37, 2.93]:
+			_add_cyl(vis, Vector3(x, 0.84, z), 0.095, 0.11, 0.73, 9, m_pile)
+			for y in [0.97, 1.02, 1.07]:
+				_add_cyl(vis, Vector3(x, y, z), 0.11, 0.11, 0.038, 10, m_rope)
+		for x in [0.62, 2.15]:
+			for half in [-1.0, 1.0]:
+				_add_cyl(vis, Vector3(x + half * 0.38, 0.94, z), 0.023, 0.023, 0.8, 6, m_rope, Vector3(0, 0, 90 + half * 13))
+		var cargo := Vector3(2.72, 0.6, side * 5.43)
+		_add_box(vis, cargo + Vector3.UP * 0.26, Vector3(0.56, 0.52, 0.55), plank_mats[2])
+		for y in [0.05, 0.47]:
+			_add_box(vis, cargo + Vector3.UP * y, Vector3(0.59, 0.07, 0.58), m_beam)
+		cargo.x -= 0.29
+		cargo.z -= side * 0.62
+		_add_cyl(vis, cargo + Vector3.UP * 0.31, 0.24, 0.25, 0.62, 12, m_beam)
+		for y in [0.09, 0.53]:
+			_add_cyl(vis, cargo + Vector3.UP * y, 0.26, 0.26, 0.045, 12, m_brass)
 	# Poste com lampião balançando na ponta do píer
 	_add_box(vis, Vector3(-0.02, pier_y + 0.95, -1.05), Vector3(0.11, 1.9, 0.11), m_pile)
 	_add_box(vis, Vector3(0.18, pier_y + 1.82, -1.05), Vector3(0.45, 0.08, 0.08), m_pile)
@@ -233,3 +239,15 @@ func _build_pier() -> void:
 	vis.add_child(_lantern_pivot)
 	_add_cyl(_lantern_pivot, Vector3(0.0, -0.14, 0.0), 0.09, 0.11, 0.22, 8, lan_mat)
 	_add_cyl(_lantern_pivot, Vector3(0.0, -0.02, 0.0), 0.13, 0.09, 0.05, 8, m_brass)
+
+	for side in [-1.0, 1.0]:
+		var lamp := Vector3(-0.13, 1.33, side * 6.08)
+		_add_cyl(vis, lamp, 0.09, 0.11, 0.26, 8, lan_mat)
+		_add_cyl(vis, lamp + Vector3.UP * 0.16, 0.055, 0.15, 0.09, 8, m_brass)
+		_add_cyl(vis, Vector3(-0.08, 0.77, side * 1.02), 0.09, 0.11, 0.36, 9, m_pile)
+		_add_cyl(vis, Vector3(-0.08, 0.83, side * 1.02), 0.115, 0.115, 0.09, 9, m_rope)
+
+	for deck in vis.get_children():
+		if deck != _lantern_pivot and deck.get_child_count() > 0:
+			preload("res://scripts/world/static_details.gd").merge(deck)
+	preload("res://scripts/world/static_details.gd").merge(vis)

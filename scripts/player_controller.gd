@@ -235,25 +235,16 @@ func _pier_local_xz(x: float, z: float) -> Vector2:
 
 func _is_on_pier(x: float, z: float) -> bool:
 	var lp: Vector2 = _pier_local_xz(x, z)
-	var lx: float = lp.x
-	var lz: float = lp.y
-	if lx >= -0.05 and lx <= 5.45 and lz >= -1.08 and lz <= 1.08:
-		return true
-	# Passarelas & Mirantes Norte (lz -6.00..4.95) e Sul
-	if lx >= 1.22 and lx <= 2.38 and lz >= -5.45 and lz <= 5.05:
-		return true
-	if lx >= 0.98 and lx <= 2.66 and ((lz >= -6.02 and lz <= -4.45) or (lz >= 4.10 and lz <= 5.58)):
-		return true
-	return false
+	return ArtisanalPier.walkable(lp)
 
 func _surface_height_at(x: float, z: float) -> float:
 	if _is_on_pier(x, z):
 		var lp: Vector2 = _pier_local_xz(x, z)
 		var base_y: float = _pier_node.global_position.y if (_pier_node != null and is_instance_valid(_pier_node)) else 0.0
 		var deck_y: float = base_y + 0.60
-		if lp.x <= 4.15:
+		if lp.x <= ArtisanalPier.RAMP.position.x:
 			return deck_y
-		var ramp_t: float = clampf((lp.x - 4.15) / 1.35, 0.0, 1.0)
+		var ramp_t: float = clampf((lp.x - ArtisanalPier.RAMP.position.x) / ArtisanalPier.RAMP.size.x, 0.0, 1.0)
 		var shore_pt: Vector3 = Vector3(5.5, base_y, lp.y)
 		if _pier_node != null and is_instance_valid(_pier_node):
 			shore_pt = _pier_node.to_global(shore_pt)
@@ -405,6 +396,8 @@ func update_on_boat(delta: float, seat_world_pos: Vector3, boat_yaw: float) -> v
 func _can_stand_at(x: float, z: float) -> bool:
 	# Walkable either on the pier OR on dry land inside camp bounds (y >= 0.22)
 	if not _is_on_pier(x, z):
+		if _pier_local_xz(x, z).x < 5.15 and ArtisanalPier.covers(_pier_local_xz(x, z)):
+			return false
 		if x < -1.0 or x > 30.0 or z < -25.0 or z > 25.0:
 			return false
 		var h: float = float(_terrain_fn.call(x, z))

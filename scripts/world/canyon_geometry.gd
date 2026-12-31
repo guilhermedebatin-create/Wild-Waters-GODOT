@@ -32,49 +32,39 @@ static func add_tapered_prism(st: SurfaceTool, center: Vector3, bot_r: float, to
 		st.set_color(top_col); st.add_vertex(t0)
 		st.set_color(top_col); st.add_vertex(t1)
 
-static func add_sculpted_butte(st: SurfaceTool, base_center: Vector3, bot_r: float, top_r: float, height: float, seed_v: float) -> void:
-	var sides: int = 16
-	# Perfis escalonados: paredes quase verticais intercaladas com terraços horizontais
-	var prof_v: Array[float] = [0.00, 0.26, 0.31, 0.58, 0.64, 0.88, 1.00]
-	var prof_r: Array[float] = [1.00, 0.92, 0.74, 0.68, 0.50, 0.45, 0.36]
-	var rings: Array[Array] = []
+# Normalized (height, radius) profiles shared by the shoreline and skyline.
+const WALL := [Vector2(0,1), Vector2(.17,.94), Vector2(.22,.81), Vector2(.48,.78),
+	Vector2(.50,.81), Vector2(.54,.80), Vector2(.57,.68), Vector2(.91,.62),
+	Vector2(.94,.65), Vector2(.98,.64), Vector2(1,.58)]
+const SPIRE := [Vector2(0,1), Vector2(.25,.79), Vector2(.31,.62), Vector2(.69,.54),
+	Vector2(.73,.43), Vector2(.9,.42), Vector2(.93,.49), Vector2(.98,.48), Vector2(1,.39)]
+const BENCH := [Vector2(0,1), Vector2(.38,.95), Vector2(.49,.81), Vector2(.88,.8), Vector2(1,.72)]
+const MESA := [Vector2(0,1), Vector2(.35,.74), Vector2(.94,.64), Vector2(1,.58)]
 
-	for k in range(prof_v.size()):
-		var v: float = prof_v[k]
-		var r_blend: float = lerpf(top_r, bot_r, prof_r[k])
-		var pts: Array[Vector3] = []
+static func sandstone(st: SurfaceTool, base: Vector3, size: Vector3, yaw: float, profile: Array, phase: float) -> void:
+	var sides := 12 if profile == MESA or size.y < 2 else 28
+	var previous := PackedVector3Array()
+	var frame := Basis(Vector3.UP, yaw)
+	for level: Vector2 in profile:
+		var ring := PackedVector3Array()
 		for i in range(sides):
-			var ang: float = (TAU * float(i)) / float(sides) + seed_v
-			var asym: float = 1.0 + sin(ang * 2.0 + seed_v * 1.3) * 0.22
-			var cleft: float = pow(maxf(0.0, cos(ang * 3.0 - seed_v * 1.9 + v * 0.6)), 3.0) * 0.28
-			var spur: float = sin(ang * 5.0 + seed_v * 2.7) * 0.09
-			var r: float = r_blend * (asym - cleft + spur)
-			var y_off: float = (sin(ang * 2.0 + seed_v) * 0.65 + cos(ang * 3.0) * 0.35) * v
-			var y: float = base_center.y + v * height + y_off
-			pts.append(Vector3(base_center.x + cos(ang) * r, y, base_center.z + sin(ang) * r))
-		rings.append(pts)
-
-	var tiers: int = prof_v.size() - 1
-	for t_i in range(tiers):
-		var r0: Array = rings[t_i]
-		var r1: Array = rings[t_i + 1]
-		var c0: Color = Color(0.68, 0.54, 0.48).lerp(Color(0.88, 0.74, 0.66), float(t_i) / float(tiers))
-		var c1: Color = Color(0.68, 0.54, 0.48).lerp(Color(0.92, 0.80, 0.72), float(t_i + 1) / float(tiers))
-		for i in range(sides):
-			var ni: int = (i + 1) % sides
-			st.set_color(c0); st.add_vertex(r0[i])
-			st.set_color(c0); st.add_vertex(r0[ni])
-			st.set_color(c1); st.add_vertex(r1[i])
-
-			st.set_color(c0); st.add_vertex(r0[ni])
-			st.set_color(c1); st.add_vertex(r1[ni])
-			st.set_color(c1); st.add_vertex(r1[i])
-
-	var top_ring: Array = rings[tiers]
-	var top_center := Vector3(base_center.x, base_center.y + height + 0.45, base_center.z)
-	var top_c := Color(0.90, 0.78, 0.68)
+			var a := TAU * i / sides
+			var axis := Vector2.from_angle(a)
+			# Squared shoulders, worn ledges and vertical fissures.
+			var radius := pow(pow(absf(axis.x), 4) + pow(absf(axis.y), 4), -0.25)
+			radius *= 1.0 + 0.075 * sin(3*a + phase) + 0.04 * cos(7*a - phase)
+			radius -= 0.15 * pow(maxf(0, cos(5*a + phase)), 12)
+			var h := level.x
+			var r := radius * level.y + 0.023 * sin(9*a + 8*h + phase)
+			var y := h + h * (0.025 * sin(2*a + phase) + 0.012 * cos(5*a + h))
+			ring.append(base + frame * (size * Vector3(axis.x*r, y, axis.y*r)))
+		if not previous.is_empty():
+			for i in range(sides):
+				var j := (i+1) % sides
+				for v in [previous[i], previous[j], ring[i], previous[j], ring[j], ring[i]]:
+					st.add_vertex(v)
+		previous = ring
 	for i in range(sides):
-		var ni: int = (i + 1) % sides
-		st.set_color(top_c); st.add_vertex(top_center)
-		st.set_color(top_c); st.add_vertex(top_ring[i])
-		st.set_color(top_c); st.add_vertex(top_ring[ni])
+		st.add_vertex(base + Vector3.UP * size.y)
+		st.add_vertex(previous[i])
+		st.add_vertex(previous[(i + 1) % sides])

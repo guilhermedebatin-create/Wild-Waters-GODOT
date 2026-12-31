@@ -4,8 +4,8 @@ render_mode blend_mix, depth_draw_never, cull_back;
 // Água cristalina no raso e cobalto no fundo sem mancha leitosa (Godot 4.8 Forward+)
 uniform sampler2D bed_depth_tex : repeat_disable, filter_linear;
 
-uniform vec4 shallow_color : source_color = vec4(0.12, 0.66, 0.57, 0.22);
-uniform vec4 deep_color : source_color = vec4(0.015, 0.36, 0.38, 0.97);
+uniform vec4 shallow_color : source_color = vec4(0.325, 0.714, 0.643, 0.16);
+uniform vec4 deep_color : source_color = vec4(0.094, 0.494, 0.529, 0.89);
 uniform vec4 foam_color : source_color = vec4(0.92, 0.96, 0.95, 0.85);
 
 uniform float depth_distance : hint_range(0.5, 10.0) = 4.2;
@@ -16,12 +16,36 @@ uniform float caustic_strength : hint_range(0.0, 0.6) = 0.20;
 uniform float rain_intensity : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 sky_reflect_top : source_color = vec4(0.22, 0.50, 0.84, 1.0);
 uniform vec4 sky_reflect_horizon : source_color = vec4(0.86, 0.85, 0.78, 1.0);
+uniform vec2 falls_base = vec2(-999.0);
 uniform vec2 ripple_center = vec2(-999.0, -999.0);
 uniform float ripple_age = 99.0;
 uniform vec2 focus_position = vec2(0.0);
 uniform float focus_strength : hint_range(0.0, 1.0) = 0.0;
 
 varying vec3 v_world_pos;
+
+// Local hull coordinates include scale, pitch, roll and heave.
+uniform mat4 world_to_hull;
+uniform vec4 hull_sections[5]; // z, beam radius, bottom radius, keel
+uniform float gunwale[5];
+uniform bool hull_enabled = false;
+
+bool inside_hull(vec3 p) {
+	if (p.z < hull_sections[0].x || p.z > hull_sections[4].x || abs(p.x) > 1.0) {
+		return false;
+	}
+	int i = p.z < hull_sections[2].x ? (p.z < hull_sections[1].x ? 0 : 1)
+		: (p.z < hull_sections[3].x ? 2 : 3);
+	vec4 a = hull_sections[i];
+	vec4 b = hull_sections[i + 1];
+	float t = (p.z - a.x) / (b.x - a.x);
+	vec3 profile = mix(a.yzw, b.yzw, t);
+	float h = p.y - profile.z;
+	float rim = mix(gunwale[i], gunwale[i + 1], t) - profile.z;
+	float width = h < 0.09 ? profile.y * h / 0.09
+		: mix(profile.y, profile.x, (h - 0.09) / (rim - 0.09));
+	return h >= 0.0 && h <= rim && abs(p.x) < width;
+}
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(127.1, 311.7));
@@ -73,6 +97,9 @@ void vertex() {
 }
 
 void fragment() {
+	if (hull_enabled && inside_hull((world_to_hull * vec4(v_world_pos, 1.0)).xyz)) {
+		discard;
+	}
 	float t = TIME * 0.45;
 	float r1 = ripple_noise(v_world_pos.xz * 1.45 + vec2(t, t * 0.65));
 	float r2 = ripple_noise(v_world_pos.xz * 2.75 - vec2(t * 0.85, -t * 0.55));
@@ -82,8 +109,8 @@ void fragment() {
 
 	float depth_k = clamp(1.0 - exp(-water_depth / max(depth_distance, 0.1)), 0.0, 1.0);
 	float focus = (1.0 - smoothstep(1.2, 4.0, distance(v_world_pos.xz, focus_position))) * focus_strength;
-	vec3 water_tint = mix(shallow_color.rgb, deep_color.rgb, smoothstep(0.10, 0.70, depth_k));
-	float opacity = mix(shallow_color.a, deep_color.a, smoothstep(0.02, 0.70, depth_k));
+	vec3 water_tint = mix(shallow_color.rgb, deep_color.rgb, smoothstep(0.06, 0.65, depth_k));
+	float opacity = mix(shallow_color.a, deep_color.a, smoothstep(0.04, 0.74, depth_k));
 
 	// Subtle caustics only in shallow water without washing out sand contrast
 	float caus_a = sin(v_world_pos.x * 2.4 + r1 * 4.2 + t * 2.0);
@@ -102,7 +129,17 @@ void fragment() {
 	// Reflexo Fresnel dinâmico sincronizado com céu de dia/entardecer/noite
 	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.2);
 	vec3 reflect_col = mix(sky_reflect_horizon.rgb, sky_reflect_top.rgb, clamp(fresnel * 1.35, 0.0, 1.0));
-	col = mix(col, reflect_col, fresnel * 0.19 * (1.0 - 0.55 * focus));
+	col = mix(col, reflect_col, fresnel * 0.14 * (1.0 - 0.55 * focus));
+
+	vec2 impact = v_world_pos.xz - falls_base;
+	float radius = length(impact * vec2(0.59, 1.0));
+	if (radius < 4.0) {
+		float spread = radius + 0.32 * (r2 - 0.5);
+		float front = smoothstep(0.75, 1.0, cos(spread * 8.0 - TIME * 4.0));
+		float froth = (1.0 - smoothstep(0.25, 1.42, spread)) * (0.47 + r1 * 0.53);
+		foam_mask = max(foam_mask, froth + 0.31 * front * (1.0 - smoothstep(1.0, 3.7, radius)));
+		foam_mask = min(1.0, foam_mask);
+	}
 
 	if (ripple_age < 2.2) {
 		float dist_r = length(v_world_pos.xz - ripple_center);
@@ -131,6 +168,7 @@ void light() {
 	DIFFUSE_LIGHT += norm_light * sky_wrap * 0.72 * ATTENUATION;
 
 	vec3 h_vec = normalize(LIGHT + VIEW);
-	float spec = smoothstep(0.96, 0.988, dot(NORMAL, h_vec)) * ATTENUATION;
+	float glint = max(dot(NORMAL, h_vec), 0.0);
+	float spec = (LIGHT_IS_DIRECTIONAL ? 0.55*pow(glint, 26.0) + 1.15*pow(glint, 175.0) : smoothstep(0.96, 0.988, glint)) * ATTENUATION;
 	SPECULAR_LIGHT += norm_light * vec3(1.0, 0.96, 0.88) * spec * 0.10;
 }
