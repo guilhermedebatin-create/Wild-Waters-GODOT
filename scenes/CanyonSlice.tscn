@@ -1,5 +1,7 @@
 [gd_scene format=3 uid="uid://cwsnseey5rpx0"]
 
+[ext_resource type="PackedScene" path="res://scenes/audio/BackgroundMusic.tscn" id="music_bg"]
+
 [ext_resource type="Script" uid="uid://df88wv15dtvxw" path="res://scripts/canyon_slice.gd" id="1_res"]
 [ext_resource type="PackedScene" path="res://scenes/props/Pier.tscn" id="2_res"]
 [ext_resource type="PackedScene" path="res://scenes/props/BaitShop.tscn" id="3_res"]
@@ -31,6 +33,8 @@
 
 [node name="CanyonSlice" type="Node3D" unique_id=1537414265]
 script = ExtResource("1_res")
+
+[node name="BackgroundMusic" parent="." instance=ExtResource("music_bg")]
 
 [node name="CampBuildings" type="Node3D" parent="." unique_id=563375137]
 
