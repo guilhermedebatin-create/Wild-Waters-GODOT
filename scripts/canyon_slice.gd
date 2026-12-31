@@ -23,6 +23,8 @@ const WorldLighting := preload("res://scripts/world/world_lighting.gd")
 const TerrainProfile := preload("res://scripts/world/terrain_profile.gd")
 const TerrainBuilder := preload("res://scripts/world/terrain_builder.gd")
 const WaterBuilder := preload("res://scripts/world/water_builder.gd")
+const DeveloperMenu := preload("res://scripts/ui/developer_menu.gd")
+const DeveloperBridge := preload("res://scripts/ui/developer_bridge.gd")
 const OasisSceneryBuilder := preload("res://scripts/world/oasis_scenery_builder.gd")
 const WorldLayout := preload("res://scripts/world_layout.gd")
 const WorldLakePropsScript := preload("res://scripts/world_lake_props.gd")
@@ -72,6 +74,9 @@ var _outline_quad: MeshInstance3D
 var _sun: DirectionalLight3D
 var _world_env: WorldEnvironment
 var _water_mat: ShaderMaterial
+var _wave_amp := 0.048
+var _wave_speed := 1.15
+var _dev_menu: CanvasLayer
 var _terrain_material: ShaderMaterial
 var _outline_mat: ShaderMaterial
 
@@ -279,6 +284,11 @@ func _ready() -> void:
 	_apply_time_phase(1)
 	_apply_weather(0)
 	_load_progress()
+	var menu := DeveloperMenu.new()
+	menu.name = "DeveloperMenu"
+	menu.game = DeveloperBridge.new(self)
+	_dev_menu = menu
+	add_child(menu)
 
 func _setup_environment_and_sun() -> void:
 	var lighting := WorldLighting.create(_build_backdrop_container)
@@ -359,6 +369,8 @@ func _build_terrain_and_lakebed() -> void:
 
 func _build_water_surface() -> void:
 	_water_mat = WaterBuilder.build(_build_backdrop_container, _terrain_height, _water_shader)
+	_water_mat.set_shader_parameter("wave_amp", _wave_amp)
+	_water_mat.set_shader_parameter("wave_speed", _wave_speed)
 
 func _build_canyon_cliffs_and_ruins() -> void:
 	OasisSceneryBuilder.build(_build_backdrop_container, _terrain_height, _make_toon_mat, _terrain_material)
@@ -2703,11 +2715,11 @@ func _apply_camera_preset(idx: int) -> void:
 	_cam_dist = p.dist
 
 func _sample_wave_height(wx: float, wz: float, t: float) -> float:
-	var wt := t * 1.15
+	var wt := t * _wave_speed
 	var d1 := Vector2(0.85, 0.52).normalized()
 	var d2 := Vector2(-0.62, 0.78).normalized()
 	var d3 := Vector2(0.20, -0.98).normalized()
-	var amp := 0.048
+	var amp := _wave_amp
 	var p1 := wx * d1.x * 0.72 + wz * d1.y * 0.72 + wt * 1.4
 	var p2 := wx * d2.x * 1.15 + wz * d2.y * 1.15 - wt * 1.8
 	var p3 := wx * d3.x * 1.85 + wz * d3.y * 1.85 + wt * 2.3
@@ -3130,9 +3142,11 @@ func _face_player_to_aim() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if Engine.is_editor_hint():
 		return
+	if _dev_menu != null and bool(_dev_menu.call("blocks_gameplay")):
+		return
 	if _fishing != null and _fishing.current_state == FishingSystem.State.LANDING:
 		return
-	var modal_open: bool = _shop_modal_open or _info_modal_open or _catch_modal_open
+	var modal_open: bool = _shop_modal_open or _info_modal_open or _catch_modal_open or (_dev_menu != null and bool(_dev_menu.call("blocks_gameplay")))
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
@@ -3343,7 +3357,7 @@ func _process(delta: float) -> void:
 		if _water_mat != null:
 			_water_mat.set_shader_parameter("ripple_age", _water_ripple_age)
 
-	var modal_open: bool = _shop_modal_open or _info_modal_open or _catch_modal_open
+	var modal_open: bool = _shop_modal_open or _info_modal_open or _catch_modal_open or (_dev_menu != null and bool(_dev_menu.call("blocks_gameplay")))
 	var in_battle: bool = _fishing != null and _fishing.current_state in [FishingSystem.State.BATTLE, FishingSystem.State.LANDING]
 	var casting_lock: bool = _player != null and _player.is_fishing_equipped and _fishing != null and _fishing.current_state != FishingSystem.State.IDLE
 
