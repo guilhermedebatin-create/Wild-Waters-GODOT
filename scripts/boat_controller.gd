@@ -282,7 +282,10 @@ func update_boat(delta: float, elapsed: float, is_piloted: bool, throttle_input:
 			velocity = lerpf(velocity, 0.0, minf(1.0, delta * 2.4))
 
 		var speed_factor: float = 0.45 + 0.55 * minf(1.0, absf(velocity) / active_max)
-		yaw += steer_input * turn_rate * speed_factor * delta
+		if absf(steer_input) > 0.001:
+			var next_yaw := yaw + steer_input * turn_rate * speed_factor * delta
+			if _can_hull_at(pos.x, pos.z, next_yaw):
+				yaw = next_yaw
 	else:
 		velocity = lerpf(velocity, 0.0, minf(1.0, delta * 4.0))
 
@@ -290,19 +293,25 @@ func update_boat(delta: float, elapsed: float, is_piloted: bool, throttle_input:
 	var right_dir: Vector3 = Vector3(cos(yaw), 0.0, -sin(yaw))
 
 	if absf(velocity) > 0.02:
-		var cand: Vector3 = pos + fwd * velocity * delta
-		if _can_sail_at(cand.x, cand.z):
-			pos.x = cand.x
-			pos.z = cand.z
-		else:
-			if _can_sail_at(cand.x, pos.z):
+		var motion := fwd * velocity * delta
+		var steps := maxi(1, ceili(motion.length() / 0.25))
+		var step := motion / float(steps)
+		for _i in range(steps):
+			var cand := pos + step
+			if _can_hull_at(cand.x, cand.z, yaw):
 				pos.x = cand.x
-				velocity *= 0.45
-			elif _can_sail_at(pos.x, cand.z):
 				pos.z = cand.z
-				velocity *= 0.45
+			elif _can_hull_at(cand.x, pos.z, yaw):
+				pos.x = cand.x
+				velocity *= 0.65
+				break
+			elif _can_hull_at(pos.x, cand.z, yaw):
+				pos.z = cand.z
+				velocity *= 0.65
+				break
 			else:
-				velocity *= -0.15
+				velocity *= -0.12
+				break
 
 	var wh: float = float(_wave_fn.call(pos.x, pos.z, elapsed))
 	var wh_f: float = float(_wave_fn.call(pos.x + fwd.x * 0.9, pos.z + fwd.z * 0.9, elapsed))
@@ -354,6 +363,17 @@ func update_boat(delta: float, elapsed: float, is_piloted: bool, throttle_input:
 		_turbine_audio.volume_db = lerpf(-22.0, -8.5, spd_ratio)
 		_turbine_audio.pitch_scale = lerpf(0.85, 1.45, spd_ratio)
 
+func _can_hull_at(x: float, z: float, heading: float) -> bool:
+	var forward := Vector2(-sin(heading), -cos(heading))
+	var right := Vector2(cos(heading), -sin(heading))
+	var center := Vector2(x, z)
+	var half_width := 0.92 if is_turbo_mode else 0.62
+	for offset in [Vector2.ZERO, forward * 1.22, -forward * 1.12, right * half_width, -right * half_width]:
+		var point: Vector2 = center + offset
+		if not _can_sail_at(point.x, point.y):
+			return false
+	return true
+
 func _can_sail_at(x: float, z: float) -> bool:
 	# Expanded Lagoon 1.0 navigation bounds
 	if not Layout.in_lake_bounds(x, z):
@@ -372,7 +392,7 @@ func _can_sail_at(x: float, z: float) -> bool:
 		var o: Dictionary = o_raw
 		var dx: float = x - float(o["x"])
 		var dz: float = z - float(o["z"])
-		var r: float = float(o["r"])
+		var r: float = float(o["r"]) + 0.18
 		if dx * dx + dz * dz < r * r:
 			return false
 	var th: float = float(_terrain_fn.call(x, z))

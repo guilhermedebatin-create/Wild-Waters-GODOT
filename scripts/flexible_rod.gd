@@ -15,6 +15,19 @@ func _init() -> void:
 	var metal := StandardMaterial3D.new()
 	metal.albedo_color = Color(0.65, 0.48, 0.23)
 	metal.metallic = 0.55
+	var grip_mat := StandardMaterial3D.new()
+	grip_mat.albedo_color = Color(0.27, 0.15, 0.07)
+	var grip_mesh := CylinderMesh.new()
+	grip_mesh.top_radius = 0.038
+	grip_mesh.bottom_radius = 0.032
+	grip_mesh.height = 0.28
+	grip_mesh.radial_segments = 10
+	var grip := MeshInstance3D.new()
+	grip.mesh = grip_mesh
+	grip.material_override = grip_mat
+	grip.rotation.x = PI * 0.5
+	grip.position.z = -0.075
+	add_child(grip)
 	for i in range(SEGMENTS):
 		var segment := MeshInstance3D.new()
 		var mesh := CylinderMesh.new()

@@ -27,6 +27,7 @@
 [ext_resource type="PackedScene" uid="uid://cdn1iadcuksri" path="res://assets/models/Plant_2.glb" id="25_res"]
 [ext_resource type="PackedScene" uid="uid://l6sabxhqspfn" path="res://assets/models/Plant_4.glb" id="26_res"]
 [ext_resource type="Script" uid="uid://bx5xfbhj2emtf" path="res://scripts/editable_arenite.gd" id="27_landmark"]
+[ext_resource type="Script" path="res://scripts/nature_collisions.gd" id="28_nature_collision"]
 [ext_resource type="PackedScene" path="res://scenes/audio/BackgroundMusic.tscn" id="music_bg"]
 
 [node name="CanyonSlice" type="Node3D" unique_id=1537414265]
@@ -78,6 +79,7 @@ transform = Transform3D(0.14510785, 0, 0.9894158, 0, 1, 0, -0.9894158, 0, 0.1451
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.2, 1.2943, 1.8)
 
 [node name="NatureAssets" type="Node3D" parent="." unique_id=1580944309]
+script = ExtResource("28_nature_collision")
 
 [node name="Rocks" type="Node3D" parent="NatureAssets" unique_id=930114246]
 

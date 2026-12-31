@@ -25,6 +25,8 @@ var rod_pivot: Node3D
 var rod_tip: Marker3D
 var _flexible_rod: FlexibleRod
 var _fishing_load := 0.0
+var _rod_kick := Vector2.ZERO
+var _catch_size := 0.5
 var _model: PlayerModel
 var _holstered_rod: Node3D
 
@@ -122,6 +124,9 @@ func set_fishing_state(state: int) -> void:
 		_fight_anim_phase = 0.0
 	_fishing_state = state
 
+func apply_rod_impulse(lift: float, side: float) -> void:
+	_rod_kick = Vector2(lift, side)
+
 func set_fishing_load(tension: float) -> void:
 	_fishing_load = clampf(tension, 0.0, 1.0)
 
@@ -129,17 +134,20 @@ func play_interaction(action: String = "") -> void:
 	_interaction_pose = "pickup" if action in ["FRAGMENT", "COLLECT", "PICKUP"] else "greeting"
 	_interaction_left = 0.9
 
-func play_catch_reveal(duration: float = 1.05) -> void:
+func play_catch_reveal(duration: float = 1.05, size_ratio: float = 0.5) -> void:
+	_catch_size = size_ratio
 	_catch_pose_duration = duration
 	_catch_pose_left = duration
 
 func stop_catch_reveal() -> void:
 	_catch_pose_left = 0.0
+	_catch_size = 0.5
 
 func _build_visual() -> void:
 	_model = PlayerModel.new()
 	_model.name = "PlayerModel"
 	add_child(_model)
+	_model.pose_updated.connect(_sync_rod_to_hand)
 
 	var shadow := MeshInstance3D.new()
 	shadow.name = "GroundShadow"
@@ -190,6 +198,10 @@ func _build_visual() -> void:
 	_holstered_rod.add_child(holster_shaft)
 	_holstered_rod.visible = not is_fishing_equipped
 
+func _sync_rod_to_hand() -> void:
+	if is_fishing_equipped and _model != null and rod_pivot != null:
+		rod_pivot.position = to_local(_model.get_rod_grip_world())
+
 func _pier_local_xz(x: float, z: float) -> Vector2:
 	if _pier_node != null and is_instance_valid(_pier_node):
 		var lp: Vector3 = _pier_node.to_local(Vector3(x, _pier_node.global_position.y, z))
@@ -232,6 +244,7 @@ func _update_visual(delta: float, distance: float, sprinting: bool) -> void:
 	_interaction_left = maxf(0.0, _interaction_left - delta)
 	_catch_pose_left = maxf(0.0, _catch_pose_left - delta)
 	_hook_pose_left = maxf(0.0, _hook_pose_left - delta)
+	_rod_kick *= exp(-9.0 * delta)
 	var state := "idle"
 	var strength := 0.0
 	var fishing_battle := is_fishing_equipped and _fishing_state == FishingSystem.State.BATTLE
@@ -249,6 +262,7 @@ func _update_visual(delta: float, distance: float, sprinting: bool) -> void:
 				phase_progress = clampf(_boat_phase_time / 0.5, 0.0, 1.0)
 	elif _catch_pose_left > 0.0:
 		state = "catch"
+		strength = _catch_size
 	elif is_fishing_equipped and rod_cast_anim > 0.0:
 		state = "cast"
 		strength = sin(rod_cast_anim * PI)
@@ -268,15 +282,20 @@ func _update_visual(delta: float, distance: float, sprinting: bool) -> void:
 	elif is_on_boat:
 		state = "sit"
 	_fishing_lean = lerpf(_fishing_lean, rod_tilt if fishing_battle else 0.0, 1.0 - exp(-10.0 * delta))
+	var pose_lean := _fishing_lean + _rod_kick.y * 0.65
 	_reel_motion = lerpf(_reel_motion, 1.0 if fishing_battle and is_reeling_anim else 0.0, 1.0 - exp(-12.0 * delta))
 	if _model != null:
-		_model.update_pose(state, sprinting, is_on_boat, _fishing_lean, strength, _catch_pose_duration, phase_progress if state in ["stand_up", "sit_down", "grab_rod", "stow_rod"] else (1.0 - rod_cast_anim if rod_cast_anim > 0.0 else 0.0))
+		var progress := 1.0 - rod_cast_anim if rod_cast_anim > 0.0 else 0.0
+		if state in ["stand_up", "sit_down", "grab_rod", "stow_rod"]:
+			progress = phase_progress
+		_model.update_pose(state, sprinting, is_on_boat, pose_lean, strength, _catch_pose_duration, progress)
 	if _holstered_rod != null:
 		_holstered_rod.position.y = -0.19 if is_on_boat else 0.0
 	if rod_pivot != null:
 		if _flexible_rod != null:
 			var cast_load := sin(rod_cast_anim * PI) * 0.55 if rod_cast_anim > 0.0 else 0.0
-			_flexible_rod.update_load(delta, _fishing_load if fishing_battle else cast_load)
+			var load := _fishing_load if fishing_battle else cast_load
+			_flexible_rod.update_load(delta, clampf(load + absf(_rod_kick.x), 0.0, 1.0))
 		rod_pivot.visible = is_fishing_equipped and _catch_pose_left <= 0.0
 		var cast_lift := sin(rod_cast_anim * PI) if rod_cast_anim > 0.0 else 0.0
 		var follow_through := sin(rod_cast_anim * TAU) * 0.17 if rod_cast_anim > 0.0 else 0.0
@@ -285,6 +304,11 @@ func _update_visual(delta: float, distance: float, sprinting: bool) -> void:
 			rod_pivot.rotation.x -= 0.50
 		rod_pivot.rotation.z = -rod_tilt * 0.35 if is_fishing_equipped else 0.0
 		rod_pivot.rotation.y = _fishing_lean * 0.30
+		if is_fishing_equipped:
+			rod_pivot.rotation.x -= _rod_kick.x
+			rod_pivot.rotation.y += _rod_kick.y
+			if _fishing_state == FishingSystem.State.WAITING:
+				rod_pivot.rotation.x += sin(_visual_time * 2.3) * 0.023
 	rod_cast_anim = maxf(0.0, rod_cast_anim - delta * 1.6)
 
 func update_on_foot(delta: float, move_dir: Vector3, sprinting: bool, lock_movement: bool) -> void:

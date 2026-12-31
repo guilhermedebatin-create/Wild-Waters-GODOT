@@ -15,21 +15,51 @@ const CUES := {
 	"input": preload("res://assets/audio/fishing_input.wav"),
 }
 
+# Reutiliza as amostras da pesca em registros diferentes.
+const VARIANTS := {
+	"cast": "jigger",
+	"approach": "minnow",
+	"escape": "fake_bite",
+	"error": "input",
+}
+
+var gain_db := 0.0
+var _variation := RandomNumberGenerator.new()
 var _channels: Array[AudioStreamPlayer] = []
 var _next := 0
 
 func _ready() -> void:
+	_variation.randomize()
 	for i in range(4):
 		var channel := AudioStreamPlayer.new()
 		add_child(channel)
 		_channels.append(channel)
 
 func play_cue(cue: String) -> void:
-	if _channels.is_empty() or not CUES.has(cue):
+	var sample_id := str(VARIANTS.get(cue, cue))
+	if _channels.is_empty() or not CUES.has(sample_id):
 		return
 	var channel := _channels[_next]
 	_next = (_next + 1) % _channels.size()
-	channel.stream = CUES[cue]
-	channel.volume_db = -11.0 if cue == "input" else (-7.0 if cue == "technique" else -5.0)
-	channel.pitch_scale = 1.0
+	channel.stream = CUES[sample_id]
+	var pitch := 1.0
+	var level := -6.0
+	match cue:
+		"input":
+			level = -14.0
+		"technique":
+			level = -8.0
+		"approach":
+			level = -19.0
+			pitch = 0.84
+		"cast":
+			level = -14.0
+			pitch = 1.38
+		"error":
+			pitch = 0.57
+			level = -8.0
+		"escape":
+			pitch = 0.70
+	channel.volume_db = level + gain_db + _variation.randf_range(-0.7, 0.3)
+	channel.pitch_scale = pitch * _variation.randf_range(0.97, 1.03)
 	channel.play()

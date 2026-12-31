@@ -7,6 +7,11 @@ class_name PlayerHouse
 @export_range(0.0, 0.25, 0.005) var watercolor_paper_strength: float = 0.045
 @export_range(0.0, 0.6, 0.01) var pigment_edge_strength: float = 0.20
 
+@export_group("Ambiente da casa")
+@export var chimney_smoke_enabled := true
+@export_range(0.0, 2.0, 0.05) var wind_strength := 1.0
+@export_range(0.0, 3.0, 0.05) var lantern_night_energy := 1.15
+
 const WatercolorTexRes := preload("res://scripts/watercolor_tex.gd")
 
 var _toon_shader: Shader
@@ -19,6 +24,17 @@ var _tex_stone: Texture2D
 var _mats: Array[ShaderMaterial] = []
 var _lantern_pivot: Node3D
 var _lantern_light: OmniLight3D
+var _lantern_glow: StandardMaterial3D
+var _house_fx: Node3D
+var _smoke: Node3D
+var _smoke_sprites: Array[Sprite3D] = []
+var _cabin_sway: MeshInstance3D
+var _ambient_phase := 1
+var _weather := 0
+var _fx_time := 0.0
+static var _sway_mesh: ArrayMesh
+static var _smoke_texture: ImageTexture
+const CABIN_LAMP_PIVOT := Vector3(-0.64, 1.82, 1.94)
 var house_lv: int = 1
 
 func set_house_level(lv: int) -> void:
@@ -27,6 +43,7 @@ func set_house_level(lv: int) -> void:
 		return
 	house_lv = clamped
 	_build_architecture()
+	_refresh_house_effects()
 
 func _ready() -> void:
 	if _toon_shader == null:
@@ -43,6 +60,7 @@ func _ready() -> void:
 
 	_lantern_light = get_node_or_null("LanternLight") as OmniLight3D
 	_build_architecture()
+	_refresh_house_effects()
 
 func configure_shared_resources(
 	toon_shader: Shader,
@@ -75,13 +93,197 @@ func get_interact_world_pos() -> Vector3:
 	var m: Marker3D = get_node_or_null("DoorAnchor") as Marker3D
 	return m.global_position if m != null else global_position
 
-func _process(_delta: float) -> void:
+func set_ambient_phase(phase: int, weather: int = 0) -> void:
+	_ambient_phase = clampi(phase, 0, 3)
+	_weather = weather
+
+func _process(delta: float) -> void:
 	if Engine.is_editor_hint():
 		return
+	_fx_time += delta
+	_animate_smoke()
+	var wind := wind_strength * (1.55 if _weather == 1 else (1.25 if _weather == 2 else 1.0))
+	var sway_z := (sin(_fx_time * 1.45) * 0.65 + sin(_fx_time * 2.7 + 0.8) * 0.35) * wind
+	var sway_x := cos(_fx_time * 1.15 + 0.6) * wind * 0.65
+	if is_instance_valid(_cabin_sway):
+		_cabin_sway.set_blend_shape_value(0, clampf(sway_z, -1.0, 1.0))
+		_cabin_sway.set_blend_shape_value(1, clampf(sway_x, -1.0, 1.0))
 	if _lantern_pivot != null:
-		var t: float = Time.get_ticks_msec() * 0.001
-		_lantern_pivot.rotation.z = sin(t * 1.9) * 0.045
-		_lantern_pivot.rotation.x = cos(t * 1.4) * 0.03
+		_lantern_pivot.rotation = Vector3(sway_x * 0.10, 0.0, sway_z * 0.16)
+		if is_instance_valid(_lantern_light):
+			_lantern_light.position = _lantern_pivot.transform * Vector3(0, -0.23, 0.02)
+	var strength := lantern_night_energy if _ambient_phase == 3 else (0.72 if _ambient_phase in [0, 2] else 0.08)
+	var flicker := 1.0 + 0.055 * sin(_fx_time * 7.3) + 0.035 * sin(_fx_time * 12.1 + 1.0)
+	if is_instance_valid(_lantern_light):
+		_lantern_light.light_color = Color(1.0, 0.43, 0.16) if _ambient_phase == 3 else Color(1.0, 0.72, 0.36)
+		_lantern_light.light_energy = strength * flicker
+	if _lantern_glow != null:
+		_lantern_glow.emission = Color(1.0, 0.23, 0.05) if _ambient_phase == 3 else Color(1.0, 0.45, 0.12)
+		_lantern_glow.emission_energy_multiplier = (0.20 + strength * 1.6) * flicker
+
+func _refresh_house_effects() -> void:
+	if Engine.is_editor_hint():
+		return
+	if is_instance_valid(_house_fx):
+		remove_child(_house_fx)
+		_house_fx.queue_free()
+	_house_fx = Node3D.new()
+	_house_fx.name = "HouseAtmosphere"
+	add_child(_house_fx)
+	_cabin_sway = null
+	_smoke = null
+	_smoke_sprites.clear()
+	_lantern_pivot = Node3D.new()
+	_lantern_pivot.name = "HangingLantern"
+	_lantern_pivot.position = CABIN_LAMP_PIVOT if house_lv == 1 else Vector3(-0.82, 2.04, 2.18)
+	_house_fx.add_child(_lantern_pivot)
+	_lantern_glow = StandardMaterial3D.new()
+	_lantern_glow.albedo_color = Color(1.0, 0.52, 0.16)
+	_lantern_glow.emission_enabled = true
+	_lantern_glow.emission = Color(1.0, 0.32, 0.07)
+	if house_lv == 1:
+		_apply_cabin_sway()
+		# Small glint on the painted glass of the imported lantern.
+		var glint := SphereMesh.new()
+		glint.radius = 0.018
+		glint.height = 0.060
+		var flame := MeshInstance3D.new()
+		flame.mesh = glint
+		flame.material_override = _lantern_glow
+		flame.position = Vector3(0.03, -0.23, 0.055)
+		flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_lantern_pivot.add_child(flame)
+	else:
+		_build_hanging_lantern()
+	if is_instance_valid(_lantern_light):
+		_lantern_light.omni_range = 4.2
+		_lantern_light.shadow_enabled = true
+		_lantern_light.position = _lantern_pivot.position + Vector3(0, -0.23, 0.02)
+	if chimney_smoke_enabled:
+		_make_chimney_smoke()
+
+func _build_hanging_lantern() -> void:
+	var brass := StandardMaterial3D.new()
+	brass.albedo_color = Color(0.35, 0.20, 0.10)
+	brass.metallic = 0.55
+	brass.roughness = 0.55
+	_add_cyl(_lantern_pivot, Vector3(0, -0.05, 0), 0.015, 0.015, 0.10, 6, brass)
+	_add_cyl(_lantern_pivot, Vector3(0, -0.12, 0), 0.045, 0.13, 0.08, 8, brass)
+	_add_cyl(_lantern_pivot, Vector3(0, -0.24, 0), 0.075, 0.065, 0.18, 8, _lantern_glow)
+	_add_cyl(_lantern_pivot, Vector3(0, -0.35, 0), 0.10, 0.065, 0.05, 8, brass)
+	for i in range(4):
+		var angle := TAU * float(i) / 4.0
+		_add_cyl(_lantern_pivot, Vector3(cos(angle) * 0.083, -0.24, sin(angle) * 0.083), 0.009, 0.009, 0.20, 5, brass)
+
+func _apply_cabin_sway() -> void:
+	var cabin := get_node_or_null("CabanaNivel1") as Node3D
+	if cabin == null:
+		return
+	var meshes := cabin.find_children("*", "MeshInstance3D", true, false)
+	if meshes.is_empty():
+		return
+	_cabin_sway = meshes[0] as MeshInstance3D
+	if _cabin_sway == null or _cabin_sway.mesh == null:
+		return
+	if _sway_mesh == null:
+		var tr := Transform3D.IDENTITY
+		var node: Node = _cabin_sway
+		while node != null and node != self:
+			if node is Node3D:
+				tr = (node as Node3D).transform * tr
+			node = node.get_parent()
+		_sway_mesh = _make_sway_mesh(_cabin_sway.mesh, tr)
+	if _sway_mesh != null:
+		_cabin_sway.mesh = _sway_mesh
+
+func _make_sway_mesh(source: Mesh, tr: Transform3D) -> ArrayMesh:
+	var result := ArrayMesh.new()
+	result.blend_shape_mode = Mesh.BLEND_SHAPE_MODE_NORMALIZED
+	result.add_blend_shape("LanternWindZ")
+	result.add_blend_shape("LanternWindX")
+	var inv := tr.affine_inverse()
+	var normal_basis := tr.basis.inverse().transposed()
+	var normal_inv := normal_basis.inverse()
+	for surface in range(source.get_surface_count()):
+		var arrays := source.surface_get_arrays(surface)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL] if arrays[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
+		var tangents: PackedFloat32Array = arrays[Mesh.ARRAY_TANGENT] if arrays[Mesh.ARRAY_TANGENT] != null else PackedFloat32Array()
+		var shapes: Array = []
+		for axis in [Vector3.BACK, Vector3.RIGHT]:
+			var shape := []
+			shape.resize(Mesh.ARRAY_MAX)
+			var sv := verts.duplicate()
+			var sn := normals.duplicate()
+			var st := tangents.duplicate()
+			for i in range(verts.size()):
+				var p: Vector3 = tr * verts[i]
+				var radial := Vector2((p.x + 0.64) / 0.19, (p.z - 1.96) / 0.19).length()
+				var weight := (1.0 - smoothstep(0.72, 1.22, radial)) * smoothstep(1.40, 1.45, p.y) * (1.0 - smoothstep(1.76, 1.84, p.y))
+				if weight <= 0.0:
+					continue
+				var angle: float = (0.16 if axis == Vector3.BACK else 0.10) * weight
+				var rot := Basis(axis, angle)
+				sv[i] = inv * (CABIN_LAMP_PIVOT + rot * (p - CABIN_LAMP_PIVOT))
+				if i < normals.size():
+					sn[i] = (normal_inv * (rot * (normal_basis * normals[i]))).normalized()
+				if st.size() >= i * 4 + 4:
+					var tangent := Vector3(tangents[i * 4], tangents[i * 4 + 1], tangents[i * 4 + 2])
+					tangent = (inv.basis * (rot * (tr.basis * tangent))).normalized()
+					st[i * 4] = tangent.x
+					st[i * 4 + 1] = tangent.y
+					st[i * 4 + 2] = tangent.z
+			shape[Mesh.ARRAY_VERTEX] = sv
+			if not sn.is_empty(): shape[Mesh.ARRAY_NORMAL] = sn
+			if not st.is_empty(): shape[Mesh.ARRAY_TANGENT] = st
+			shapes.append(shape)
+		result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, shapes)
+		result.surface_set_material(surface, source.surface_get_material(surface))
+	return result
+
+func _make_chimney_smoke() -> void:
+	if _smoke_texture == null:
+		const SIZE := 64
+		var image := Image.create_empty(SIZE, SIZE, false, Image.FORMAT_RGBA8)
+		var noise := FastNoiseLite.new()
+		noise.seed = 417
+		noise.frequency = 0.085
+		for y in range(SIZE):
+			for x in range(SIZE):
+				var uv := (Vector2(x, y) + Vector2(0.5, 0.5)) / float(SIZE) * 2.0 - Vector2.ONE
+				var edge := 1.0 - smoothstep(0.30, 1.0, uv.length())
+				var grain := 0.78 + 0.22 * noise.get_noise_2d(x, y)
+				image.set_pixel(x, y, Color(1, 1, 1, clampf(edge * grain, 0.0, 1.0)))
+		_smoke_texture = ImageTexture.create_from_image(image)
+	_smoke = Node3D.new()
+	_smoke.name = "ChimneySmoke"
+	_smoke.position = Vector3(0.45, 3.60, -1.13) if house_lv == 1 else Vector3(1.58, 4.30, -0.92)
+	_house_fx.add_child(_smoke)
+	for i in range(18):
+		var puff := Sprite3D.new()
+		puff.texture = _smoke_texture
+		puff.pixel_size = 0.01
+		puff.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		puff.shaded = false
+		puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_smoke.add_child(puff)
+		_smoke_sprites.append(puff)
+	_animate_smoke()
+
+func _animate_smoke() -> void:
+	if not is_instance_valid(_smoke):
+		return
+	var wind := wind_strength * (1.55 if _weather == 1 else (1.25 if _weather == 2 else 1.0))
+	var drift := (global_basis.inverse() * Vector3(1.0, 0.0, 0.24)).normalized()
+	for i in range(_smoke_sprites.size()):
+		var puff := _smoke_sprites[i]
+		var age := fposmod(_fx_time / 4.6 + float(i) / float(_smoke_sprites.size()), 1.0)
+		var curl := sin(age * 8.0 + float(i) * 2.4)
+		puff.position = Vector3(0, age * 2.25, 0) + drift * (pow(age, 1.65) * 1.25 * wind)
+		puff.position += Vector3(curl, 0.0, cos(age * 7.0 + float(i))) * (0.035 + age * 0.13)
+		puff.scale = Vector3.ONE * (0.18 + age * 1.45)
+		var alpha := sin(age * PI) * 0.20
+		puff.modulate = Color(0.66, 0.62, 0.57, alpha)
 
 func _make_mat(col: Color, tex: Texture2D = null, tri_scale: float = 0.56, lift: float = 0.62) -> ShaderMaterial:
 	var mat: ShaderMaterial = ShaderMaterial.new()
@@ -265,13 +467,6 @@ func _build_architecture() -> void:
 	# 7. Mobília rústica da varanda (banco e baú de equipamentos)
 	_add_box(mesh_root, Vector3(-1.42, 0.56, 1.58), Vector3(0.95, 0.24, 0.36), m_deck)
 	_add_box(mesh_root, Vector3( 1.45, 0.58, 1.55), Vector3(0.58, 0.38, 0.42), m_beam, Vector3(0.0, -12.0, 0.0))
-
-	# 8. Lanterna pendurada com balanço sutil
-	_lantern_pivot = Node3D.new()
-	_lantern_pivot.position = Vector3(-0.82, 2.04, 2.18)
-	mesh_root.add_child(_lantern_pivot)
-	_add_cyl(_lantern_pivot, Vector3(0.0, -0.14, 0.0), 0.08, 0.10, 0.20, 8, win_mat)
-	_add_box(_lantern_pivot, Vector3(0.0, -0.02, 0.0), Vector3(0.18, 0.04, 0.18), m_brass)
 
 	# Nível 2: Oficina de Pesca na Varanda (toldo frontal, varas, barril de iscas & emblema dourado)
 	if house_lv >= 2:

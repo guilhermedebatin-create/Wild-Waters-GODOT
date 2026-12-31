@@ -1,6 +1,8 @@
 extends CanvasLayer
 ## Painel de testes em execução. F10 abre e fecha o painel.
 
+const FilgaiaUI := preload("res://scripts/ui/filgaia_ui.gd")
+
 const GROUPS := {
 	"Mundo": [
 		{"key": "phase", "label": "Hora do dia", "type": "option", "items": ["Amanhecer", "Dia dourado", "Entardecer", "Noite"]},
@@ -114,12 +116,10 @@ func _build_ui() -> void:
 	_panel.offset_right = -24
 	_panel.offset_top = 24
 	_panel.offset_bottom = -24
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.055, 0.07, 0.11, 0.97)
-	style.border_color = Color(0.78, 0.61, 0.33)
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(12)
+	var style := FilgaiaUI.panel_box()
 	style.set_content_margin_all(18)
+	_panel.theme = FilgaiaUI.create_theme()
+	FilgaiaUI.decorate(_panel)
 	_panel.add_theme_stylebox_override("panel", style)
 	add_child(_panel)
 	var column := VBoxContainer.new()
@@ -129,7 +129,7 @@ func _build_ui() -> void:
 	column.add_child(header)
 	var title := Label.new()
 	title.text = "Ferramentas de desenvolvimento"
-	title.add_theme_font_size_override("font_size", 23)
+	FilgaiaUI.heading(title, 23)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 	var close := Button.new()

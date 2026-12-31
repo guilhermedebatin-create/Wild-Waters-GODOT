@@ -1,6 +1,8 @@
 extends Node3D
 ## Visual do jogador. Os três GLBs Meshy compartilham a mesma hierarquia de ossos.
 
+signal pose_updated
+
 const BODY := preload("res://assets/characters/meshy/angler_idle.glb")
 const WALK := preload("res://assets/characters/meshy/angler_walk.glb")
 const CATCH := preload("res://assets/characters/meshy/angler_catch.glb")
@@ -62,6 +64,8 @@ func update_pose(state: String, sprinting: bool, boat: bool, lean: float, action
 			rotation.y = atan2(toward.x, toward.z)
 	_lean = lerpf(_lean, lean, 0.22)
 	_action_strength = action_strength
+	# A captura pesada desloca o centro de gravidade para trás.
+	rotation.x = -0.09 * smoothstep(0.35, 1.0, action_strength) if state == "catch" else 0.0
 	var clip := "Idle_3"
 	var speed := 1.0
 	if state == "catch":
@@ -110,14 +114,25 @@ func _process(delta: float) -> void:
 	_time += delta
 	if _skeleton == null:
 		return
-	if _state != "fight":
-		return
-	# Ajuste em espaço do osso para acompanhar a vara durante a pesca.
-	var strength := clampf(_action_strength, 0.0, 1.0)
-	var pulse := sin(_time * 9.0) * 0.12 if _state == "fight" else 0.0
-	var angle := -0.20 - 0.22 * strength + pulse if _state == "fight" else -0.75
-	for bone_name in ["LeftArm", "RightArm"]:
-		_rotate_bone(bone_name, angle)
+	if _state == "fight":
+		var strength := clampf(_action_strength, 0.0, 1.0)
+		var angle := -0.20 - 0.22 * strength + sin(_time * 9.0) * 0.12
+		for bone_name in ["LeftArm", "RightArm"]:
+			_rotate_bone(bone_name, angle)
+	_skeleton.force_update_all_bone_transforms()
+	pose_updated.emit()
+
+func get_rod_grip_world() -> Vector3:
+	if _skeleton == null:
+		return global_position
+	var hand := _skeleton.find_bone("RightHand")
+	var forearm := _skeleton.find_bone("RightForeArm")
+	if hand < 0 or forearm < 0:
+		return global_position
+	var wrist := _skeleton.to_global(_skeleton.get_bone_global_pose(hand).origin)
+	var elbow := _skeleton.to_global(_skeleton.get_bone_global_pose(forearm).origin)
+	# The hand bone starts at the wrist. Move slightly toward the palm.
+	return wrist + elbow.direction_to(wrist) * 0.055 * model_scale
 
 func _rotate_bone(bone_name: String, angle: float) -> void:
 	var index := _skeleton.find_bone(bone_name)
