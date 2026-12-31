@@ -45,6 +45,53 @@ var _fishing_state: int = 0
 var _terrain_fn: Callable
 var _pier_node: Node3D
 var _colliders: Array = []
+enum BoatMode { NAVIGATE, RISING, GRABBING, FISHING, STOWING, SITTING }
+var boat_mode := BoatMode.NAVIGATE
+var _boat_phase_time := 0.0
+var _locomotion_pose := "walk"
+var _interaction_pose := "greeting"
+
+func boat_fishing_locked() -> bool:
+	return is_on_boat and (boat_mode != BoatMode.NAVIGATE or is_fishing_equipped)
+
+func can_cast_from_boat() -> bool:
+	return not is_on_boat or boat_mode == BoatMode.FISHING
+
+func request_rod_toggle() -> void:
+	if not is_on_boat:
+		set_rod_equipped(not is_fishing_equipped)
+		return
+	if boat_mode == BoatMode.NAVIGATE:
+		boat_mode = BoatMode.RISING
+	elif boat_mode == BoatMode.FISHING:
+		boat_mode = BoatMode.STOWING
+	else:
+		return
+	_boat_phase_time = 0.0
+
+func _advance_boat_pose(delta: float) -> void:
+	if not is_on_boat:
+		return
+	_boat_phase_time += delta
+	match boat_mode:
+		BoatMode.RISING:
+			if _boat_phase_time >= 1.35:
+				boat_mode = BoatMode.GRABBING
+				_boat_phase_time = 0.0
+				set_rod_equipped(true)
+		BoatMode.GRABBING:
+			if _boat_phase_time >= 0.5:
+				boat_mode = BoatMode.FISHING
+				_boat_phase_time = 0.0
+		BoatMode.STOWING:
+			if _boat_phase_time >= 0.5:
+				set_rod_equipped(false)
+				boat_mode = BoatMode.SITTING
+				_boat_phase_time = 0.0
+		BoatMode.SITTING:
+			if _boat_phase_time >= 1.35:
+				boat_mode = BoatMode.NAVIGATE
+				_boat_phase_time = 0.0
 
 func setup(terrain_fn: Callable, _toon_shader: Shader) -> void:
 	_terrain_fn = terrain_fn
@@ -78,8 +125,9 @@ func set_fishing_state(state: int) -> void:
 func set_fishing_load(tension: float) -> void:
 	_fishing_load = clampf(tension, 0.0, 1.0)
 
-func play_interaction() -> void:
-	_interaction_left = 0.55
+func play_interaction(action: String = "") -> void:
+	_interaction_pose = "pickup" if action in ["FRAGMENT", "COLLECT", "PICKUP"] else "greeting"
+	_interaction_left = 0.9
 
 func play_catch_reveal(duration: float = 1.05) -> void:
 	_catch_pose_duration = duration
@@ -179,6 +227,7 @@ func _surface_height_at(x: float, z: float) -> float:
 	return float(_terrain_fn.call(x, z))
 
 func _update_visual(delta: float, distance: float, sprinting: bool) -> void:
+	_advance_boat_pose(delta)
 	_visual_time += delta
 	_interaction_left = maxf(0.0, _interaction_left - delta)
 	_catch_pose_left = maxf(0.0, _catch_pose_left - delta)
@@ -186,7 +235,19 @@ func _update_visual(delta: float, distance: float, sprinting: bool) -> void:
 	var state := "idle"
 	var strength := 0.0
 	var fishing_battle := is_fishing_equipped and _fishing_state == FishingSystem.State.BATTLE
-	if _catch_pose_left > 0.0:
+	var phase_progress := 0.0
+	if is_on_boat and boat_mode in [BoatMode.RISING, BoatMode.SITTING, BoatMode.GRABBING, BoatMode.STOWING]:
+		match boat_mode:
+			BoatMode.RISING:
+				state = "stand_up"
+				phase_progress = clampf(_boat_phase_time / 1.35, 0.0, 1.0)
+			BoatMode.SITTING:
+				state = "sit_down"
+				phase_progress = 1.0 - clampf(_boat_phase_time / 1.35, 0.0, 1.0)
+			BoatMode.GRABBING, BoatMode.STOWING:
+				state = "grab_rod" if boat_mode == BoatMode.GRABBING else "stow_rod"
+				phase_progress = clampf(_boat_phase_time / 0.5, 0.0, 1.0)
+	elif _catch_pose_left > 0.0:
 		state = "catch"
 	elif is_fishing_equipped and rod_cast_anim > 0.0:
 		state = "cast"
@@ -198,14 +259,18 @@ func _update_visual(delta: float, distance: float, sprinting: bool) -> void:
 		state = "cast"
 		strength = 0.6
 	elif _interaction_left > 0.0:
-		state = "interact"
+		state = _interaction_pose
 		strength = 0.6
 	elif distance > 0.0001 and not is_on_boat:
-		state = "walk"
+		state = "run" if sprinting else _locomotion_pose
+	elif is_fishing_equipped:
+		state = "fishing_idle"
+	elif is_on_boat:
+		state = "sit"
 	_fishing_lean = lerpf(_fishing_lean, rod_tilt if fishing_battle else 0.0, 1.0 - exp(-10.0 * delta))
 	_reel_motion = lerpf(_reel_motion, 1.0 if fishing_battle and is_reeling_anim else 0.0, 1.0 - exp(-12.0 * delta))
 	if _model != null:
-		_model.update_pose(state, sprinting, is_on_boat, _fishing_lean, strength, _catch_pose_duration)
+		_model.update_pose(state, sprinting, is_on_boat, _fishing_lean, strength, _catch_pose_duration, phase_progress if state in ["stand_up", "sit_down", "grab_rod", "stow_rod"] else (1.0 - rod_cast_anim if rod_cast_anim > 0.0 else 0.0))
 	if _holstered_rod != null:
 		_holstered_rod.position.y = -0.19 if is_on_boat else 0.0
 	if rod_pivot != null:
@@ -254,8 +319,18 @@ func update_on_foot(delta: float, move_dir: Vector3, sprinting: bool, lock_movem
 
 	var displacement := Vector3(pos.x - old_pos.x, 0.0, pos.z - old_pos.z)
 	var distance := displacement.length()
+	_locomotion_pose = "walk"
 	if distance > 0.0001:
-		yaw = rotate_toward(yaw, atan2(displacement.x, displacement.z), turn_response * delta)
+		var facing := atan2(displacement.x, displacement.z)
+		if get_viewport().get_camera_3d() != null and not sprinting:
+			var camera_forward := Vector3(-sin(_view_yaw), 0.0, -cos(_view_yaw))
+			var camera_right := Vector3(cos(_view_yaw), 0.0, -sin(_view_yaw))
+			var forward_amount := displacement.dot(camera_forward)
+			var side_amount := displacement.dot(camera_right)
+			if absf(side_amount) > absf(forward_amount) * 1.4 or forward_amount < -absf(side_amount):
+				facing = atan2(camera_forward.x, camera_forward.z)
+				_locomotion_pose = ("strafe_right" if side_amount > 0.0 else "strafe_left") if absf(side_amount) > absf(forward_amount) * 1.4 else "walk_back"
+		yaw = rotate_toward(yaw, facing, turn_response * delta)
 	pos.y = lerpf(pos.y, _surface_height_at(pos.x, pos.z), 1.0 - exp(-18.0 * delta))
 	position = pos
 	rotation.y = yaw

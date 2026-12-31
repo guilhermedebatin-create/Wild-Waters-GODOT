@@ -2732,13 +2732,16 @@ func _handle_interact_key() -> void:
 	if _info_modal_open:
 		_close_info_modal()
 		return
+	if _player != null and _player.boat_fishing_locked():
+		return
 	if _fishing.current_state != FishingSystem.State.IDLE:
 		return
 	var ctx: Dictionary = _get_context_action()
 	var act: String = str(ctx.get("action", ""))
 	if not act.is_empty():
-		_player.play_interaction()
+		_player.play_interaction(act)
 	if act == "BOARD":
+		_player.set_rod_equipped(false)
 		_player.is_on_boat = true
 		_player.update_on_boat(0.016, _boat_ctrl.get_seat_world_position(), _boat_ctrl.yaw + PI)
 		_toast_text = "Embarcou! Use WASD para navegar pelo cânion ou [Q] para pescar."
@@ -3156,7 +3159,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			_cam_dist = clampf(_cam_dist + 0.85, 3.2, 36.0)
 		elif mb.button_index == MOUSE_BUTTON_LEFT and not modal_open and not _free_cam_mode:
-			if _player != null and _player.is_fishing_equipped and _fishing != null:
+			if _player != null and _player.is_fishing_equipped and _player.can_cast_from_boat() and _fishing != null:
 				if mb.pressed:
 					_face_player_to_aim()
 					_fishing.handle_action_press(_player.rod_tip.global_position)
@@ -3179,7 +3182,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					_close_catch_card()
 			return
 		if ek.keycode == KEY_SPACE and not ek.echo and not modal_open and not _free_cam_mode:
-			if _player != null and _player.is_fishing_equipped and _fishing != null:
+			if _player != null and _player.is_fishing_equipped and _player.can_cast_from_boat() and _fishing != null:
 				if ek.pressed:
 					_face_player_to_aim()
 					_fishing.handle_action_press(_player.rod_tip.global_position)
@@ -3234,7 +3237,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif ek.keycode == KEY_E:
 			_handle_interact_key()
 		elif ek.keycode == KEY_B:
-			if not modal_open and _boat_ctrl != null:
+			if not modal_open and _boat_ctrl != null and (_player == null or not _player.boat_fishing_locked()):
 				if not _boat_ctrl.turbo_unlocked:
 					var inst_c: int = _lake_props.fragments_installed if _lake_props != null else 0
 					_toast_text = "Barco Turbo bloqueado (%d/10 Fragmentos instalados no Estaleiro). Aperte [F8] p/ teste!" % inst_c
@@ -3263,10 +3266,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				_toast_timer = 2.6
 		elif ek.keycode == KEY_Q or ek.keycode == KEY_F:
 			if not modal_open and _player != null:
-				var next_eq: bool = not _player.is_fishing_equipped
-				_player.set_rod_equipped(next_eq)
-				if not next_eq and _fishing != null:
+				var stopping: bool = _player.is_fishing_equipped and _player.can_cast_from_boat()
+				if stopping and _fishing != null:
 					_fishing.cancel_fishing()
+				_player.request_rod_toggle()
 		elif ek.keycode == KEY_R:
 			if not modal_open and _fishing != null and _fishing.current_state == FishingSystem.State.IDLE:
 				var lres: Dictionary = _fishing.cycle_owned_lure()
@@ -3386,10 +3389,13 @@ func _process(delta: float) -> void:
 			if _player.is_on_boat:
 				var throt: float = 0.0
 				var steer: float = 0.0
-				if not casting_lock and not modal_open and not in_battle and not _cinematic_active:
+				var boat_locked: bool = _player.boat_fishing_locked()
+				if not boat_locked and not casting_lock and not modal_open and not in_battle and not _cinematic_active:
 					throt = -move_in.y
 					steer = -move_in.x
-				_boat_ctrl.update_boat(delta, _time_elapsed, true, throt, steer)
+				if boat_locked:
+					_boat_ctrl.velocity = 0.0
+				_boat_ctrl.update_boat(delta, _time_elapsed, not boat_locked, throt, steer)
 				_player.update_on_boat(delta, _boat_ctrl.get_seat_world_position(), _boat_ctrl.yaw + PI)
 			else:
 				_boat_ctrl.update_boat(delta, _time_elapsed, false, 0.0, 0.0)

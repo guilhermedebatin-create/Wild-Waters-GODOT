@@ -4,6 +4,7 @@ extends Node3D
 const BODY := preload("res://assets/characters/meshy/angler_idle.glb")
 const WALK := preload("res://assets/characters/meshy/angler_walk.glb")
 const CATCH := preload("res://assets/characters/meshy/angler_catch.glb")
+const FISHING_LIBRARY := preload("res://assets/characters/mixamo/fishing_animations.res")
 
 @export var facing_offset := 0.0
 @export var model_scale := 1.0
@@ -34,6 +35,7 @@ func _ready() -> void:
 	if idle != null:
 		idle.loop_mode = Animation.LOOP_LINEAR
 	_anim.add_animation_library("game", library)
+	_anim.add_animation_library("fishing", FISHING_LIBRARY)
 	_anim.play("Idle_3")
 
 func _copy_animation(library: AnimationLibrary, source: PackedScene, original: String, target: String, loop: bool) -> void:
@@ -45,13 +47,13 @@ func _copy_animation(library: AnimationLibrary, source: PackedScene, original: S
 		library.add_animation(target, animation)
 	instance.free()
 
-func update_pose(state: String, sprinting: bool, boat: bool, lean: float, action_strength: float, catch_duration: float) -> void:
+func update_pose(state: String, sprinting: bool, boat: bool, lean: float, action_strength: float, catch_duration: float, cast_progress: float = 0.0) -> void:
 	if _anim == null:
 		return
 	_body.rotation.y = facing_offset
 	_body.scale = Vector3.ONE * model_scale
 	_boat = boat
-	position.y = -0.19 if boat else 0.0
+	position.y = -0.12 if boat else 0.0
 	rotation.y = 0.0
 	if state == "catch":
 		var camera := get_viewport().get_camera_3d()
@@ -72,29 +74,48 @@ func update_pose(state: String, sprinting: bool, boat: bool, lean: float, action
 	elif state == "walk":
 		clip = "game/Walk"
 		speed = 1.45 if sprinting else 1.0
+	elif state in ["run", "walk_back", "strafe_left", "strafe_right", "greeting", "pickup"]:
+		var clips := {"run": "Run", "walk_back": "WalkBack", "strafe_left": "StrafeLeft", "strafe_right": "StrafeRight", "greeting": "Greeting", "pickup": "Pickup"}
+		clip = "fishing/" + str(clips[state])
+		if state in ["greeting", "pickup"]:
+			speed = 3.0
+	elif state in ["stand_up", "sit_down"]:
+		clip = "fishing/StandUp"
+	elif state in ["grab_rod", "stow_rod"]:
+		clip = "fishing/Pickup"
+	elif state in ["fishing_idle", "fight"]:
+		clip = "fishing/FishingIdle"
+	elif state == "cast":
+		clip = "fishing/FishingCast"
+	elif state == "sit":
+		clip = "fishing/Sitting"
 	if not _anim.has_animation(clip):
 		clip = "Idle_3"
 	if state != _state:
 		_state = state
 		_anim.play(clip, 0.14)
 	_anim.speed_scale = speed
+	if state in ["cast", "stand_up", "sit_down", "grab_rod", "stow_rod"]:
+		var progress := cast_progress
+		if state == "stow_rod":
+			progress = 1.0 - progress
+		var section := 0.20 if state in ["grab_rod", "stow_rod"] else 1.0
+		_anim.seek(clampf(progress, 0.0, 1.0) * _anim.get_animation(clip).length * section, true)
+		_anim.pause()
+	elif not _anim.is_playing() and state != "catch":
+		_anim.play(clip, 0.14)
 	_body.rotation.z = -_lean * 0.20
 
 func _process(delta: float) -> void:
 	_time += delta
 	if _skeleton == null:
 		return
-	if _boat and _state != "catch":
-		for bone_name in ["LeftUpLeg", "RightUpLeg"]:
-			_rotate_bone(bone_name, -1.05)
-		for bone_name in ["LeftLeg", "RightLeg"]:
-			_rotate_bone(bone_name, 1.35)
-	if _state not in ["cast", "fight", "interact"]:
+	if _state != "fight":
 		return
 	# Ajuste em espaço do osso para acompanhar a vara durante a pesca.
 	var strength := clampf(_action_strength, 0.0, 1.0)
 	var pulse := sin(_time * 9.0) * 0.12 if _state == "fight" else 0.0
-	var angle := (-0.75 - 0.35 * strength + pulse) if _state != "cast" else (-0.45 - 1.0 * strength)
+	var angle := -0.20 - 0.22 * strength + pulse if _state == "fight" else -0.75
 	for bone_name in ["LeftArm", "RightArm"]:
 		_rotate_bone(bone_name, angle)
 

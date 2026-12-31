@@ -51,6 +51,7 @@ func _run() -> void:
 	var animation_player: AnimationPlayer = model._anim
 	_check(animation_player != null and model._skeleton != null, "Meshy model must contain a skeleton and animation player")
 	_check(animation_player.has_animation("Idle_3") and animation_player.has_animation("game/Walk") and animation_player.has_animation("game/Catch"), "All supplied clips must be available")
+	_check(animation_player.has_animation("fishing/FishingIdle") and animation_player.has_animation("fishing/FishingCast") and animation_player.has_animation("fishing/Sitting"), "Retargeted Mixamo clips must be available")
 	visual.update_on_foot(1.0 / 60.0, Vector3.RIGHT, false, false)
 	_check(model._state == "walk" and animation_player.current_animation == "game/Walk", "Moving should play the 3D walking animation")
 	visual.set_rod_equipped(true)
@@ -68,7 +69,7 @@ func _run() -> void:
 	_check(visual._fishing_lean < -0.9, "Battle should lean with left input")
 	visual.is_on_boat = true
 	visual.update_on_boat(1.0 / 60.0, Vector3.ZERO, 0.0)
-	_check(model._boat and is_equal_approx(model.position.y, -0.19), "Boat pose should be lowered to the seat")
+	_check(model._boat and is_equal_approx(model.position.y, -0.12), "Boat pose should align with the deck")
 	visual.set_fishing_state(FishingSystem.State.IDLE)
 	visual.play_catch_reveal()
 	visual.update_on_boat(1.0 / 60.0, Vector3.ZERO, 0.0)
@@ -77,7 +78,16 @@ func _run() -> void:
 	visual.set_rod_equipped(false)
 	visual.play_interaction()
 	visual.update_on_boat(1.0 / 60.0, Vector3.ZERO, 0.0)
-	_check(model._state == "interact", "Interaction should pose the 3D model")
+	_check(model._state == "greeting", "Interaction should pose the 3D model")
+	visual.request_rod_toggle()
+	_check(visual.boat_fishing_locked() and not visual.can_cast_from_boat(), "Rising must lock navigation and casting")
+	for i in range(120):
+		visual.update_on_boat(1.0 / 60.0, Vector3.ZERO, 0.0)
+	_check(visual.boat_mode == PlayerController.BoatMode.FISHING and visual.is_fishing_equipped, "Rod must be equipped after standing")
+	visual.request_rod_toggle()
+	for i in range(120):
+		visual.update_on_boat(1.0 / 60.0, Vector3.ZERO, 0.0)
+	_check(not visual.boat_fishing_locked() and not visual.is_fishing_equipped, "Stowing must restore navigation")
 	visual.free()
 	if failures == 0:
 		print("Player motion tests passed")
