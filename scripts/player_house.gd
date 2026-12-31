@@ -23,7 +23,7 @@ var house_lv: int = 1
 
 func set_house_level(lv: int) -> void:
 	var clamped: int = clampi(lv, 1, 3)
-	if clamped == house_lv and get_node_or_null("HouseVisuals") != null:
+	if clamped == house_lv and (get_node_or_null("HouseVisuals") != null or (clamped == 1 and get_node_or_null("CabanaNivel1") != null)):
 		return
 	house_lv = clamped
 	_build_architecture()
@@ -139,6 +139,12 @@ func _build_architecture() -> void:
 		remove_child(old_vis)
 		old_vis.free()
 	_mats.clear()
+	_lantern_pivot = null
+	var cabin: Node3D = get_node_or_null("CabanaNivel1") as Node3D
+	if cabin != null:
+		cabin.visible = house_lv == 1
+		if house_lv == 1:
+			return
 	var mesh_root: Node3D = Node3D.new()
 	mesh_root.name = "HouseVisuals"
 	add_child(mesh_root)
