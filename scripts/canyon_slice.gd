@@ -19,6 +19,11 @@ const FishingMotion := preload("res://scripts/fishing_motion.gd")
 const SonarRadarScript := preload("res://scripts/sonar_radar.gd")
 const CampLandmarksScript := preload("res://scripts/camp_landmarks.gd")
 const OasisLandscape := preload("res://scripts/oasis_landscape.gd")
+const WorldLighting := preload("res://scripts/world/world_lighting.gd")
+const TerrainProfile := preload("res://scripts/world/terrain_profile.gd")
+const TerrainBuilder := preload("res://scripts/world/terrain_builder.gd")
+const WaterBuilder := preload("res://scripts/world/water_builder.gd")
+const OasisSceneryBuilder := preload("res://scripts/world/oasis_scenery_builder.gd")
 const WorldLayout := preload("res://scripts/world_layout.gd")
 const WorldLakePropsScript := preload("res://scripts/world_lake_props.gd")
 const WatercolorTexRes := preload("res://scripts/watercolor_tex.gd")
@@ -276,46 +281,9 @@ func _ready() -> void:
 	_load_progress()
 
 func _setup_environment_and_sun() -> void:
-	_world_env = WorldEnvironment.new()
-	var env := Environment.new()
-	var sky := Sky.new()
-	var sky_mat := ShaderMaterial.new()
-	sky_mat.shader = preload("res://shaders/oasis_sky.gdshader")
-	sky_mat.set_shader_parameter("sky_top", Color(0.22, 0.50, 0.84))
-	sky_mat.set_shader_parameter("sky_horizon", Color(0.86, 0.85, 0.78))
-	sky.sky_material = sky_mat
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.40, 0.44, 0.74)
-	env.ambient_light_energy = 0.36
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 0.94
-	env.ssao_enabled = false
-	env.glow_enabled = true
-	env.glow_intensity = 0.22
-	env.glow_bloom = 0.0
-	env.glow_hdr_threshold = 1.50
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.76, 0.82, 0.88)
-	env.fog_density = 0.0028
-	env.fog_aerial_perspective = 0.12
-	_world_env.environment = env
-	_build_backdrop_container.add_child(_world_env)
-
-	_sun = DirectionalLight3D.new()
-	_sun.shadow_enabled = true
-	_sun.shadow_blur = 1.4
-	_sun.shadow_bias = 0.04
-	_sun.shadow_normal_bias = 2.4
-	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	_sun.directional_shadow_blend_splits = true
-	_sun.directional_shadow_max_distance = 58.0
-	_sun.light_energy = 1.05
-	_sun.light_color = Color(1.0, 0.92, 0.78)
-	_sun.rotation_degrees = Vector3(-45.0, 220.0, 0.0)
-	_build_backdrop_container.add_child(_sun)
-	sky_mat.set_shader_parameter("sun_direction", _sun.global_basis.z.normalized())
+	var lighting := WorldLighting.create(_build_backdrop_container)
+	_world_env = lighting["world_env"]
+	_sun = lighting["sun"]
 
 func _setup_camera_and_outline() -> void:
 	_cam = Camera3D.new()
@@ -340,32 +308,7 @@ func _setup_camera_and_outline() -> void:
 
 # Altura exata do terreno e fundo do lago (+1m raso na margem/ilhota até +5m no abismo oeste)
 func _terrain_height(x: float, z: float) -> float:
-	var local := WorldLayout.world_to_lake(Vector2(x, z))
-	var lx := local.x
-	var lz := local.y
-	# Planalto leste do acampamento (x >= 4.2) -> encosta suave até o leito médio (-2.35m)
-	var bank_t := clampf((x - 1.5) / 3.4, 0.0, 1.0)
-	var shore := smoothstep(0.0, 1.0, bank_t)
-	var h := lerpf(-2.35, 1.32, shore)
-
-	# Fossa profunda oeste (profundidade ~4.8m - 5.1m) + poço do Golem (~4.5m)
-	var abyss := exp(-pow((lx + 25.5) / 6.8, 2.0) - pow((lz + 1.5) / 10.5, 2.0))
-	var golem_pool := exp(-pow((lx + 18.8) / 4.2, 2.0) - pow((lz + 15.8) / 4.2, 2.0))
-	var central_trough := exp(-pow((lx + 11.5) / 5.5, 2.0) - pow((lz + 2.0) / 8.5, 2.0))
-	h -= abyss * 2.55 + golem_pool * 2.20 + central_trough * 0.95
-
-	# Banco raso perto do pilar leste (-4.4, 0.2) e elevação ao redor da Ilhota Lunar (-19.5, 2.6)
-	var shoal := exp(-pow((lx + 4.4) / 3.0, 2.0) - pow((lz - 0.2) / 3.5, 2.0))
-	var islet_shelf := exp(-pow((x + 43.0) / 4.0, 2.0) - pow((z + 22.0) / 4.0, 2.0))
-	var rapids_shelf := exp(-pow((lx + 6.5) / 5.5, 2.0) - pow((lz + 14.5) / 4.5, 2.0))
-	h += shoal * 1.30 + islet_shelf * 2.15 + rapids_shelf * 1.15
-
-	# Micro-relevo orgânico fora e dentro d'água
-	h += sin(x * 0.38 + z * 0.25) * 0.09 + cos(x * 0.72 - z * 0.61) * 0.04
-	var camp_h := 1.32 + sin(x * 0.25 + z * 0.3) * 0.04
-	h = lerpf(h, camp_h, smoothstep(4.4, 6.0, x))
-	h = OasisLandscape.bed_shelves(x, z, h)
-	return clampf(OasisLandscape.shore_height(x, z, h) + WorldLayout.distant_relief(x, z), -5.4, 5.0)
+	return TerrainProfile.height(x, z)
 
 func _make_toon_mat(color: Color, shadow_tint := Color(0.32, 0.30, 0.56), _watercolor := 0.22, _wind := 0.0, strata := false, paint_mode := 0) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
@@ -411,209 +354,14 @@ func _make_toon_mat(color: Color, shadow_tint := Color(0.32, 0.30, 0.56), _water
 	return mat
 
 func _build_terrain_and_lakebed() -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-
-	var xs := WorldLayout.terrain_axis(WorldLayout.TERRAIN_MIN.x, 60.0, 220)
-	var zs := WorldLayout.terrain_axis(WorldLayout.TERRAIN_MIN.y, WorldLayout.TERRAIN_MAX.y, 180)
-	var nx := xs.size() - 1
-	var nz := zs.size() - 1
-
-	for iz in range(nz + 1):
-		var vz := float(iz) / float(nz)
-		var z := zs[iz]
-		for ix in range(nx + 1):
-			var ux := float(ix) / float(nx)
-			var x := xs[ix]
-			var y := _terrain_height(x, z)
-
-			# Cores quentes e ricas (sem estourar claro!) estilo Wild Arms 2/3
-			var col := Color(0.66, 0.45, 0.29) # Terra ocre quente da fronteira
-			if y < 0.15:
-				var deep_k := clampf((0.15 - y) / 3.4, 0.0, 1.0)
-				col = Color(0.68, 0.59, 0.40).lerp(Color(0.20, 0.34, 0.38), deep_k)
-			elif y < 0.75:
-				var wet_k := clampf((0.75 - y) / 0.60, 0.0, 1.0)
-				col = col.lerp(Color(0.50, 0.36, 0.24), wet_k)
-
-			st.set_color(col)
-			st.set_uv(Vector2(ux * 14.0, vz * 14.0))
-			var road := WorldLayout.road_distance(Vector2(x, z)) if x > 3.0 and x < 60.0 and absf(z) < 25.0 else 10.0
-			st.set_uv2(Vector2(road, 0.0))
-			st.add_vertex(Vector3(x, y, z))
-
-	var stride := nx + 1
-	for iz in range(nz):
-		for ix in range(nx):
-			var a := iz * stride + ix
-			var b := a + 1
-			var c := a + stride
-			var d := c + 1
-			st.add_index(a)
-			st.add_index(b)
-			st.add_index(c)
-			st.add_index(b)
-			st.add_index(d)
-			st.add_index(c)
-
-	st.generate_normals()
-	var mi := MeshInstance3D.new()
-	mi.name = "FilgaiaTerrain"
-	mi.mesh = st.commit()
-	var terrain_mat := _make_toon_mat(Color(1.03, 1.01, 0.99), Color(0.36, 0.29, 0.52), 0.14)
-	if _tex_terrain != null:
-		terrain_mat.set_shader_parameter("albedo_tex", _tex_terrain)
-		terrain_mat.set_shader_parameter("use_texture", true)
-		terrain_mat.set_shader_parameter("use_triplanar", true)
-		terrain_mat.set_shader_parameter("triplanar_scale", 0.24)
-	if _tex_lakebed != null:
-		terrain_mat.set_shader_parameter("secondary_tex", _tex_lakebed)
-		terrain_mat.set_shader_parameter("use_terrain_blend", true)
-	mi.material_override = terrain_mat
-	_terrain_material = terrain_mat
-	_build_backdrop_container.add_child(mi)
+	_terrain_material = TerrainBuilder.build(_build_backdrop_container, _terrain_height,
+		_make_toon_mat, _tex_terrain, _tex_lakebed)
 
 func _build_water_surface() -> void:
-	var pm := PlaneMesh.new()
-	var extent := WorldLayout.TERRAIN_MAX - WorldLayout.TERRAIN_MIN
-	pm.size = extent
-	pm.subdivide_width = 144
-	pm.subdivide_depth = 144
-
-	_water_mat = ShaderMaterial.new()
-	_water_mat.shader = _water_shader
-	# Profundidade em coordenadas do mapa evita descontinuidades do depth buffer
-	# nas bordas da tela e mantém a cor coerente ao girar a câmera.
-	var depth_image := Image.create(256, 256, false, Image.FORMAT_R8)
-	for iz in range(256):
-		var z := WorldLayout.TERRAIN_MIN.y + extent.y * (float(iz) + 0.5) / 256.0
-		for ix in range(256):
-			var x := WorldLayout.TERRAIN_MIN.x + extent.x * (float(ix) + 0.5) / 256.0
-			var depth := clampf((0.08 - _terrain_height(x, z)) / 6.0, 0.0, 1.0)
-			depth_image.set_pixel(ix, iz, Color(depth, 0.0, 0.0))
-	_water_mat.set_shader_parameter("bed_depth_tex", ImageTexture.create_from_image(depth_image))
-
-	var water := MeshInstance3D.new()
-	water.name = "LagoonWater"
-	water.mesh = pm
-	var center := (WorldLayout.TERRAIN_MIN + WorldLayout.TERRAIN_MAX) * 0.5
-	water.position = Vector3(center.x, 0.08, center.y)
-	water.material_override = _water_mat
-	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_build_backdrop_container.add_child(water)
-
-func _add_tapered_prism(st: SurfaceTool, center: Vector3, bot_r: float, top_r: float, height: float, sides: int, bot_col: Color, top_col: Color, yaw := 0.0) -> void:
-	var half_h := height * 0.5
-	var bot_pts: Array[Vector3] = []
-	var top_pts: Array[Vector3] = []
-	for i in range(sides):
-		var ang := yaw + (TAU * float(i)) / float(sides)
-		var ca := cos(ang)
-		var sa := sin(ang)
-		bot_pts.append(center + Vector3(ca * bot_r, -half_h, sa * bot_r))
-		top_pts.append(center + Vector3(ca * top_r, half_h, sa * top_r))
-
-	for i in range(sides):
-		var ni := (i + 1) % sides
-		var b0 := bot_pts[i]
-		var b1 := bot_pts[ni]
-		var t0 := top_pts[i]
-		var t1 := top_pts[ni]
-
-		st.set_color(bot_col); st.add_vertex(b0)
-		st.set_color(bot_col); st.add_vertex(b1)
-		st.set_color(top_col); st.add_vertex(t0)
-
-		st.set_color(bot_col); st.add_vertex(b1)
-		st.set_color(top_col); st.add_vertex(t1)
-		st.set_color(top_col); st.add_vertex(t0)
-
-		st.set_color(top_col); st.add_vertex(center + Vector3(0.0, half_h, 0.0))
-		st.set_color(top_col); st.add_vertex(t0)
-		st.set_color(top_col); st.add_vertex(t1)
-
-func _add_sculpted_butte(st: SurfaceTool, base_center: Vector3, bot_r: float, top_r: float, height: float, seed_v: float) -> void:
-	var sides: int = 16
-	# Perfis escalonados: paredes quase verticais intercaladas com terraços horizontais
-	var prof_v: Array[float] = [0.00, 0.26, 0.31, 0.58, 0.64, 0.88, 1.00]
-	var prof_r: Array[float] = [1.00, 0.92, 0.74, 0.68, 0.50, 0.45, 0.36]
-	var rings: Array[Array] = []
-
-	for k in range(prof_v.size()):
-		var v: float = prof_v[k]
-		var r_blend: float = lerpf(top_r, bot_r, prof_r[k])
-		var pts: Array[Vector3] = []
-		for i in range(sides):
-			var ang: float = (TAU * float(i)) / float(sides) + seed_v
-			var asym: float = 1.0 + sin(ang * 2.0 + seed_v * 1.3) * 0.22
-			var cleft: float = pow(maxf(0.0, cos(ang * 3.0 - seed_v * 1.9 + v * 0.6)), 3.0) * 0.28
-			var spur: float = sin(ang * 5.0 + seed_v * 2.7) * 0.09
-			var r: float = r_blend * (asym - cleft + spur)
-			var y_off: float = (sin(ang * 2.0 + seed_v) * 0.65 + cos(ang * 3.0) * 0.35) * v
-			var y: float = base_center.y + v * height + y_off
-			pts.append(Vector3(base_center.x + cos(ang) * r, y, base_center.z + sin(ang) * r))
-		rings.append(pts)
-
-	var tiers: int = prof_v.size() - 1
-	for t_i in range(tiers):
-		var r0: Array = rings[t_i]
-		var r1: Array = rings[t_i + 1]
-		var c0: Color = Color(0.68, 0.54, 0.48).lerp(Color(0.88, 0.74, 0.66), float(t_i) / float(tiers))
-		var c1: Color = Color(0.68, 0.54, 0.48).lerp(Color(0.92, 0.80, 0.72), float(t_i + 1) / float(tiers))
-		for i in range(sides):
-			var ni: int = (i + 1) % sides
-			st.set_color(c0); st.add_vertex(r0[i])
-			st.set_color(c0); st.add_vertex(r0[ni])
-			st.set_color(c1); st.add_vertex(r1[i])
-
-			st.set_color(c0); st.add_vertex(r0[ni])
-			st.set_color(c1); st.add_vertex(r1[ni])
-			st.set_color(c1); st.add_vertex(r1[i])
-
-	var top_ring: Array = rings[tiers]
-	var top_center := Vector3(base_center.x, base_center.y + height + 0.45, base_center.z)
-	var top_c := Color(0.90, 0.78, 0.68)
-	for i in range(sides):
-		var ni: int = (i + 1) % sides
-		st.set_color(top_c); st.add_vertex(top_center)
-		st.set_color(top_c); st.add_vertex(top_ring[i])
-		st.set_color(top_c); st.add_vertex(top_ring[ni])
+	_water_mat = WaterBuilder.build(_build_backdrop_container, _terrain_height, _water_shader)
 
 func _build_canyon_cliffs_and_ruins() -> void:
-	OasisLandscape.build(_build_backdrop_container, _terrain_height, _make_toon_mat, _add_sculpted_butte, _terrain_material)
-
-	# Mureta de arenito e cerca de fronteira na borda oeste do acampamento (abertura livre no Píer!)
-	var rim_root := Node3D.new()
-	rim_root.name = "CampCliffCoping"
-	_build_backdrop_container.add_child(rim_root)
-	var m_fence := _make_toon_mat(Color(0.54, 0.36, 0.22), Color(0.34, 0.27, 0.48), 0.12, 0.0, false, 1)
-	var rim_spans := [
-		[-11.2, -7.8, -4.4, -1.0],
-		[6.1, 9.2, 12.2],
-	]
-	for span_idx in range(rim_spans.size()):
-		var z_list: Array = rim_spans[span_idx]
-		for zi in range(z_list.size()):
-			var rz: float = float(z_list[zi])
-			var rx: float = 4.25 + sin(rz * 0.42) * 0.25
-			var ry: float = _terrain_height(rx, rz)
-			_add_box_beveled(rim_root, Vector3(rx, ry + 0.16, rz), Vector3(0.46, 0.34, 2.65), Color(0.84, 0.68, 0.52), Vector3(0.0, sin(rz * 0.3) * 4.5, 0.0), Color(0.36, 0.28, 0.52), 3)
-			var post := MeshInstance3D.new()
-			var pm_r := CylinderMesh.new(); pm_r.top_radius = 0.065; pm_r.bottom_radius = 0.085; pm_r.height = 0.88; pm_r.radial_segments = 6
-			post.mesh = pm_r
-			post.position = Vector3(rx + 0.16, ry + 0.44, rz - 1.05)
-			post.material_override = m_fence
-			rim_root.add_child(post)
-			if zi < z_list.size() - 1:
-				var next_z: float = float(z_list[zi + 1])
-				var mid_z: float = (rz + next_z) * 0.5 - 1.05
-				var rail := MeshInstance3D.new()
-				var rb := BoxMesh.new(); rb.size = Vector3(0.06, 0.07, absf(next_z - rz) + 0.15)
-				rail.mesh = rb
-				rail.position = Vector3(rx + 0.16, ry + 0.72, mid_z)
-				rail.material_override = m_fence
-				rim_root.add_child(rail)
-
+	OasisSceneryBuilder.build(_build_backdrop_container, _terrain_height, _make_toon_mat, _terrain_material)
 
 func _add_box_beveled(parent: Node3D, pos: Vector3, size: Vector3, col: Color, rot_deg := Vector3.ZERO, shadow_tint := Color(0.38, 0.32, 0.56), paint_mode := 0) -> MeshInstance3D:
 	var bm := BoxMesh.new()
@@ -2903,76 +2651,7 @@ func _apply_weather(idx: int) -> void:
 func _sync_lighting_and_weather() -> void:
 	if _world_env == null or _sun == null:
 		return
-	var env := _world_env.environment
-	var sky_mat := env.sky.sky_material as ShaderMaterial
-	var sky_top := Color(0.22, 0.50, 0.84)
-	var sky_horizon := Color(0.86, 0.85, 0.78)
-	if _phase_idx == 0: # Amanhecer
-		_sun.light_color = Color(1.0, 0.80, 0.72)
-		_sun.light_energy = 0.82
-		_sun.rotation_degrees = Vector3(-22.0, 205.0, 0.0)
-		env.ambient_light_color = Color(0.46, 0.42, 0.68)
-		env.ambient_light_energy = 0.36
-		env.fog_light_color = Color(0.84, 0.68, 0.70)
-		sky_top = Color(0.24, 0.34, 0.68)
-		sky_horizon = Color(0.94, 0.72, 0.68)
-	elif _phase_idx == 1: # Dia Dourado
-		_sun.light_color = Color(1.0, 0.96, 0.88)
-		_sun.light_energy = 0.98
-		_sun.rotation_degrees = Vector3(-45.0, 220.0, 0.0)
-		env.ambient_light_color = Color(0.40, 0.44, 0.74)
-		env.ambient_light_energy = 0.36
-		env.fog_light_color = Color(0.76, 0.82, 0.88)
-		sky_top = Color(0.22, 0.50, 0.84)
-		sky_horizon = Color(0.86, 0.85, 0.78)
-	elif _phase_idx == 2: # Entardecer WA3
-		_sun.light_color = Color(1.0, 0.68, 0.42)
-		_sun.light_energy = 0.90
-		_sun.rotation_degrees = Vector3(-19.0, 240.0, 0.0)
-		env.ambient_light_color = Color(0.44, 0.32, 0.62)
-		env.ambient_light_energy = 0.34
-		env.fog_light_color = Color(0.82, 0.58, 0.52)
-		sky_top = Color(0.24, 0.22, 0.48)
-		sky_horizon = Color(0.90, 0.58, 0.42)
-	else: # Noite na Fronteira
-		_sun.light_color = Color(0.55, 0.68, 0.98)
-		_sun.light_energy = 0.32
-		_sun.rotation_degrees = Vector3(-19.0, 200.0, 0.0)
-		env.ambient_light_color = Color(0.22, 0.26, 0.48)
-		env.ambient_light_energy = 0.30
-		env.fog_light_color = Color(0.12, 0.16, 0.28)
-		sky_top = Color(0.05, 0.08, 0.18)
-		sky_horizon = Color(0.14, 0.20, 0.36)
-
-	# Modulação de clima dinâmico (Sol / Chuva / Chuva de Éter)
-	env.fog_density = 0.0028
-	if _weather_idx == 1: # Chuva
-		_sun.light_energy *= 0.65
-		env.fog_light_color = env.fog_light_color.lerp(Color(0.46, 0.52, 0.60), 0.58)
-		env.fog_density = 0.0075
-		sky_top = sky_top.lerp(Color(0.26, 0.32, 0.42), 0.55)
-	elif _weather_idx == 2: # Chuva de Éter
-		_sun.light_energy *= 0.78
-		env.fog_light_color = env.fog_light_color.lerp(Color(0.28, 0.66, 0.74), 0.52)
-		env.fog_density = 0.0068
-		sky_top = sky_top.lerp(Color(0.14, 0.34, 0.56), 0.55)
-
-	var celestial_dir := _sun.global_basis.z.normalized()
-	var is_night := _phase_idx == 3
-	var moon_dir := celestial_dir if is_night else Vector3(-celestial_dir.x, 0.22, -celestial_dir.z).normalized()
-	sky_mat.set_shader_parameter("sky_top", sky_top)
-	sky_mat.set_shader_parameter("sky_horizon", sky_horizon)
-	sky_mat.set_shader_parameter("sun_direction", celestial_dir)
-	sky_mat.set_shader_parameter("moon_direction", moon_dir)
-	sky_mat.set_shader_parameter("sun_visibility", 0.0 if is_night else (0.50 if _weather_idx != 0 else 1.0))
-	sky_mat.set_shader_parameter("moon_visibility", 1.0 if is_night else (0.30 if _phase_idx == 1 else 0.0))
-	sky_mat.set_shader_parameter("night_factor", 1.0 if is_night else 0.0)
-	sky_mat.set_shader_parameter("cloud_amount", 0.82 if _weather_idx != 0 else 0.32)
-
-	if _water_mat != null:
-		_water_mat.set_shader_parameter("rain_intensity", 1.0 if _weather_idx > 0 else 0.0)
-		_water_mat.set_shader_parameter("sky_reflect_top", Color(sky_top.r, sky_top.g, sky_top.b, 1.0))
-		_water_mat.set_shader_parameter("sky_reflect_horizon", Color(sky_horizon.r, sky_horizon.g, sky_horizon.b, 1.0))
+	WorldLighting.apply(_world_env, _sun, _water_mat, _phase_idx, _weather_idx)
 	if _lake_props != null:
 		_lake_props.set_ambient_time(_phase_idx)
 	if _rain_particles != null:
