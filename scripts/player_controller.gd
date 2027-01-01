@@ -62,6 +62,15 @@ const RISE_TIME := .62
 const SIT_TIME := .50
 const EQUIP_TIME := .22
 var _fight_lift := 0.
+var _pump := 0.
+var _wind := 0.
+var _surge := 0.
+
+func set_pull_pose(pull) -> void:
+	_pump = pull.lift if pull != null else 0.
+	_wind = pull.wind if pull != null else 0.
+	_surge = pull.surge if pull != null else 0.
+
 var _boat_phase_time := 0.0
 var _locomotion_pose := "walk"
 var _interaction_pose := "greeting"
@@ -309,11 +318,11 @@ func _update_visual(delta: float, distance: float, sprinting: bool) -> void:
 		state = "fishing_idle"
 	elif is_on_boat:
 		state = "sit"
-	_fishing_lean = lerpf(_fishing_lean, rod_tilt if fishing_battle else 0.0, 1.0 - exp(-10.0 * delta))
+	_fishing_lean = lerpf(_fishing_lean, rod_tilt if fishing_battle else 0.0, 1.0 - exp(-17.0 * delta))
 	var pose_lean := _fishing_lean + _rod_kick.y * 0.65
 	if fishing_battle:
-		pose_lean = clampf(pose_lean * (.73 + .38 * _fishing_load),-1.12,1.12)
-	_reel_phase = fmod(_reel_phase + delta * (13.5 - 4.0 * _fishing_load) * _reel_motion, TAU)
+		pose_lean = clampf(pose_lean * (.92 + .18 * _fishing_load),-1.12,1.12)
+	_reel_phase = fmod(_reel_phase + delta * (5. + 12.*_wind) * _reel_motion, TAU)
 	_reel_motion = lerpf(_reel_motion, 1.0 if fishing_battle and is_reeling_anim else 0.0, 1.0 - exp(-12.0 * delta))
 	if _model != null:
 		var progress := 1.0 - rod_cast_anim if rod_cast_anim > 0.0 else 0.0
@@ -322,6 +331,9 @@ func _update_visual(delta: float, distance: float, sprinting: bool) -> void:
 		if state in ["stand_up", "sit_down", "grab_rod", "stow_rod"]:
 			progress = phase_progress
 		if state == "land": progress = landing_progress
+		_model.pump = _pump
+		_model.surge = _surge
+		_model.winding = _reel_motion
 		_model.update_pose(state, sprinting, is_on_boat, pose_lean, strength, _catch_pose_duration, progress)
 	if _holstered_rod != null:
 		_holstered_rod.position.y = -0.19 if is_on_boat else 0.0
@@ -329,17 +341,18 @@ func _update_visual(delta: float, distance: float, sprinting: bool) -> void:
 		if _flexible_rod != null:
 			var cast_load := sin(rod_cast_anim * PI) * 0.55 if rod_cast_anim > 0.0 else 0.0
 			var load := _fishing_load if fishing_battle else cast_load
+			_flexible_rod.side_target = _fishing_lean if fishing_battle else 0.
 			_flexible_rod.update_load(delta, clampf(load + absf(_rod_kick.x), 0.0, 1.0))
 		rod_pivot.visible = is_fishing_equipped and _catch_pose_left <= 0.0
 		var cast_lift := sin(rod_cast_anim * PI) if rod_cast_anim > 0.0 else 0.0
 		var follow_through := sin(rod_cast_anim * TAU) * 0.17 if rod_cast_anim > 0.0 else 0.0
-		var brace := .15 + .34 * _fishing_load + .08 * absf(_fishing_lean)
+		var brace := .14 + .33*_fishing_load + .10*absf(_fishing_lean) + .38*_pump - .10*_surge
 		_fight_lift = lerpf(_fight_lift, brace if fishing_battle else 0., 1. - exp(-10. * delta))
 		rod_pivot.rotation.x = -.18 - _fight_lift - _cast_charge_pose * 0.95 + cast_lift * 0.32 + follow_through + sin(_reel_phase) * .032 * _reel_motion + .095 * _reel_motion
 		if _fishing_state == FishingSystem.State.LANDING:
 			rod_pivot.rotation.x += 0.38 * smoothstep(0.,.5,landing_progress)
 		rod_pivot.rotation.z = -_fishing_lean * .22 if is_fishing_equipped else 0.0
-		rod_pivot.rotation.y = _model.rotation.y if _fishing_state == FishingSystem.State.LANDING else _fishing_lean * .46
+		rod_pivot.rotation.y = _model.rotation.y if _fishing_state == FishingSystem.State.LANDING else _fishing_lean * .57
 		if is_fishing_equipped:
 			rod_pivot.rotation.x -= _rod_kick.x
 			rod_pivot.rotation.y += _rod_kick.y

@@ -1029,6 +1029,8 @@ func _setup_gameplay_systems() -> void:
 	_boat_ctrl.set_pier_node(_pier)
 
 	_fishing = FishingSysScript.new() as FishingSystem
+	_fishing.animated_tip = _player.rod_tip
+	_fishing.process_priority = 110
 	_fishing.name = "FishingSystem"
 	_fishing.fishing_obstacles = water_obstacles
 	_fishing.windup_seconds = fishing_windup_seconds
@@ -3459,6 +3461,7 @@ func _process(delta: float) -> void:
 				elif _fishing.current_state == FishingSystem.State.LANDING:
 					strain = 0.66 * (1.0 - _fishing.get_landing_progress())
 				_player.set_fishing_load(strain)
+				_player.set_pull_pose(_fishing.pull if _fishing.current_state == FishingSystem.State.BATTLE else null)
 			if _player.is_on_boat:
 				var throt: float = 0.0
 				var steer: float = 0.0
@@ -3492,7 +3495,9 @@ func _process(delta: float) -> void:
 						reel_hold = false
 					elif _fishing.battle_fish_dir * tilt_in > 0. and not _fishing.battle_heavy_dive and not _fishing.battle_runic_shock:
 						reel_hold = false
-				_player.rod_tilt = lerpf(_player.rod_tilt, tilt_in, minf(1.0, delta * 12.0))
+				var view_angle := _cam_yaw + _battle_cam_yaw_offset
+				var side_sign := signf(cos(view_angle - _player.rotation.y))
+				_player.rod_tilt = lerpf(_player.rod_tilt, tilt_in * side_sign, 1.-exp(-21.*delta))
 				_player.is_reeling_anim = in_battle and reel_hold and _fishing.is_resting()
 				var effective_yaw := _cam_yaw + _battle_cam_yaw_offset
 				_fishing.set_battle_screen_right(Vector3(cos(effective_yaw), 0.0, -sin(effective_yaw)))
@@ -3556,6 +3561,8 @@ func _process(delta: float) -> void:
 	if _hook_impact > 0.0:
 		_hook_impact = maxf(0.0, _hook_impact - delta)
 		_cam.global_position += cam_dir * (sin(PI * _hook_impact / 0.22) * 0.14)
+	if battle_camera_active and _fishing.current_state == FishingSystem.State.BATTLE:
+		_cam.global_position += cam_dir * (.065*_fishing.pull.impact + .035*_fishing.pull.lift)
 	var fade_roots: Array[Node] = []
 	if battle_camera_active:
 		for path in ["CampBuildings", "CampAssets", "NatureAssets", "CampLandmarks"]:

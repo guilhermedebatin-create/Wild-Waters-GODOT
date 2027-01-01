@@ -27,9 +27,11 @@ var gain_db := 0.0
 var _variation := RandomNumberGenerator.new()
 var _channels: Array[AudioStreamPlayer] = []
 var _next := 0
+var _strain: AudioStreamWAV
 
 func _ready() -> void:
 	_variation.randomize()
+	_strain = _rod_creak()
 	for i in range(4):
 		var channel := AudioStreamPlayer.new()
 		add_child(channel)
@@ -37,14 +39,16 @@ func _ready() -> void:
 
 func play_cue(cue: String) -> void:
 	var sample_id := str(VARIANTS.get(cue, cue))
-	if _channels.is_empty() or not CUES.has(sample_id):
+	if _channels.is_empty() or (cue != "strain" and not CUES.has(sample_id)):
 		return
 	var channel := _channels[_next]
 	_next = (_next + 1) % _channels.size()
-	channel.stream = CUES[sample_id]
+	channel.stream = _strain if cue == "strain" else CUES[sample_id]
 	var pitch := 1.0
 	var level := -6.0
 	match cue:
+		"strain":
+			level = -19.
 		"input":
 			level = -14.0
 		"technique":
@@ -63,3 +67,21 @@ func play_cue(cue: String) -> void:
 	channel.volume_db = level + gain_db + _variation.randf_range(-0.7, 0.3)
 	channel.pitch_scale = pitch * _variation.randf_range(0.97, 1.03)
 	channel.play()
+
+# Short dry stick-slip sound, generated once per audio bank.
+func _rod_creak() -> AudioStreamWAV:
+	var clip := AudioStreamWAV.new()
+	clip.mix_rate = 22050
+	clip.format = AudioStreamWAV.FORMAT_16_BITS
+	var bytes := PackedByteArray()
+	var samples := 7200
+	bytes.resize(samples*2)
+	var angle := 0.
+	for i in range(samples):
+		var t := float(i)/samples
+		angle += TAU * (212. - 108.*t + 17.*sin(22.*t)) / clip.mix_rate
+		var friction := .16 + .84 * pow(absf(sin(21.*t+18.*t*t)),6.)
+		var signal_value := sin(angle) + .44*sin(angle*2.08) + .13*_variation.randf_range(-1.,1.)
+		bytes.encode_s16(2*i,int(15200.*signal_value*friction*sin(PI*t)))
+	clip.data = bytes
+	return clip

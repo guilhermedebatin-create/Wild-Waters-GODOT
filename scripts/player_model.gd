@@ -23,9 +23,14 @@ var _catch_speed := 1.0
 var _boat := false
 var cast_charge := 0.0
 var _sit_weight := 0.0
+var _before_fight := {}
+var pump := 0.
+var surge := 0.
+var winding := 0.
 
 func _ready() -> void:
 	process_priority = 100
+	get_tree().process_frame.connect(_restore_fight_pose)
 	_body = BODY.instantiate() as Node3D
 	add_child(_body)
 	_anim = _body.find_child("AnimationPlayer", true, false) as AnimationPlayer
@@ -124,10 +129,16 @@ func update_pose(state: String, sprinting: bool, boat: bool, lean: float, action
 		_anim.pause()
 	elif not _anim.is_playing() and state != "catch":
 		_anim.play(clip, 0.14)
-	_body.rotation.z = -_lean * .24
+	_body.rotation.z = -_lean * .08
 	if state == "fight":
-		_body.rotation.x = -.04 - .11 * action_strength
+		_body.rotation.x = 0.
 		_body.rotation.y += _lean * .14
+
+# Some clips omit spine tracks. Restore additive rotations before animation sampling.
+func _restore_fight_pose() -> void:
+	for index in _before_fight:
+		_skeleton.set_bone_pose_rotation(index,_before_fight[index])
+	_before_fight.clear()
 
 func _process(delta: float) -> void:
 	_time += delta
@@ -135,7 +146,21 @@ func _process(delta: float) -> void:
 		return
 	if _state == "fight":
 		var strength := clampf(_action_strength, 0.0, 1.0)
-		var angle := -.14 - .26 * strength + sin(_time * 4.5) * .035
+		# Distribute the pull up the spine instead of tipping the entire model.
+		var back := -.07 - .10*strength - .34*pump - .09*winding + .20*surge
+		var roll := -.49*_lean
+		for joint in ["Spine","Spine01","Spine02"]:
+			_rotate_bone(joint,back/3.)
+			_rotate_bone(joint,roll/3.,Vector3.BACK)
+		_rotate_bone("Head",-back*.56)
+		_rotate_bone("Head",-roll*.47,Vector3.BACK)
+		var crouch := .085 + .12*strength + .09*absf(_lean) + .11*winding*(1.-pump)
+		for side in ["Left","Right"]:
+			_rotate_bone(side+"UpLeg",-crouch)
+			_rotate_bone(side+"Leg",2.*crouch)
+			_rotate_bone(side+"Foot",-crouch)
+		position.y = (-.12 if _boat else 0.) - .38*crouch*crouch
+		var angle := -.11 - .12 * strength - .08*pump + .09*surge
 		for bone_name in ["LeftArm", "RightArm"]:
 			_rotate_bone(bone_name, angle)
 	if _sit_weight > 0.0:
@@ -237,11 +262,14 @@ func get_rod_grip_world() -> Vector3:
 	# The hand bone starts at the wrist. Move slightly toward the palm.
 	return wrist + elbow.direction_to(wrist) * 0.055 * model_scale
 
-func _rotate_bone(bone_name: String, angle: float) -> void:
+func _rotate_bone(bone_name: String, angle: float, axis: Vector3 = Vector3.RIGHT) -> void:
 	var index := _skeleton.find_bone(bone_name)
 	if index < 0:
 		return
+	if not _before_fight.has(index):
+		_before_fight[index] = _skeleton.get_bone_pose_rotation(index)
 	var pose := _skeleton.get_bone_global_pose(index)
-	var local_axis := (pose.basis.orthonormalized().inverse() * Vector3.RIGHT).normalized()
+	var rig_axis := _skeleton.global_basis.inverse() * (global_basis * axis)
+	var local_axis := (pose.basis.orthonormalized().inverse() * rig_axis).normalized()
 	var bone_rotation := _skeleton.get_bone_pose_rotation(index)
 	_skeleton.set_bone_pose_rotation(index, bone_rotation * Quaternion(local_axis, angle))

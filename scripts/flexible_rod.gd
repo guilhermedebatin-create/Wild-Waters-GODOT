@@ -8,6 +8,9 @@ var _guides: Array[MeshInstance3D] = []
 var _load := 0.0
 var _velocity := 0.0
 var _clock := 0.0
+var side_target := 0.
+var _side := 0.
+var _side_speed := 0.
 
 func _init() -> void:
 	var wood := StandardMaterial3D.new()
@@ -106,12 +109,15 @@ func update_reel(phase: float) -> void:
 
 func update_load(delta: float, tension: float) -> void:
 	_clock += delta
-	if tension <= 0.0 and _load < 0.001 and absf(_velocity) < 0.001:
+	if absf(_side) + absf(_side_speed) + absf(side_target) < .001 and tension <= 0.0 and _load < 0.001 and absf(_velocity) < 0.001:
 		return
 	# Mola amortecida com passos limitados para manter estabilidade em quadros lentos.
 	var remaining := minf(delta, 0.08)
 	while remaining > 0.0001:
 		var dt := minf(remaining, 0.01)
+		_side_speed += (side_target-_side)*150.*dt
+		_side_speed *= exp(-14.*dt)
+		_side += _side_speed*dt
 		_velocity += (clampf(tension, 0.0, 1.0) - _load) * 85.0 * dt
 		_velocity *= exp(-12.0 * dt)
 		_load = clampf(_load + _velocity * dt, 0.0, 1.08)
@@ -119,9 +125,10 @@ func update_load(delta: float, tension: float) -> void:
 	_update_curve()
 
 func _point(t: float) -> Vector3:
-	var bend := _load * _load
-	var vibration := sin(_clock * 23.0) * 0.022 * bend
-	return Vector3(0.0, 0.62 * t - (0.72 * bend - vibration) * t * t * t,
+	var bend := _load * (.35 + .65*_load)
+	var vibration := sin(_clock * 23.0) * 0.007 * bend
+	var drag := clampf((_side-side_target)*.16 - .19*_side*bend,-.32,.32)
+	return Vector3(drag*t*t, .62*t - (.84*bend - vibration)*t*t*(.27+.73*t),
 		1.68 * t - 0.18 * bend * t * t * t)
 
 func _update_curve() -> void:

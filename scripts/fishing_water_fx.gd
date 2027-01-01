@@ -48,7 +48,7 @@ func _ready() -> void:
 	_bubbles.mesh = bubble_mesh
 	add_child(_bubbles)
 
-func update_effects(delta: float, active: bool, pos: Vector3, velocity: Vector3, water_y: float) -> void:
+func update_effects(delta: float, active: bool, pos: Vector3, velocity: Vector3, water_y: float, weight: float = 1.) -> void:
 	for entry in _rings:
 		var ring: MeshInstance3D = entry["node"]
 		if not ring.visible:
@@ -83,7 +83,7 @@ func update_effects(delta: float, active: bool, pos: Vector3, velocity: Vector3,
 		ring.rotation.y = atan2(velocity.x, velocity.z)
 		entry["age"] = 0.0
 		entry["life"] = 0.60
-		entry["size"] = clampf(0.20 + speed * 0.10, 0.25, 0.85)
+		entry["size"] = clampf((.20 + speed * .10) * weight, .25, .98)
 		ring.visible = true
 		break
 
