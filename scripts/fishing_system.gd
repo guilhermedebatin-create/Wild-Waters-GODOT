@@ -99,6 +99,13 @@ var _battle_velocity := Vector3.ZERO
 var _battle_turn := 0.0
 var _battle_profile: Dictionary = {}
 var _planned_fish_dir := 2
+var fishing_obstacles: Array = []
+var _turn_age := 0.
+var _timing_open := false
+var _timing_label := ""
+var _timing_left := 0.
+var _previous_reel := false
+var _previous_side := 0
 var _fight_cue_left := 0.0
 var _fight_cue_duration := 0.0
 var _cast_windup := 0.0
@@ -231,7 +238,75 @@ var _bobber: Node3D
 var _bobber_pos: Vector3 = Vector3.ZERO
 var _bobber_mat: ShaderMaterial
 var _cast_trail: CPUParticles3D
-var _direction_marker: Label3D
+var stamina := 1.0
+var rest_pose := 0.0
+var technique: Array = []
+var technique_step := 0
+var technique_left := 0.0
+var _events_left := 0
+var _event_delay := 0.0
+var _release_buffer := 0.0
+var _rest_fx := 0.0
+var landing_bank := Vector3.ZERO
+var landing_grip := Vector3.ZERO
+var _landing_duration := .65
+var _landing_target := Vector3.ZERO
+var _turn_guard := 0.
+var _previous_pull := 0
+var _visual_grace := 0.
+
+func is_resting() -> bool:
+	return current_state == State.BATTLE and battle_fish_dir == 0 and not (battle_is_jumping or battle_heavy_dive or battle_runic_shock or battle_armor_brace or voltaic_charging) and technique.is_empty()
+
+func _start_sequence() -> void:
+	var patterns := [["S","W","W"],["A","D","A"],["W","A","S","D"]]
+	technique = patterns[(_events_left + _get_rarity_index(hooked_species)) % 3].duplicate()
+	_events_left -= 1
+	technique_left = 2.4
+	technique_step = 0
+	if _sfx_chime_hi:
+		_sfx_chime_hi.pitch_scale = .82
+		_sfx_chime_hi.play()
+
+func battle_key(key: String) -> void:
+	if current_state != State.BATTLE or technique.is_empty(): return
+	if technique[technique_step] != key:
+		_end_sequence(false)
+		return
+	technique_step += 1
+	if _sfx_chime:
+		_sfx_chime.pitch_scale = .95 + .12*technique_step
+		_sfx_chime.play()
+	if technique_step == technique.size(): _end_sequence(true)
+
+func _end_sequence(success: bool) -> void:
+	technique.clear()
+	_event_delay = 5.
+	_turn_guard = .25
+	battle_grace_timer = .42
+	if success:
+		stamina = 0.
+		battle_tension = maxf(0.,battle_tension-14.)
+		_rest_fish()
+	else:
+		battle_tension = minf(99.,battle_tension+8.)
+		battle_dist += .65
+		rod_impulse.emit(-.18,0.)
+		if _sfx_tension_warning: _sfx_tension_warning.play()
+
+func _rest_fish() -> void:
+	battle_fish_dir = 0
+	_planned_fish_dir = 2
+	_fight_cue_left = 0.
+	battle_swaps_in_round = 0
+	battle_dir_timer = clampf(2.15 / float(_battle_profile.get("tempo",1.)) + battle_calm_bonus,1.5,3.)
+	battle_calm_bonus = 0.
+	_release_buffer = .25
+	_begin_turn()
+	if _sfx_chime_hi:
+		_sfx_chime_hi.pitch_scale = 1.36
+		_sfx_chime_hi.play()
+
 var _cast_start: Vector3 = Vector3.ZERO
 var _cast_target: Vector3 = Vector3.ZERO
 var _cast_t: float = 0.0
@@ -852,6 +927,11 @@ func _build_fishing_line() -> void:
 	_line_mesh_inst.mesh = _line_imm
 	_line_mat = StandardMaterial3D.new()
 	_line_mat.vertex_color_use_as_albedo = true
+	# Render after the opaque depth outline, without a second shadow on the water.
+	_line_mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_line_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_line_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_line_mat.render_priority = 10
 	_line_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_line_mat.albedo_color = Color(0.95, 0.95, 0.92, 0.90)
 	_line_mesh_inst.material_override = _line_mat
@@ -859,15 +939,7 @@ func _build_fishing_line() -> void:
 	add_child(_line_mesh_inst)
 
 func _build_vfx_emitters() -> void:
-	_direction_marker = Label3D.new()
-	_direction_marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_direction_marker.no_depth_test = true
-	_direction_marker.font_size = 32
-	_direction_marker.pixel_size = 0.006
-	_direction_marker.outline_size = 6
-	_direction_marker.modulate = Color(1.0, 0.90, 0.40)
-	_direction_marker.visible = false
-	add_child(_direction_marker)
+
 	_vfx_splash = CPUParticles3D.new()
 	_vfx_splash.one_shot = true
 	_vfx_splash.explosiveness = 0.92
@@ -1133,6 +1205,36 @@ func _spawn_canyon_ecosystem() -> void:
 		})
 
 func cancel_fishing() -> void:
+	# The presentation uses a separate mesh; don't send the lifted swimmer back through the air.
+	if current_state == State.LANDING and _attracted_fish_idx >= 0 and _attracted_fish_idx < _fish_agents.size():
+		var fish: Dictionary = _fish_agents[_attracted_fish_idx]
+		if fish.has("home") and fish.has("node"):
+			fish["pos"] = fish["home"]
+			fish["node"].position = fish["home"]
+			fish["node"].visible = false
+			fish["flee_timer"] = 4.
+	_reset_encounter()
+	emit_signal("state_changed", "IDLE")
+
+func _resume_search() -> void:
+	if _attracted_fish_idx >= 0 and _attracted_fish_idx < _fish_agents.size():
+		_fish_agents[_attracted_fish_idx]["flee_timer"] = 5.5
+	if _is_fishable_water(_bobber_pos.x, _bobber_pos.z):
+		_bob_home = _bobber_pos
+	var sink := _lure_sink
+	_reset_encounter()
+	_lure_sink = sink
+	current_state = State.WAITING
+	stalk_stage = "SEARCHING"
+	_bobber.visible = true
+	_line_mesh_inst.visible = true
+	_wait_timer = randf_range(2.5, 6.0) * wait_scale
+	_search_retry = .85
+	emit_signal("state_changed", "WAITING")
+
+func _reset_encounter() -> void:
+	technique.clear()
+	rest_pose = 0.
 	current_state = State.IDLE
 	_wait_last_input_time = -1.0
 	_wait_bob_impulse = 0.0
@@ -1141,8 +1243,7 @@ func cancel_fishing() -> void:
 	_bobber.rotation = Vector3.ZERO
 	_bite_marker.scale = Vector3.ONE
 	_bobber.visible = false
-	if _direction_marker != null:
-		_direction_marker.visible = false
+
 	if _cast_trail != null:
 		_cast_trail.emitting = false
 	_bite_marker.visible = false
@@ -1209,7 +1310,6 @@ func cancel_fishing() -> void:
 		_sfx_reel.stop()
 	if _line_mat != null:
 		_line_mat.albedo_color = Color(0.95, 0.95, 0.92, 0.90)
-	emit_signal("state_changed", "IDLE")
 
 func _is_fishable_water(x: float, z: float) -> bool:
 	return WorldLayout.in_lake_bounds(x, z) and float(_terrain_fn.call(x, z)) < -0.18
@@ -1329,7 +1429,7 @@ func handle_action_press(rod_tip_world: Vector3) -> bool:
 		if stalk_stage in ["NIBBLE", "FAKE_BITE", "OBSERVE"]:
 			_fishing_audio.play_cue("escape")
 			rod_impulse.emit(-0.16, 0.0)
-		cancel_fishing()
+		_resume_search()
 		return true
 	elif current_state == State.BATTLE:
 		try_jump_crit()
@@ -1369,7 +1469,7 @@ func handle_action_release(rod_tip_world: Vector3) -> void:
 				land_z = _aim_pos.z
 			emit_signal("battle_feedback", "🔴 Passou da força! Foi além.")
 		else:
-			emit_signal("battle_feedback", "🟢 Lançamento Perfeito!")
+			if _sfx_chime: _sfx_chime.play()
 
 		current_state = State.CAST_WINDUP
 		_cast_start = rod_tip_world
@@ -1424,13 +1524,13 @@ func _scare_attracted_fish(msg: String) -> void:
 		(_fish_agents[_attracted_fish_idx] as Dictionary)["flee_timer"] = 5.5
 	_trigger_splash_vfx(_bobber_pos, Color(1.0, 0.45, 0.35, 0.90))
 	emit_signal("battle_feedback", msg)
-	cancel_fishing()
+	_resume_search()
 
 func _begin_effective_attack() -> void:
 	if _attracted_fish_idx >= 0 and _attracted_fish_idx < _fish_agents.size():
 		strike_target_species = (_fish_agents[_attracted_fish_idx] as Dictionary)["species"]
 	else:
-		cancel_fishing()
+		_resume_search()
 		return
 	stalk_stage = "STRIKE"
 	strike_active = true
@@ -1502,11 +1602,13 @@ func _move_hooked_fish(ag: Dictionary, delta: float, target: Vector3, attach_lur
 	var horizontal := Vector2(desired.x, desired.z)
 	var yaw := float(ag.get("yaw", node.rotation.y))
 	if horizontal.length_squared() > 0.025:
-		var heading := horizontal
-		if not attach_lure:
-			# A boca pode ultrapassar a isca. Girar pelo centro evita uma órbita infinita.
-			var toward := target - node.global_position
-			heading = Vector2(toward.x, toward.z)
+		# Aim from the body centre: the moving mouth is an unstable steering pivot.
+		var toward := target - node.global_position
+		var heading := Vector2(toward.x, toward.z)
+		if current_state == State.BATTLE:
+			turn_rate = 18.0
+			if heading.length() < .24:
+				heading = Vector2(sin(yaw),cos(yaw))
 		var wanted_yaw := atan2(heading.x, heading.y)
 		var next_yaw := rotate_toward(yaw, wanted_yaw, turn_rate * delta)
 		_battle_turn = angle_difference(yaw, next_yaw) / maxf(delta, 0.001)
@@ -1522,10 +1624,19 @@ func _move_hooked_fish(ag: Dictionary, delta: float, target: Vector3, attach_lur
 		desired.x = 0.0
 		desired.z = 0.0
 		_battle_turn = move_toward(_battle_turn, 0.0, 8.0 * delta)
-	var velocity := _battle_velocity.move_toward(desired, 10.0 * delta)
-	_battle_velocity = velocity
+	var velocity := _battle_velocity.move_toward(desired, (27.0 if current_state == State.BATTLE else 10.0) * delta)
 	var pos: Vector3 = ag["pos"]
+	if current_state == State.BATTLE and delta > 0.:
+		var origin := Vector2(pos.x,pos.z)
+		var step := FishingMotion.slide_step(origin,Vector2(velocity.x,velocity.z)*delta,fishing_obstacles)
+		if not _is_fishable_water(origin.x+step.x,origin.y+step.y) and _is_fishable_water(origin.x,origin.y):
+			step = Vector2.ZERO
+		velocity.x = step.x/delta
+		velocity.z = step.y/delta
+	_battle_velocity = velocity
 	pos += velocity * delta
+	if current_state in [State.WAITING, State.BATTLE]:
+		pos.y = minf(pos.y, _surface_y - .095)
 	ag["pos"] = pos
 	ag["yaw"] = yaw
 	node.position = pos
@@ -1534,6 +1645,8 @@ func _move_hooked_fish(ag: Dictionary, delta: float, target: Vector3, attach_lur
 	node.rotation = Vector3(pitch, yaw, clampf(-_battle_turn * 0.07, -0.30, 0.30))
 	if _fight_cue_left > 0.0 and _planned_fish_dir != 2:
 		node.rotation.z += float(_planned_fish_dir) * 0.18 * sin(PI * _fight_cue_left / maxf(0.01, _fight_cue_duration))
+	if current_state == State.BATTLE:
+		node.rotation.z = lerpf(node.rotation.z,.66,rest_pose)
 	# The lure and line share the transformed, non-deforming nose anchor.
 	if attach_lure:
 		_bobber_pos = node.to_global(mouth_local)
@@ -1848,7 +1961,7 @@ func try_jump_crit() -> bool:
 		return false
 	battle_jump_crit_used = true
 	battle_dive_depth = 0.0
-	battle_dist = maxf(0.5, battle_dist - 2.8)
+	stamina = maxf(0., stamina - .25)
 	battle_tension = maxf(5.0, battle_tension - 14.0)
 	battle_fish_dir = 0
 	battle_dir_timer = 2.4
@@ -1858,9 +1971,9 @@ func try_jump_crit() -> bool:
 		_sfx_chime_hi.play()
 	if _sfx_big_splash != null:
 		_sfx_big_splash.play()
-	emit_signal("float_text_requested", "⚡ CRÍTICO AÉREO! -2.8m", _bobber_pos + Vector3(0.0, 0.45, 0.0), Color(1.0, 0.92, 0.32), true)
+	emit_signal("float_text_requested", "⚡ CONTRA-ATAQUE!", _bobber_pos + Vector3(0.0, 0.45, 0.0), Color(1.0, 0.92, 0.32), true)
 	emit_signal("vignette_flash_requested", Color(1.0, 0.88, 0.25), 0.32)
-	emit_signal("battle_feedback", "⚡ GOLPE CRÍTICO NO PULO! (-2.8m e -14%% tensão!)")
+	emit_signal("battle_feedback", "⚡ Arrancada controlada! (-14 de tensão)")
 	_update_battle_progress()
 	return true
 
@@ -1922,6 +2035,7 @@ func _get_tier_cfg(sp: Dictionary) -> Dictionary:
 func _advance_battle_round() -> void:
 	if battle_round_idx < battle_total_rounds:
 		battle_round_idx += 1
+		_begin_turn()
 		battle_swaps_in_round = 0
 		battle_round_target_dist = _get_round_target_dist()
 		battle_tension = maxf(8.0, battle_tension - 12.0)
@@ -1947,6 +2061,8 @@ func _update_battle_progress() -> void:
 		current_state = State.LANDING
 		_landing_time = 0.0
 		_landing_start = _bobber_pos
+		_landing_target = landing_bank if landing_bank != Vector3.ZERO else _bobber_pos
+		_landing_duration = clampf(.95 + _landing_start.distance_to(_landing_target)*.16,1.2,2.6) if landing_bank != Vector3.ZERO else .65
 		_landing_splashed = false
 		battle_is_relieving = false
 		battle_fish_dir = 0
@@ -1954,16 +2070,17 @@ func _update_battle_progress() -> void:
 			_sfx_reel.stop()
 		emit_signal("state_changed", "LANDING")
 
-func _step_landing(delta: float, rod_tip_world: Vector3) -> void:
+func _step_landing(delta: float, _rod_tip_world: Vector3) -> void:
 	var dramatic := _get_rarity_index(hooked_species) >= 1
-	_landing_time = minf(1.0, _landing_time + delta / (0.84 if dramatic else 0.54))
-	# Desaceleração local no alto do salto, sem alterar o relógio do jogo.
-	var t := clampf(_landing_time + sin(_landing_time * TAU) * (0.12 if dramatic else 0.06), 0.0, 1.0)
-	_bobber_pos = _landing_start.lerp(rod_tip_world + Vector3.DOWN * 0.30, t)
-	_bobber_pos.y += sin(t * PI) * (1.25 if dramatic else 0.85)
-	if not _landing_splashed and _landing_time >= 0.10:
+	_landing_time = minf(1.,_landing_time+delta/_landing_duration)
+	var t := smoothstep(0.,.72,_landing_time)
+	_bobber_pos = _landing_start.lerp(_landing_target,t)
+	_bobber_pos.y = lerpf(_landing_start.y,_surface_y-.06,smoothstep(0.,.32,_landing_time))
+	if landing_grip != Vector3.ZERO:
+		if _landing_time >= .74: _bobber_pos = landing_grip
+	if not _landing_splashed and _landing_time >= .74:
 		_landing_splashed = true
-		_trigger_splash_vfx(Vector3(_landing_start.x, _surface_y, _landing_start.z), Color(0.74, 0.90, 0.94), 1.4 if dramatic else 0.85)
+		_trigger_splash_vfx(Vector3(_landing_target.x, _surface_y, _landing_target.z), Color(0.74, 0.90, 0.94), 1.4 if dramatic else 0.85)
 	_bobber.position = _bobber_pos
 	if _landing_time >= 1.0:
 		_finish_catch()
@@ -1990,6 +2107,7 @@ func get_battle_hud_snapshot() -> Dictionary:
 		"fight_phase": get_fight_phase(),
 		"cue_dir": _planned_fish_dir if _fight_cue_left > 0.0 else 0,
 		"cue_left": _fight_cue_left,
+		"timing": _timing_label if _timing_left > 0. else "",
 		"fish_dir": battle_fish_dir,
 		"is_jumping": battle_is_jumping,
 		"jump_window": jump_window,
@@ -2079,7 +2197,7 @@ func update_system(delta: float, elapsed: float, rod_tip_world: Vector3, rod_equ
 				_begin_stalk_for_fish()
 			else:
 				stalk_stage = "SEARCHING"
-				_wait_timer = 3.6
+				_wait_timer = randf_range(2.5, 6.0) * wait_scale
 				_search_retry = 0.0
 			_trigger_splash_vfx(_bobber_pos, Color(0.84, 0.96, 1.0, 0.85))
 			if _fishing_audio != null:
@@ -2148,9 +2266,7 @@ func update_system(delta: float, elapsed: float, rod_tip_world: Vector3, rod_equ
 				if _attracted_fish_idx >= 0:
 					_begin_stalk_for_fish()
 			if _attracted_fish_idx < 0 and _wait_timer <= 0.0:
-				cancel_fishing()
-				emit_signal("battle_feedback", "Nenhum peixe compatível por perto. Mude o ponto ou a isca.")
-				return
+				_invite_common_fish()
 		elif strike_active:
 			if sinc_state_timer > 0.0:
 				var pause := minf(delta, sinc_state_timer)
@@ -2169,7 +2285,10 @@ func update_system(delta: float, elapsed: float, rod_tip_world: Vector3, rod_equ
 			var dist_fish: float = 99.0
 			if _attracted_fish_idx >= 0 and _attracted_fish_idx < _fish_agents.size():
 				dist_fish = Vector2((_fish_agents[_attracted_fish_idx] as Dictionary)["pos"].x - _bobber_pos.x, (_fish_agents[_attracted_fish_idx] as Dictionary)["pos"].z - _bobber_pos.z).length()
-			if _wait_timer <= 0.0 or dist_fish < 1.35:
+			if _wait_timer < -14.:
+				_scare_attracted_fish("O peixe se afastou.")
+				return
+			if dist_fish < 1.35 or (_wait_timer <= 0.0 and dist_fish < 2.2):
 				stalk_stage = "OBSERVE"
 				var observe_min := float(_stalk_behavior.get("observe_min", 0.35))
 				var observe_max := float(_stalk_behavior.get("observe_max", 0.85))
@@ -2179,6 +2298,18 @@ func update_system(delta: float, elapsed: float, rod_tip_world: Vector3, rod_equ
 			_stalk_orbit_angle += delta * 1.45
 			_stalk_timer -= delta
 			if _stalk_timer <= 0.0:
+				stalk_stage = "READY_BITE"
+				_strike_approach_time = 0.
+		elif stalk_stage == "READY_BITE":
+			if _attracted_fish_idx >= _fish_agents.size():
+				_resume_search()
+				return
+			_strike_approach_time += delta
+			var ag: Dictionary = _fish_agents[_attracted_fish_idx]
+			var fish_node := ag["node"] as Node3D
+			var mouth := fish_node.to_global(ag.get("mouth",Vector3(0,0,.4)))
+			if mouth.distance_to(_bobber_pos) <= .035:
+				_strike_approach_time = 0.
 				if _stalk_nibbles_left > 0:
 					stalk_stage = "NIBBLE"
 					_stalk_nibbles_left -= 1
@@ -2201,7 +2332,10 @@ func update_system(delta: float, elapsed: float, rod_tip_world: Vector3, rod_equ
 					if _fishing_audio != null:
 						_fishing_audio.play_cue("fake_bite")
 				else:
-					stalk_stage = "READY_BITE"
+					_begin_effective_attack()
+			elif _strike_approach_time > 3.:
+				_scare_attracted_fish("O peixe perdeu a isca.")
+				return
 		elif stalk_stage == "NIBBLE" or stalk_stage == "FAKE_BITE":
 			_stalk_timer -= delta
 			if _stalk_timer <= 0.0:
@@ -2210,23 +2344,6 @@ func update_system(delta: float, elapsed: float, rod_tip_world: Vector3, rod_equ
 					_stalk_timer = randf_range(0.28, 0.48) / float(_battle_profile.get("tempo", 1.0))
 				else:
 					stalk_stage = "READY_BITE"
-		elif stalk_stage == "READY_BITE":
-			if _attracted_fish_idx >= _fish_agents.size():
-				cancel_fishing()
-				return
-			_strike_approach_time += delta
-			var ag: Dictionary = _fish_agents[_attracted_fish_idx]
-			var fish_node := ag.get("node") as Node3D
-			var mouth: Vector3 = fish_node.to_global(ag.get("mouth", Vector3(0, 0, 0.4))) if fish_node != null else _bobber_pos
-			# Na aproximação final, a sucção do peixe atinge a isca a curta distância.
-			var reach := lerpf(0.20, 0.44, smoothstep(0.55, 1.50, _strike_approach_time))
-			if mouth.distance_to(_bobber_pos) < reach:
-				_bobber_pos = mouth
-				_bobber.position = mouth
-				_begin_effective_attack()
-			elif _strike_approach_time > 2.5:
-				_scare_attracted_fish("O peixe perdeu a isca.")
-				return
 	elif current_state == State.BATTLE:
 		_step_battle(delta, elapsed, rod_tip_world, reel_hold, tilt_input)
 		if current_state not in [State.BATTLE, State.LANDING]:
@@ -2236,7 +2353,7 @@ func update_system(delta: float, elapsed: float, rod_tip_world: Vector3, rod_equ
 		if current_state != State.LANDING:
 			return
 
-	_update_fish_ai(delta, elapsed)
+	_update_fish_ai(delta*.28 if not technique.is_empty() else delta, elapsed)
 	if _cast_trail != null:
 		_cast_trail.emitting = current_state == State.CAST_FLIGHT
 	if current_state in [State.WAITING, State.BATTLE, State.LANDING]:
@@ -2245,15 +2362,50 @@ func update_system(delta: float, elapsed: float, rod_tip_world: Vector3, rod_equ
 			_water_fx.update_effects(delta, current_state == State.BATTLE or strike_active, _bobber_pos, _battle_velocity, _surface_y)
 	elif _water_fx != null:
 		_water_fx.update_effects(delta, false, Vector3.ZERO, Vector3.ZERO, 0.0)
-	if _direction_marker != null:
-		var cue_dir := _planned_fish_dir if _fight_cue_left > 0.0 else 0
-		var shown_dir := cue_dir if cue_dir != 0 else battle_fish_dir
-		_direction_marker.visible = current_state == State.BATTLE and shown_dir != 0 and not voltaic_charging
-		if _direction_marker.visible:
-			_direction_marker.text = ("PREPARA ◀" if shown_dir < 0 else "PREPARA ▶") if cue_dir != 0 else ("◀ A" if shown_dir < 0 else "D ▶")
-			_direction_marker.modulate = Color(1.0, 0.78, 0.30) if cue_dir != 0 else Color.WHITE
-			_direction_marker.global_position = Vector3(_bobber_pos.x, maxf(_surface_y + 0.25, _bobber_pos.y + 0.52), _bobber_pos.z)
 	_update_fishing_line(rod_tip_world, elapsed)
+
+func _begin_turn() -> void:
+	_turn_age = 0.
+	_timing_open = true
+	battle_last_ok_tilt = false
+
+func _timed_response(reel: bool, tilt: float) -> void:
+	if not _timing_open:
+		return
+	if battle_heavy_dive or battle_runic_shock or battle_armor_brace or voltaic_charging or voltaic_stun_timer > 0. or battle_is_jumping:
+		_timing_open = false
+		return
+	var calm := battle_fish_dir == 0
+	if _turn_age > (.38 if calm else .29) * reaction_scale:
+		_timing_open = false
+		return
+	if calm:
+		if rank_lv < 3 or _previous_reel or not reel or absf(tilt) > .35:
+			return
+		battle_dist = maxf(.4,battle_dist-.55)
+		_timing_label = "Recolhida rápida  −0,55 m"
+	else:
+		if rank_lv < 2 or signf(tilt) != battle_fish_dir or _previous_side == battle_fish_dir or not battle_is_relieving:
+			return
+		battle_tension = maxf(0.,battle_tension-7.)
+		battle_calm_bonus = minf(1.2,battle_calm_bonus+.18)
+		_timing_label = "Alívio preciso  −7 tensão"
+	_timing_open = false
+	_timing_left = .82
+	rod_impulse.emit(.065, .07*battle_fish_dir)
+	if _sfx_chime_hi:
+		_sfx_chime_hi.pitch_scale = 1.32 if calm else 1.17
+		_sfx_chime_hi.play()
+
+func rod_effort() -> float:
+	var tug := .0
+	if battle_fish_dir != 0:
+		tug = (.08 + .22 * exp(-_turn_age*5.)) * (0.55 if battle_is_relieving else 1.)
+	if battle_heavy_dive or battle_armor_brace:
+		tug += .26
+	if battle_is_jumping:
+		tug += .14*sin(PI*battle_air_t)
+	return clampf(battle_tension*.009 + tug,0.,1.)
 
 func _plan_fish_turn(tier: Dictionary) -> void:
 	var previous := battle_fish_dir
@@ -2270,14 +2422,40 @@ func _plan_fish_turn(tier: Dictionary) -> void:
 		_planned_fish_dir = 0
 	elif behavior == "APEX" and previous != 0 and battle_swaps_in_round == battle_req_swaps_in_round:
 		_planned_fish_dir = 0
-	elif randf() < calm:
+	elif previous != 0 and randf() < calm:
 		_planned_fish_dir = 0
 	else:
 		_planned_fish_dir = -1 if randf() < 0.5 else 1
+	# O peixe busca a borda livre de uma estrutura, sem inverter um comando já anunciado.
+	var here := Vector2(_bobber_pos.x,_bobber_pos.z)
+	var _cover_side := 0.
+	if previous == 0 and _planned_fish_dir != 0:
+		var nearest := 4.5
+		for obstacle in fishing_obstacles:
+			var offset := Vector2(obstacle.x,obstacle.z)-here
+			var gap := offset.length()-float(obstacle.r)
+			var lateral := offset.dot(_battle_screen_right)
+			if gap > .5 and gap < nearest and absf(lateral) > .8:
+				nearest = gap
+				_cover_side = signf(lateral)
+		if _cover_side != 0. and absf(battle_side_offset) < 1.4:
+			_planned_fish_dir = int(_cover_side)
 	_fight_cue_duration = maxf(0.01, battle_dir_timer)
 	_fight_cue_left = _fight_cue_duration if _planned_fish_dir != 0 else 0.0
 
 func _step_battle(delta: float, elapsed: float, rod_tip_world: Vector3, reel_hold: bool, tilt_input: float) -> void:
+	var ordinary := not (battle_heavy_dive or battle_runic_shock or battle_armor_brace or battle_is_jumping or voltaic_charging or voltaic_stun_timer > 0.)
+	_event_delay -= delta
+	if ordinary and _events_left > 0 and _event_delay <= 0. and technique.is_empty() and battle_fish_dir != 0:
+		_start_sequence()
+	if not technique.is_empty():
+		technique_left -= delta
+		if _sfx_reel: _sfx_reel.stop()
+		if technique_left <= 0.: _end_sequence(false)
+		return
+	_turn_guard = maxf(0.,_turn_guard-delta)
+	_visual_grace = maxf(0.,_visual_grace-delta)
+	_release_buffer = maxf(0.,_release_buffer-delta)
 	var tier: Dictionary = _get_tier_cfg(hooked_species)
 	var reel_mult: float = get_reel_mult()
 	var ten_mult: float = get_tension_mult()
@@ -2304,27 +2482,27 @@ func _step_battle(delta: float, elapsed: float, rod_tip_world: Vector3, reel_hol
 		var cue_lead := clampf(0.78 * reaction_scale / float(_battle_profile.get("tempo", 1.0)), 0.42, 1.15)
 		if _planned_fish_dir == 2 and battle_dir_timer <= cue_lead:
 			_plan_fish_turn(tier)
-		_fight_cue_left = maxf(0.0, _fight_cue_left - fdt)
+		_fight_cue_left = maxf(0.,battle_dir_timer) if _planned_fish_dir in [-1,1] and _planned_fish_dir != battle_fish_dir else 0.
 		if battle_dir_timer <= 0.0:
 			var prev_dir: int = battle_fish_dir
 			if _planned_fish_dir == 2:
 				_plan_fish_turn(tier)
 			battle_fish_dir = _planned_fish_dir
+			if prev_dir != battle_fish_dir:
+				_previous_pull = prev_dir
+				_visual_grace = .45
+				_turn_guard = .25
+				_begin_turn()
 			_planned_fish_dir = 2
 			_fight_cue_left = 0.0
 			if prev_dir != 0 and battle_fish_dir == -prev_dir:
 				battle_swaps_in_round += 1
 
 			if battle_fish_dir == 0:
-				battle_swaps_in_round = 0
-				var base_calm: float = 1.45 if str(hooked_species.get("tier", "MEDIUM")) == "EASY" else 1.90
-				var tempo := float(_battle_profile.get("tempo", 1.0))
-				var fatigue := float(battle_round_idx - 1) * 0.12
-				battle_dir_timer = clampf(base_calm / tempo, 1.10, 2.25) + fatigue + battle_calm_bonus
-				battle_calm_bonus = 0.0
+				_rest_fish()
 			else:
 				var tempo := float(_battle_profile.get("tempo", 1.0))
-				battle_dir_timer = _get_dir_change_interval(hooked_species, battle_round_idx) / tempo
+				battle_dir_timer = maxf(.78,_get_dir_change_interval(hooked_species, battle_round_idx) / tempo)
 				if prev_dir != 0 and battle_fish_dir == -prev_dir and battle_combo_streak >= 2:
 					battle_calm_bonus = minf(1.2, battle_calm_bonus + 0.12)
 				battle_grace_timer = _get_reaction_window(hooked_species)
@@ -2334,8 +2512,8 @@ func _step_battle(delta: float, elapsed: float, rod_tip_world: Vector3, reel_hol
 					_sfx_small_splash.pitch_scale = 0.94 + 0.14 * tempo
 					_sfx_small_splash.play()
 
-	# Pulos no ar (can_fight_jump)
-	if bool(hooked_species.get("can_fight_jump", false)) and voltaic_stun_timer <= 0.0 and not battle_is_jumping and not battle_heavy_dive and not battle_runic_shock and not battle_armor_brace:
+	# Arrancada na superfície. Mantém a janela do comando de reação.
+	if battle_fish_dir != 0 and bool(hooked_species.get("can_fight_jump", false)) and voltaic_stun_timer <= 0.0 and not battle_is_jumping and not battle_heavy_dive and not battle_runic_shock and not battle_armor_brace:
 		battle_jump_timer -= fdt
 		if battle_jump_timer <= 0.0:
 			battle_is_jumping = true
@@ -2348,7 +2526,7 @@ func _step_battle(delta: float, elapsed: float, rod_tip_world: Vector3, reel_hol
 				_sfx_big_splash.play()
 
 	# Golpes especiais de Únicos / Lendários
-	var sp_move: String = str(hooked_species.get("special_move", ""))
+	var sp_move: String = str(hooked_species.get("special_move", "")) if battle_fish_dir != 0 else ""
 	if sp_move == "HEAVY_DIVE" and voltaic_stun_timer <= 0.0 and not battle_is_jumping and not battle_heavy_dive:
 		battle_dive_cd -= fdt
 		if battle_dive_cd <= 0.0:
@@ -2380,10 +2558,36 @@ func _step_battle(delta: float, elapsed: float, rod_tip_world: Vector3, reel_hol
 	var eff_tilt: float = 0.0 if voltaic_charging else tilt_input
 	var ok_tilt: bool = battle_fish_dir != 0 and signf(eff_tilt) == float(battle_fish_dir) and absf(eff_tilt) > 0.35
 	var wrong_tilt: bool = battle_fish_dir != 0 and signf(eff_tilt) == -float(battle_fish_dir) and absf(eff_tilt) > 0.35
-	if wrong_tilt and battle_grace_timer > 0.0:
-		battle_grace_timer = 0.0
+	# Aceita o movimento ainda visível enquanto o corpo completa a virada.
+	var screen_speed := Vector2(_battle_velocity.x,_battle_velocity.z).dot(_battle_screen_right)
+	if ordinary and wrong_tilt and _visual_grace > 0. and absf(screen_speed) > .35 and screen_speed*eff_tilt > 0.:
+		ok_tilt = true
+		wrong_tilt = false
+	if ordinary and _turn_guard > 0. and wrong_tilt and signf(eff_tilt) == _previous_pull:
+		wrong_tilt = false
+		battle_grace_timer = maxf(battle_grace_timer,_turn_guard)
+	if ordinary and ok_tilt:
+		reel_hold = false
 	battle_is_relieving = ok_tilt and not reel_hold
+	if ordinary and battle_fish_dir != 0:
+		var resistance := clampf(float(hooked_species.get("power",1.)),.65,1.8)
+		stamina = maxf(0.,stamina - fdt * (.55 if ok_tilt else .09) / resistance)
+		if stamina <= 0.:
+			_rest_fish()
+			battle_is_relieving = false
+	if is_resting():
+		stamina = minf(1.,stamina + fdt*.65)
+		_rest_fx -= delta
+		if _rest_fx <= 0.:
+			_rest_fx = .48
+			_trigger_splash_vfx(_bobber_pos,Color(.74,.97,.97),.26)
+	rest_pose = move_toward(rest_pose,smoothstep(.0,.43,battle_dir_timer) if is_resting() else 0.,delta*4.5)
 	battle_wrong_tilt = wrong_tilt
+	_timing_left = maxf(0.,_timing_left-delta)
+	_timed_response(reel_hold,eff_tilt)
+	_previous_reel = reel_hold
+	_previous_side = int(signf(eff_tilt)) if absf(eff_tilt) > .35 else 0
+	_turn_age += delta
 
 	if battle_heavy_dive:
 		battle_dive_timer -= fdt
@@ -2439,7 +2643,7 @@ func _step_battle(delta: float, elapsed: float, rod_tip_world: Vector3, reel_hol
 				battle_dir_timer = 1.9
 	elif battle_fish_dir == 0:
 		battle_last_ok_tilt = false
-		var side_pull_calm: bool = absf(eff_tilt) > 0.36
+		var side_pull_calm: bool = absf(eff_tilt) > 0.36 and _release_buffer <= 0.
 		if side_pull_calm:
 			battle_tension += 18.5 * ten_mult * fdt
 		if reel_hold:
@@ -2455,7 +2659,7 @@ func _step_battle(delta: float, elapsed: float, rod_tip_world: Vector3, reel_hol
 				_sfx_chime.play()
 			battle_last_ok_tilt = true
 			battle_tension -= 28.0 * fdt
-			battle_dir_timer -= 1.2 * fdt
+			battle_dir_timer -= .28 * fdt
 			battle_calm_bonus = minf(1.2, battle_calm_bonus + 0.5 * fdt)
 		else:
 			battle_last_ok_tilt = false
@@ -2469,7 +2673,10 @@ func _step_battle(delta: float, elapsed: float, rod_tip_world: Vector3, reel_hol
 				battle_dist += drag_p * fdt
 
 	if reel_hold and not battle_is_relieving and _sfx_reel != null:
-		_sfx_reel.pitch_scale = 0.85 + (battle_tension / 100.0) * 0.65
+		var pressure := rod_effort()
+		var pitch := (.79 + pressure*.68 + .06*sin(elapsed*12.)) * float(_battle_profile.get("sound",1.))
+		_sfx_reel.pitch_scale = lerpf(_sfx_reel.pitch_scale,pitch,1.-exp(-10.*delta))
+		_sfx_reel.volume_db = lerpf(-23.,-14.,pressure)
 		if not _sfx_reel.playing:
 			_sfx_reel.play()
 	elif _sfx_reel != null and _sfx_reel.playing:
@@ -2488,8 +2695,8 @@ func _step_battle(delta: float, elapsed: float, rod_tip_world: Vector3, reel_hol
 		_fishing_audio.play_cue("escape")
 		rod_impulse.emit(-0.32, 0.0)
 		_trigger_splash_vfx(_bobber_pos, Color(0.92, 0.70, 0.48), 1.15)
-		emit_signal("battle_feedback", "Linha rompida • solte o carretel quando a tensão subir.")
-		cancel_fishing()
+		emit_signal("battle_feedback", "Peixe escapou • a isca continua na água.")
+		_resume_search()
 		return
 
 	battle_dist = clampf(battle_dist, 0.0, maxf(35.0, battle_start_dist + 8.0))
@@ -2503,7 +2710,9 @@ func _step_battle(delta: float, elapsed: float, rod_tip_world: Vector3, reel_hol
 	var pull_dir: int = battle_brace_dir if battle_armor_brace else battle_fish_dir
 	if pull_dir != 0 and not battle_heavy_dive and not battle_runic_shock:
 		var t_vel: float = float(pull_dir) * (1.65 + float(hooked_species.get("speed", 1.0)) * 0.35) * float(_battle_profile.get("speed", 1.0)) * (0.65 if battle_is_relieving else 1.0)
-		battle_side_vel = lerpf(battle_side_vel, t_vel, 1.0 - exp(-5.0 * fdt))
+		var rush := exp(-_turn_age / float(_battle_profile.get("burst_time",.4)))
+		t_vel *= 1. + rush*float(_battle_profile.get("burst",.3))
+		battle_side_vel = lerpf(battle_side_vel, t_vel, 1.0 - exp(-14.0 * fdt))
 		battle_side_offset = clampf(battle_side_offset + battle_side_vel * fdt, -2.75, 2.75)
 	else:
 		battle_side_vel *= maxf(0.0, 1.0 - fdt * 6.5)
@@ -2516,6 +2725,18 @@ func _step_battle(delta: float, elapsed: float, rod_tip_world: Vector3, reel_hol
 	var perp: Vector2 = _battle_screen_right
 	var bx: float = rod_tip_world.x + _battle_dir_xz.x * wd + perp.x * battle_side_offset
 	var bz: float = rod_tip_world.z + _battle_dir_xz.y * wd + perp.y * battle_side_offset
+	var target := Vector2(bx,bz)
+	var origin := Vector2(_bobber_pos.x,_bobber_pos.z)
+	if not _is_fishable_water(bx,bz) or not FishingMotion.clear_water(target,fishing_obstacles):
+		var first := -1. if pull_dir < 0 else 1.
+		for sign_side in [first,-first]:
+			var escape := origin + perp*float(sign_side)*maxf(.01,2.4*fdt)
+			if _is_fishable_water(escape.x,escape.y) and FishingMotion.clear_water(escape,fishing_obstacles):
+				target = escape
+				break
+			target = origin
+		bx = target.x
+		bz = target.y
 	var wh_f: float = float(_wave_fn.call(bx, bz, elapsed))
 
 	if battle_is_jumping:
@@ -2527,12 +2748,15 @@ func _step_battle(delta: float, elapsed: float, rod_tip_world: Vector3, reel_hol
 			if _sfx_big_splash != null:
 				_sfx_big_splash.play()
 		else:
-			var jump_y: float = sin(battle_air_t * PI) * 1.45
-			_bobber_pos = Vector3(bx, jump_y, bz)
+			var surge := sin(battle_air_t * PI)
+			_bobber_pos = Vector3(bx, wh_f - .16 + .10 * surge, bz)
 	else:
 		var depth := 0.18 + float(_battle_profile.get("depth", 0.15)) * (0.65 + 0.35 * sin(elapsed * 2.1))
+		if _battle_profile.get("label","") == "Mergulhador" and battle_fish_dir != 0:
+			depth += .64*sin(PI*minf(1.,_turn_age/1.15))
 		if battle_heavy_dive:
 			depth += 0.85
+		depth = lerpf(depth,.065,rest_pose)
 		var floor_y := float(_terrain_fn.call(bx, bz)) + 0.16
 		_bobber_pos = Vector3(bx, maxf(floor_y, wh_f - depth), bz)
 	_bobber.position = _bobber_pos
@@ -2572,6 +2796,62 @@ func _update_fishing_line(rod_tip_world: Vector3, elapsed: float) -> void:
 		_line_imm.surface_set_color(Color.WHITE.lerp(Color(0.40, 0.84, 1.0), depth * 0.72))
 		_line_imm.surface_add_vertex(p)
 	_line_imm.surface_end()
+
+func _invite_common_fish() -> void:
+	# Only one reserve swimmer. Never move a visible fish to a spawn point.
+	_wait_timer = randf_range(.8, 1.4)
+	var camera := get_viewport().get_camera_3d()
+	var origin := Vector2(_bobber_pos.x, _bobber_pos.z)
+	var phase := randf() * TAU
+	var start := Vector3.INF
+	for i in range(24):
+		var ray := Vector2.RIGHT.rotated(phase + TAU * i / 24.)
+		for step in range(1, 39):
+			var point := origin + ray * (.85 * step)
+			if not _is_fishable_water(point.x,point.y) or not FishingMotion.clear_water(point, fishing_obstacles):
+				break
+			if step < 7: continue
+			var floor_y := float(_terrain_fn.call(point.x,point.y))
+			if floor_y > -.65: continue
+			var p := Vector3(point.x,maxf(-.85,floor_y+.3),point.y)
+			if camera != null and (camera.is_position_in_frustum(p) or camera.is_position_in_frustum(p-Vector3(ray.x,0.,ray.y)*1.5)):
+				continue
+			start = p
+			break
+		if start.is_finite(): break
+	var idx := -1
+	var nearest := INF
+	for i in range(_fish_agents.size()):
+		var ag: Dictionary = _fish_agents[i]
+		var sp: Dictionary = ag["species"]
+		if ag.get("reserve",false):
+			idx = i
+			break
+		if str(sp.get("type","")) != "COMUM" or sp.get("golem_only",false) or ag.get("flee_timer",0.) > 0.: continue
+		var d := _bobber_pos.distance_to(ag["pos"])
+		if d < nearest:
+			idx = i
+			nearest = d
+	var reserve := idx >= 0 and bool(_fish_agents[idx].get("reserve",false))
+	if reserve and _fish_agents[idx].get("flee_timer",0.) > 0.: return
+	if start.is_finite() and not reserve:
+		var pool := _all_species.filter(func(sp): return sp.get("type","") == "COMUM" and not sp.get("golem_only",false) and sp.get("biome_only","") == "")
+		if pool.is_empty(): return
+		var sp: Dictionary = pool.pick_random()
+		var fish := _build_fish_visual(sp)
+		fish.merge({"species":sp,"reserve":true,"phase":randf()*TAU,"speed":1.35,"flee_timer":0.})
+		idx = _fish_agents.size()
+		_fish_agents.append(fish)
+		reserve = true
+	if idx < 0: return
+	var agent: Dictionary = _fish_agents[idx]
+	if reserve and start.is_finite() and (not agent.has("pos") or camera == null or not camera.is_position_in_frustum(agent["pos"])):
+		agent["home"] = start
+		agent["pos"] = start
+		agent["node"].position = start
+		agent["yaw"] = atan2(_bobber_pos.x-start.x,_bobber_pos.z-start.z)
+	_attracted_fish_idx = idx
+	_begin_stalk_for_fish()
 
 func _find_best_fish_for_cast(target: Vector3) -> int:
 	var best_idx: int = -1
@@ -2622,9 +2902,20 @@ func _find_best_fish_for_cast(target: Vector3) -> int:
 
 func _start_battle() -> void:
 	if _attracted_fish_idx < 0 or _attracted_fish_idx >= _fish_agents.size():
-		cancel_fishing()
+		_resume_search()
 		return
 	current_state = State.BATTLE
+	stamina = 1.
+	rest_pose = 0.
+	_previous_pull = 0
+	_turn_guard = 0.
+	_visual_grace = 0.
+	_release_buffer = 0.
+	technique.clear()
+	_begin_turn()
+	_previous_reel = false
+	_previous_side = 0
+	_timing_left = 0.
 	_planned_fish_dir = 2
 	_fight_cue_left = 0.0
 	strike_active = false
@@ -2647,6 +2938,9 @@ func _start_battle() -> void:
 	battle_dist = maxf(3.6, w_dist * 1.25 * (0.85 if tech_perfect_seq else 1.0))
 	battle_start_dist = battle_dist
 	battle_total_rounds = _compute_battle_rounds(hooked_species, w_dist)
+	var rarity := _get_rarity_index(hooked_species)
+	_events_left = [0, 1 if randf() < .55 else 0, 1, 2][rarity]
+	_event_delay = 1.9
 	battle_round_idx = 1
 	battle_swaps_in_round = 0
 	var r_idx: int = _get_rarity_index(hooked_species)
@@ -3114,14 +3408,28 @@ func _update_fish_ai(delta: float, elapsed: float) -> void:
 		if is_focus and current_state == State.LANDING:
 			var mouth: Vector3 = ag.get("mouth", Vector3(0, 0, 0.4))
 			var yaw := float(ag.get("yaw", node.rotation.y))
-			node.rotation = Vector3(-0.55, yaw, 0.0)
+			node.rotation = Vector3(-.12, yaw, .52)
 			node.position += _bobber_pos - node.to_global(mouth)
 			ag["pos"] = node.position
 			pos = node.position
-		elif is_focus and (current_state == State.BATTLE or strike_active or stalk_stage == "READY_BITE"):
+		elif is_focus and current_state == State.WAITING and stalk_stage in ["READY_BITE","NIBBLE","FAKE_BITE","STRIKE"]:
+			# Approach along the mouth axis, then hold contact even during lure movement.
+			var anchor: Vector3 = ag.get("mouth",Vector3(0,0,.4))
+			var toward := _bobber_pos - pos
+			if stalk_stage == "READY_BITE":
+				var yaw := rotate_toward(float(ag["yaw"]),atan2(toward.x,toward.z),10.*delta)
+				ag["yaw"] = yaw
+				node.rotation = Vector3(0.,yaw,0.)
+			var destination := _bobber_pos - node.basis * anchor
+			pos = pos.move_toward(destination,delta * 3.8) if stalk_stage == "READY_BITE" else destination
+			node.position = pos
+			ag["pos"] = pos
+			_bobber.rotation = node.rotation
+		elif is_focus and current_state == State.BATTLE:
 			_move_hooked_fish(ag, delta, _bobber_pos, current_state == State.BATTLE or strike_active)
 			pos = ag["pos"]
 		else:
+			goal.y = minf(goal.y, float(_wave_fn.call(goal.x,goal.z,elapsed)) - .14)
 			var diff: Vector3 = goal - pos
 			if diff.length() > 0.12:
 				var dir: Vector3 = diff.normalized()
@@ -3140,6 +3448,9 @@ func _update_fish_ai(delta: float, elapsed: float) -> void:
 			f_mat.set_shader_parameter("swim_time", elapsed)
 			var tgt_amp: float = 0.025 if in_stun else (float(_battle_profile.get("sway", 0.20)) * 0.70 if (is_focus and current_state == State.BATTLE) else (0.11 if flee_t > 0.0 else 0.072))
 			var tgt_freq: float = 2.0 if in_stun else (13.5 if (is_focus and current_state == State.BATTLE) else (6.0 + spd * 1.6))
+			if is_focus and current_state == State.BATTLE:
+				tgt_amp = lerpf(tgt_amp,.038,rest_pose)
+				tgt_freq = lerpf(tgt_freq,2.4,rest_pose)
 			f_mat.set_shader_parameter("flex_amp", tgt_amp)
 			f_mat.set_shader_parameter("flex_freq", tgt_freq)
 
@@ -3221,6 +3532,10 @@ func _resolve_fish_collisions(delta: float) -> void:
 		var focused := i == _attracted_fish_idx and current_state in [State.WAITING, State.BATTLE, State.LANDING]
 		var pos: Vector3 = ag["pos"]
 		var candidate := pos + offsets[i].limit_length(minf(0.20, 8.0 * delta))
+		if focused and current_state == State.WAITING and stalk_stage in ["NIBBLE","FAKE_BITE","STRIKE"]:
+			candidate = pos
+		elif focused and current_state != State.LANDING and stalk_stage != "READY_BITE":
+			candidate.y = minf(candidate.y,_surface_y - .095)
 		if not focused:
 			var floor_y := float(_terrain_fn.call(candidate.x, candidate.z))
 			if not _is_fishable_water(candidate.x, candidate.z) or floor_y > -0.25:

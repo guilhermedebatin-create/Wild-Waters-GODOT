@@ -95,6 +95,9 @@ var _dev_menu: CanvasLayer
 var _terrain_material: ShaderMaterial
 var _outline_mat: ShaderMaterial
 
+var _net := preload("res://scripts/landing_net.gd").new()
+var _bucket := preload("res://scripts/angler_bucket.gd").new()
+var _reveal_origin := Vector3.ZERO
 var _boat_pivot: Node3D
 var _boat_base_pos := Vector3(-3.15, 0.15, 4.35)
 var _boat_base_yaw := deg_to_rad(72.0)
@@ -189,11 +192,6 @@ var _vignette_color: Color = Color(1.0, 0.88, 0.30)
 var _vignette_alpha: float = 0.0
 var _float_layer: Control
 var _float_items: Array[Dictionary] = []
-var _free_tech_panel: PanelContainer
-var _free_tech_level_label: Label
-var _free_tech_sinc_bar: ProgressBar
-var _free_tech_sinc_sb: StyleBoxFlat
-var _free_tech_pills: Dictionary = {}
 var _cast_panel: PanelContainer
 var _cast_label: Label
 var _cast_bar: ProgressBar
@@ -210,11 +208,6 @@ var _sinc_fill_sb: StyleBoxFlat
 var _sinc_timer_bar: ProgressBar
 var _sinc_sub_label: Label
 var _sinc_last_sig: String = ""
-var _battle_panel: PanelContainer
-var _battle_label: Label
-var _battle_action_label: Label
-var _battle_sub_label: Label
-var _battle_bar: ProgressBar
 var _tension_bar: ProgressBar
 var _tension_fill_sb: StyleBoxFlat
 var _tension_panel: PanelContainer
@@ -617,6 +610,9 @@ func _build_starter_boat() -> void:
 	_boat_pivot.position = _boat_base_pos
 	_boat_pivot.rotation.y = _boat_base_yaw
 	add_child(_boat_pivot)
+	_boat_pivot.add_child(_bucket)
+	_bucket.build(_make_toon_mat)
+	add_child(_net)
 
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -1034,6 +1030,7 @@ func _setup_gameplay_systems() -> void:
 
 	_fishing = FishingSysScript.new() as FishingSystem
 	_fishing.name = "FishingSystem"
+	_fishing.fishing_obstacles = water_obstacles
 	_fishing.windup_seconds = fishing_windup_seconds
 	_fishing.wait_scale = fishing_wait_scale
 	_fishing.reaction_scale = fishing_reaction_scale
@@ -1152,6 +1149,7 @@ func _on_player_step(on_wood: bool) -> void:
 	_step_player.play()
 
 func _on_battle_feedback(msg: String) -> void:
+	if _fishing and _fishing.current_state != FishingSystem.State.IDLE: return
 	_toast_text = msg
 	_toast_timer = 3.2
 
@@ -1185,6 +1183,7 @@ func _on_vignette_flash_requested(col: Color, intensity: float) -> void:
 
 func _on_fish_caught(_species_name: String, _length_cm: int, _coins_earned: int, _is_record: bool) -> void:
 	if _fishing != null and not _fishing.last_catch_info.is_empty():
+		_reveal_origin = _fishing.landing_grip
 		_start_catch_reveal(_fishing.last_catch_info)
 	_save_progress()
 
@@ -1195,6 +1194,8 @@ func _start_catch_reveal(info: Dictionary) -> void:
 	var special := bool(info.get("is_record", false)) or rarity in ["ÚNICO", "LENDÁRIO"]
 	_reveal_size = clampf(float(info.get("size_ratio", 0.5)), 0.0, 1.0)
 	_catch_reveal_duration = 1.34 if special else (1.0 if rarity == "RARO" else 0.82)
+	if rarity == "LENDÁRIO": _catch_reveal_duration = 1.85
+	if _player.is_on_boat: _catch_reveal_duration += .4
 	_catch_reveal_left = _catch_reveal_duration
 	_catch_modal_open = true
 	_player.play_catch_reveal(_catch_reveal_duration, _reveal_size)
@@ -1251,8 +1252,14 @@ func _update_catch_reveal(delta: float) -> void:
 		var flick := sin(age * 13.0) * exp(-2.6 * age)
 		var height := lerpf(0.38, 0.28, _reveal_size)
 		var pos := _player.pos + Vector3.UP * 0.90 + basis.y * lerpf(0.01, height, lift) + basis.z * 0.65 + basis.x * lerpf(0.36, 0.48, _reveal_size)
+		if _reveal_origin != Vector3.ZERO:
+			pos = _reveal_origin.lerp(pos,lift)
+		if _player.is_on_boat:
+			var store_fish := smoothstep(.0,.37,.37-_catch_reveal_left)
+			pos = pos.lerp(_bucket.to_global(Vector3(0,.31,0)),store_fish)
+			_catch_reveal_holder.scale = Vector3.ONE * lerpf(1.,.24,store_fish)
 		var pose := basis * Basis(Vector3.UP, PI * 0.5) * Basis(Vector3.RIGHT, flick * 0.21)
-		_catch_reveal_holder.global_transform = Transform3D(pose, pos)
+		_catch_reveal_holder.global_transform = Transform3D(pose.scaled(_catch_reveal_holder.scale), pos)
 		if not _catch_reveal_started and _catch_reveal_spray != null:
 			_catch_reveal_started = true
 			_catch_reveal_spray.restart()
@@ -1296,9 +1303,10 @@ func _show_catch_card(info: Dictionary) -> void:
 	if bool(info.get("is_new", false)):
 		tags.append("★ NOVA ESPÉCIE!")
 	if bool(info.get("is_record", false)):
-		tags.append("🏆 NOVO RECORDE!")
+		tags.append("RECORDE  +%d cm" % (int(info.get("length_cm",0))-int(info.get("prev_rec",0))) if int(info.get("prev_rec",0)) > 0 else "PRIMEIRA MARCA")
 	if bool(info.get("perfect_seq", false)):
 		tags.append("⚡ SINC PERFEITO (+20%)")
+	_catch_banner_label.add_theme_color_override("font_color", Color("86f6ef") if stype == "LENDÁRIO" else Color("fcdb61"))
 	_catch_banner_label.text = "  •  ".join(tags)
 
 	var g: String = str(info.get("grade", "Normal"))
@@ -1388,6 +1396,10 @@ func _on_golem_awakened() -> void:
 func _on_rank_up(new_lv: int, rank_name: String, bonus_coins: int) -> void:
 	var coin_txt: String = " (+%d Gella)" % bonus_coins if bonus_coins > 0 else ""
 	_toast_text = "NOVA PATENTE Nv.%d: %s!%s" % [new_lv, rank_name, coin_txt]
+	if new_lv == 2:
+		_toast_text += "  •  Alívio preciso: acompanhe a virada com A ou D."
+	elif new_lv == 3:
+		_toast_text += "  •  Recolhida rápida: recolha assim que o peixe parar."
 	_toast_timer = 4.4
 
 func _on_order_completed(order_title: String, is_story: bool) -> void:
@@ -1746,97 +1758,15 @@ func _setup_hud() -> void:
 	c_track.add_child(_cast_sweet_rect)
 
 	# 1b) Painel das 4 Técnicas Livres (WAITING antes do ataque SINC: W, A, S, D + Ritmo SINC)
-	_free_tech_panel = PanelContainer.new()
-	_free_tech_panel.anchor_left = 0.5
-	_free_tech_panel.anchor_right = 0.5
-	_free_tech_panel.anchor_top = 1.0
-	_free_tech_panel.anchor_bottom = 1.0
-	_free_tech_panel.offset_left = -335
-	_free_tech_panel.offset_right = 335
-	_free_tech_panel.offset_top = -188
-	_free_tech_panel.offset_bottom = -82
-	_free_tech_panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.07, 0.10, 0.18, 0.92), Color(0.32, 0.88, 0.96, 0.92)))
-	_free_tech_panel.visible = false
-	ui_root.add_child(_free_tech_panel)
-
-	var ft_vb := VBoxContainer.new()
-	ft_vb.add_theme_constant_override("separation", 6)
-	_free_tech_panel.add_child(ft_vb)
-
-	_free_tech_level_label = Label.new()
-	_free_tech_level_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_free_tech_level_label.add_theme_font_size_override("font_size", 13)
-	_free_tech_level_label.add_theme_color_override("font_color", Color(0.98, 0.90, 0.50))
-	ft_vb.add_child(_free_tech_level_label)
-
-	var ft_track := Control.new()
-	ft_track.custom_minimum_size = Vector2(630, 10)
-	ft_vb.add_child(ft_track)
-
-	_free_tech_sinc_bar = ProgressBar.new()
-	_free_tech_sinc_bar.min_value = 0.0
-	_free_tech_sinc_bar.max_value = 100.0
-	_free_tech_sinc_bar.show_percentage = false
-	_free_tech_sinc_bar.set_anchors_preset(Control.PRESET_FULL_RECT)
-	var ft_bg_sb := StyleBoxFlat.new()
-	ft_bg_sb.bg_color = Color(0.05, 0.08, 0.14, 0.95)
-	ft_bg_sb.set_corner_radius_all(3)
-	_free_tech_sinc_bar.add_theme_stylebox_override("background", ft_bg_sb)
-	_free_tech_sinc_sb = StyleBoxFlat.new()
-	_free_tech_sinc_sb.bg_color = Color(0.32, 0.62, 0.88)
-	_free_tech_sinc_sb.set_corner_radius_all(3)
-	_free_tech_sinc_bar.add_theme_stylebox_override("fill", _free_tech_sinc_sb)
-	ft_track.add_child(_free_tech_sinc_bar)
-
-	var ft_sweet := ColorRect.new()
-	ft_sweet.anchor_left = 0.24
-	ft_sweet.anchor_right = 0.70
-	ft_sweet.anchor_top = 0.0
-	ft_sweet.anchor_bottom = 1.0
-	ft_sweet.color = Color(0.26, 0.98, 0.58, 0.30)
-	ft_sweet.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ft_track.add_child(ft_sweet)
-
-	var ft_row := HBoxContainer.new()
-	ft_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	ft_row.add_theme_constant_override("separation", 8)
-	ft_vb.add_child(ft_row)
-
-	var pill_defs := [
-		{"key": "TWITCHING", "text": "TWITCH [A↔D]", "color": Color(0.40, 0.91, 0.98)},
-		{"key": "PULO_DUPLO", "text": "PULO [W→W]", "color": Color(1.0, 0.94, 0.54)},
-		{"key": "QUEDA_FUNDO", "text": "FUNDO [S→S]", "color": Color(0.58, 0.78, 1.0)},
-		{"key": "ONDA_TRIPLA", "text": "ONDA [A→S→D]", "color": Color(0.37, 0.92, 0.83)},
-	]
-	_free_tech_pills.clear()
-	for pd in pill_defs:
-		var p_box := PanelContainer.new()
-		var p_sb := StyleBoxFlat.new()
-		var pc: Color = pd["color"]
-		p_sb.bg_color = Color(0.08, 0.12, 0.20, 0.88)
-		p_sb.border_color = Color(pc.r, pc.g, pc.b, 0.55)
-		p_sb.set_border_width_all(2)
-		p_sb.set_corner_radius_all(5)
-		p_sb.set_content_margin_all(5)
-		p_box.add_theme_stylebox_override("panel", p_sb)
-		var p_lbl := Label.new()
-		p_lbl.text = str(pd["text"])
-		p_lbl.add_theme_font_size_override("font_size", 13)
-		p_lbl.add_theme_color_override("font_color", pc)
-		p_box.add_child(p_lbl)
-		ft_row.add_child(p_box)
-		_free_tech_pills[str(pd["key"])] = {"sb": p_sb, "lbl": p_lbl, "color": pc, "text": str(pd["text"])}
-
-	# 2) Menu Horizontal de Comandos SINC (WAITING quando peixe ataca a isca)
 	_sinc_panel = PanelContainer.new()
 	_sinc_panel.anchor_left = 0.5
 	_sinc_panel.anchor_right = 0.5
 	_sinc_panel.anchor_top = 1.0
 	_sinc_panel.anchor_bottom = 1.0
-	_sinc_panel.offset_left = -265
-	_sinc_panel.offset_right = 265
-	_sinc_panel.offset_top = -208
-	_sinc_panel.offset_bottom = -82
+	_sinc_panel.offset_left = -144
+	_sinc_panel.offset_right = 144
+	_sinc_panel.offset_top = -125
+	_sinc_panel.offset_bottom = -38
 	_sinc_panel_sb = _make_hud_box(Color(0.08, 0.11, 0.19, 0.94), Color(0.32, 0.90, 0.96, 0.96))
 	_sinc_panel.add_theme_stylebox_override("panel", _sinc_panel_sb)
 	_sinc_panel.visible = false
@@ -1849,6 +1779,7 @@ func _setup_hud() -> void:
 	var s_hdr := HBoxContainer.new()
 	s_hdr.add_theme_constant_override("separation", 10)
 	sinc_vb.add_child(s_hdr)
+	s_hdr.hide()
 
 	_sinc_title_label = Label.new()
 	_sinc_title_label.add_theme_color_override("font_color", Color(1.0, 0.90, 0.48))
@@ -1877,6 +1808,7 @@ func _setup_hud() -> void:
 	_sinc_state_label.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
 	_sinc_state_label.add_theme_font_size_override("font_size", 14)
 	s_mid.add_child(_sinc_state_label)
+	_sinc_state_label.hide()
 
 	_sinc_bar = ProgressBar.new()
 	_sinc_bar.min_value = 0.0
@@ -1892,12 +1824,13 @@ func _setup_hud() -> void:
 	_sinc_fill_sb.set_corner_radius_all(3)
 	_sinc_bar.add_theme_stylebox_override("fill", _sinc_fill_sb)
 	sinc_vb.add_child(_sinc_bar)
+	_sinc_bar.hide()
 
 	_sinc_timer_bar = ProgressBar.new()
 	_sinc_timer_bar.min_value = 0.0
 	_sinc_timer_bar.max_value = 100.0
 	_sinc_timer_bar.show_percentage = false
-	_sinc_timer_bar.custom_minimum_size = Vector2(490, 6)
+	_sinc_timer_bar.custom_minimum_size = Vector2(236, 4)
 	var st_bg_sb := StyleBoxFlat.new()
 	st_bg_sb.bg_color = Color(0.06, 0.06, 0.10, 0.85)
 	st_bg_sb.set_corner_radius_all(2)
@@ -1913,58 +1846,9 @@ func _setup_hud() -> void:
 	_sinc_sub_label.add_theme_color_override("font_color", Color(0.76, 0.88, 0.98))
 	_sinc_sub_label.add_theme_font_size_override("font_size", 12)
 	sinc_vb.add_child(_sinc_sub_label)
+	_sinc_sub_label.hide()
 
 	# 3) HUD da Batalha Direcional + Distância + Tensão + Bobina Voltaica
-	_battle_panel = PanelContainer.new()
-	_battle_panel.anchor_left = 0.5
-	_battle_panel.anchor_right = 0.5
-	_battle_panel.anchor_top = 1.0
-	_battle_panel.anchor_bottom = 1.0
-	_battle_panel.offset_left = -285
-	_battle_panel.offset_right = 285
-	_battle_panel.offset_top = -232
-	_battle_panel.offset_bottom = -82
-	_battle_panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.10, 0.09, 0.16, 0.94), Color(0.30, 0.92, 0.86, 0.95)))
-	_battle_panel.visible = false
-	ui_root.add_child(_battle_panel)
-
-	var b_vb: VBoxContainer = VBoxContainer.new()
-	b_vb.add_theme_constant_override("separation", 5)
-	_battle_panel.add_child(b_vb)
-
-	_battle_label = Label.new()
-	_battle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_battle_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.62))
-	_battle_label.add_theme_font_size_override("font_size", 14)
-	b_vb.add_child(_battle_label)
-
-	_battle_action_label = Label.new()
-	_battle_action_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_battle_action_label.add_theme_color_override("font_color", Color(0.45, 0.98, 0.65))
-	_battle_action_label.add_theme_font_size_override("font_size", 15)
-	b_vb.add_child(_battle_action_label)
-
-	_battle_bar = ProgressBar.new()
-	_battle_bar.min_value = 0.0
-	_battle_bar.max_value = 100.0
-	_battle_bar.show_percentage = false
-	_battle_bar.custom_minimum_size = Vector2(510, 15)
-	var b_bg_sb := StyleBoxFlat.new()
-	b_bg_sb.bg_color = Color(0.06, 0.10, 0.16, 0.92)
-	b_bg_sb.set_corner_radius_all(3)
-	_battle_bar.add_theme_stylebox_override("background", b_bg_sb)
-	var b_fill_sb := StyleBoxFlat.new()
-	b_fill_sb.bg_color = Color(0.24, 0.78, 0.96)
-	b_fill_sb.set_corner_radius_all(3)
-	_battle_bar.add_theme_stylebox_override("fill", b_fill_sb)
-	b_vb.add_child(_battle_bar)
-
-	_battle_sub_label = Label.new()
-	_battle_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_battle_sub_label.add_theme_color_override("font_color", Color(0.76, 0.94, 1.0))
-	_battle_sub_label.add_theme_font_size_override("font_size", 13)
-	b_vb.add_child(_battle_sub_label)
-
 	_tension_bar = ProgressBar.new()
 	_tension_bar.min_value = 0.0
 	_tension_bar.max_value = 100.0
@@ -2220,7 +2104,7 @@ func _setup_hud() -> void:
 
 	for node in ui_root.find_children("*", "PanelContainer", true, false):
 		FilgaiaUI.decorate(node as PanelContainer)
-	for label in [_sinc_title_label, _battle_label, _catch_banner_label, _catch_title_label, _info_title_label, s_title]:
+	for label in [_sinc_title_label, _catch_banner_label, _catch_title_label, _info_title_label, s_title]:
 		FilgaiaUI.heading(label, 18)
 	for node in ui_root.find_children("*", "Label", true, false):
 		var label := node as Label
@@ -2518,11 +2402,11 @@ func _get_context_action() -> Dictionary:
 func _refresh_hud() -> void:
 	if _hud_label == null or _player == null or _fishing == null:
 		return
-	var focus_fishing := _fishing.strike_active or _fishing.current_state in [FishingSystem.State.BATTLE, FishingSystem.State.LANDING] or _catch_modal_open
+	var focus_fishing := _fishing.current_state == FishingSystem.State.WAITING or _fishing.strike_active or _fishing.current_state in [FishingSystem.State.BATTLE, FishingSystem.State.LANDING] or _catch_modal_open
 	if _status_panel != null:
 		_status_panel.visible = not focus_fishing
 	if _float_layer != null:
-		_float_layer.visible = not _catch_modal_open
+		_float_layer.visible = not focus_fishing
 	if _area_banner_panel != null:
 		_area_banner_panel.visible = _area_banner_timer > 0.0 and not focus_fishing
 	var weathers := ["Sol", "Chuva", "Chuva de Éter"]
@@ -2580,53 +2464,6 @@ func _refresh_hud() -> void:
 		_modal_shade.visible = modal_any and _catch_reveal_left <= 0.0
 
 	# 1b) Painel das 4 Técnicas Livres (WAITING pré-ataque: W/A/S/D + Ritmo SINC)
-	var ft_snap: Dictionary = _fishing.get_free_tech_hud_snapshot()
-	var show_ft: bool = bool(ft_snap.get("visible", false)) and not modal_any
-	if _free_tech_panel != null:
-		_free_tech_panel.visible = show_ft
-		if show_ft:
-			var t_lv: int = int(ft_snap.get("tech_level", 0))
-			var in_sw: bool = bool(ft_snap.get("in_sinc_sweet", false))
-			var stg: String = str(ft_snap.get("stalk_stage", "NONE"))
-			var stg_lbl := "Atraindo"
-			match stg:
-				"APPROACH": stg_lbl = "Aproximação"
-				"OBSERVE": stg_lbl = "Observando"
-				"NIBBLE": stg_lbl = "Beliscada"
-				"FAKE_BITE": stg_lbl = "Finta"
-				"READY_BITE": stg_lbl = "Ataque iminente"
-			_free_tech_level_label.text = "%s   •   Isca %d/4" % [stg_lbl, t_lv]
-			_free_tech_level_label.add_theme_color_override("font_color", Color(0.45, 0.98, 0.65) if in_sw else Color(0.98, 0.90, 0.50))
-			_free_tech_sinc_bar.value = float(ft_snap.get("sinc_phase_ratio", 0.0)) * 100.0
-			_free_tech_sinc_sb.bg_color = Color(0.22, 0.94, 0.58) if in_sw else Color(0.32, 0.62, 0.88)
-
-			var l_styles: Array = ft_snap.get("lure_styles", [])
-			var cur_buf: Array = ft_snap.get("buf", [])
-			var buf_tail: String = str(cur_buf[cur_buf.size() - 1]) if not cur_buf.is_empty() else ""
-			var prev2: String = str(cur_buf[cur_buf.size() - 2]) if cur_buf.size() >= 2 else ""
-			for tkey in _free_tech_pills.keys():
-				var p_info: Dictionary = _free_tech_pills[tkey]
-				var sb_p: StyleBoxFlat = p_info["sb"] as StyleBoxFlat
-				var base_c: Color = p_info["color"]
-				var has_syn: bool = tkey in l_styles
-				var is_primed: bool = (
-					(tkey == "TWITCHING" and (buf_tail == "A" or buf_tail == "D"))
-					or (tkey == "PULO_DUPLO" and buf_tail == "W")
-					or (tkey == "QUEDA_FUNDO" and buf_tail == "S")
-					or (tkey == "ONDA_TRIPLA" and (buf_tail == "A" or (prev2 == "A" and buf_tail == "S")))
-				)
-				if is_primed:
-					sb_p.bg_color = Color(base_c.r * 0.36, base_c.g * 0.36, base_c.b * 0.36, 0.96)
-					sb_p.border_color = Color(1.0, 0.96, 0.60)
-				elif has_syn:
-					sb_p.bg_color = Color(0.14, 0.16, 0.10, 0.92)
-					sb_p.border_color = Color(0.98, 0.82, 0.28)
-				else:
-					sb_p.bg_color = Color(0.08, 0.12, 0.20, 0.88)
-					sb_p.border_color = Color(base_c.r, base_c.g, base_c.b, 0.55)
-				var lbl_p: Label = p_info["lbl"] as Label
-				lbl_p.text = ("%s ⚡" if has_syn else "%s") % str(p_info["text"])
-
 	# 1) Barra de Arremesso com Zona Verde Ideal (CHARGING)
 	var in_charging: bool = _fishing.current_state == FishingSystem.State.CHARGING and not modal_any
 	if _cast_panel != null:
@@ -2654,6 +2491,9 @@ func _refresh_hud() -> void:
 
 	# 2) Menu Horizontal de Comandos SINC (WAITING com peixe atacando a isca)
 	var sinc: Dictionary = _fishing.get_sinc_hud_snapshot()
+	if _fishing.current_state == FishingSystem.State.BATTLE and not _fishing.technique.is_empty():
+		var remaining := _fishing.technique.slice(_fishing.technique_step)
+		sinc = {"visible":true,"keys":remaining,"timer_ratio":_fishing.technique_left/2.4,"tech_name":"Reação"}
 	var show_sinc: bool = bool(sinc.get("visible", false)) and not modal_any
 	if _sinc_panel != null:
 		_sinc_panel.visible = show_sinc
@@ -2696,7 +2536,7 @@ func _refresh_hud() -> void:
 
 			var keys_arr: Array = sinc.get("keys", [])
 			var buf_arr: Array = sinc.get("buf", [])
-			var sig := "%s|%s|%d|%d|%s" % [_sinc_title_label.text, s_state, pdone, d_steps, str(buf_arr)]
+			var sig := "%s|%s|%d|%d|%s" % [_sinc_title_label.text, s_state, pdone, d_steps, str(buf_arr)+str(keys_arr)]
 			if sig != _sinc_last_sig and _sinc_keys_box != null:
 				_sinc_title_label.modulate.a = 0.72
 				_sinc_title_label.create_tween().tween_property(_sinc_title_label, "modulate:a", 1.0, 0.13)
@@ -2709,7 +2549,7 @@ func _refresh_hud() -> void:
 				for ki in range(keys_arr.size()):
 					if ki > 0:
 						var arr_lbl := Label.new()
-						arr_lbl.text = "ou" if mode_s == "ALT" and last_dir == "" else "→"
+						arr_lbl.text = "ou" if mode_s == "ALT" and last_dir == "" else "·"
 						arr_lbl.add_theme_color_override("font_color", Color(0.60, 0.68, 0.78))
 						arr_lbl.add_theme_font_size_override("font_size", 13)
 						_sinc_keys_box.add_child(arr_lbl)
@@ -2754,61 +2594,10 @@ func _refresh_hud() -> void:
 	# 3) HUD da Batalha Real (Distância, Rodadas, Direção A/D, Pulo Crítico W, Tensão & Voltaica)
 	var b_snap: Dictionary = _fishing.get_battle_hud_snapshot()
 	var in_battle: bool = bool(b_snap.get("visible", false)) and not modal_any
-	_battle_panel.visible = in_battle
 	_tension_panel.visible = in_battle
 	if in_battle:
-		var sp_name: String = str(b_snap["species_name"])
-		var sp_type: String = str(b_snap["species_type"])
-		var dist_m: float = float(b_snap["dist"])
-		var start_d: float = maxf(0.5, float(b_snap["start_dist"]))
-		var r_cur: int = int(b_snap["round"])
-		var r_tot: int = int(b_snap["total_rounds"])
-		_battle_label.text = "%s (%s)  •  %s  •  %.1fm  •  Prof. %.1fm  •  %d/%d %s" % [sp_name, sp_type, str(b_snap.get("personality", "")), dist_m, float(b_snap.get("depth", 0.0)), r_cur, r_tot, str(b_snap.get("fight_phase", ""))]
-
-		var fdir: int = int(b_snap["fish_dir"])
 		var is_rel: bool = bool(b_snap["is_relieving"])
 		var is_wrong: bool = bool(b_snap["wrong_tilt"])
-		var stun_t: float = float(b_snap["stun_timer"])
-		var act_txt: String = ""
-		var act_col: Color = Color(0.45, 0.98, 0.65)
-		if bool(b_snap["voltaic_charging"]):
-			act_txt = "⚡ BOBINA VOLTAICA: ALTERNE [A ↔ D] (%d%%)!" % int(b_snap["voltaic_charge"])
-			act_col = Color(0.42, 0.96, 1.0)
-		elif bool(b_snap["jump_window"]):
-			act_txt = "⚡ NO AR! APERTE [W] OU CLIQUE AGORA (CRÍTICO!)"
-			act_col = Color(1.0, 0.92, 0.30)
-		elif bool(b_snap["heavy_dive"]):
-			act_txt = "⚓ MERGULHO PESADO — SOLTE [ESPAÇO / CLIQUE]!"
-			act_col = Color(0.45, 0.92, 1.0)
-		elif bool(b_snap["runic_shock"]):
-			act_txt = "⚡ CHOQUE RÚNICO — SOLTE TUDO PARA CONTRA-ATACAR!"
-			act_col = Color(0.45, 0.96, 1.0)
-		elif bool(b_snap["armor_brace"]):
-			var b_key: String = "[A] ◀" if int(b_snap["brace_dir"]) < 0 else "[D] ▶"
-			act_txt = "🛡️ CARAPAÇA! SOLTE E INCLINE PARA %s!" % b_key
-			act_col = Color(1.0, 0.85, 0.35)
-		elif stun_t > 0.0:
-			act_txt = "⚡ ATORDOADO (%.1fs) — SEGURE [ESPAÇO / CLIQUE] P/ PUXAR!" % stun_t
-			act_col = Color(0.42, 0.96, 1.0)
-		elif int(b_snap.get("cue_dir", 0)) != 0:
-			act_txt = "Prepare [A]  ◀" if int(b_snap["cue_dir"]) < 0 else "Prepare [D]  ▶"
-			act_col = Color(1.0, 0.82, 0.36)
-		elif fdir == 0:
-			act_txt = "🟢 PEIXE CALMO — SEGURE [ESPAÇO / CLIQUE] PARA PUXAR!"
-			act_col = Color(0.45, 0.98, 0.65)
-		elif is_rel:
-			var r_lbl: String = "◀ ESQUERDA [A]" if fdir < 0 else "DIREITA [D] ▶"
-			act_txt = "✓ ALIVIANDO TENSÃO! (%s)" % r_lbl
-			act_col = Color(0.42, 0.98, 0.84)
-		else:
-			var d_lbl: String = "◀ ESQUERDA — SOLTE E SEGURE [A]" if fdir < 0 else "DIREITA ▶ — SOLTE E SEGURE [D]"
-			act_txt = ("⛔ LADO ERRADO! " if is_wrong else "✋ PUXANDO ") + d_lbl
-			act_col = Color(1.0, 0.42, 0.42) if is_wrong else Color(1.0, 0.82, 0.38)
-		if _battle_action_label != null:
-			_battle_action_label.text = act_txt
-			_battle_action_label.add_theme_color_override("font_color", act_col)
-
-		_battle_bar.value = clampf((1.0 - dist_m / start_d) * 100.0, 0.0, 100.0)
 		var ten_v: float = float(b_snap["tension"])
 		_tension_bar.value = ten_v
 		_tension_label.text = "Tensão da linha  %d%%" % roundi(ten_v)
@@ -2822,27 +2611,12 @@ func _refresh_hud() -> void:
 			else:
 				_tension_fill_sb.bg_color = Color(0.20, 0.84, 0.52)
 
-		var v_txt := ""
-		if bool(b_snap["has_voltaic"]):
-			if stun_t > 0.0:
-				v_txt = "⚡ Atordoado: %.1fs" % stun_t
-			elif float(b_snap["voltaic_cd"]) > 0.0:
-				v_txt = "⚡ Bobina Voltaica: recarga %.1fs" % float(b_snap["voltaic_cd"])
-			elif bool(b_snap["voltaic_charging"]):
-				v_txt = "⚡ Carregando Voltaica: %d%% (Alterne A ↔ D!)" % int(b_snap["voltaic_charge"])
-			else:
-				v_txt = "⚡ [V] Ativar Bobina Voltaica"
-		_battle_sub_label.visible = not v_txt.is_empty()
-		_battle_sub_label.text = v_txt
-
 	# 4) Prompt / Toast banner (nunca exibe prompt de embarque durante pesca ativa!)
 	var ptxt: String = ""
-	if modal_any or show_sinc or in_battle:
+	if modal_any or show_sinc or focus_fishing or _fishing.current_state in [FishingSystem.State.CAST_WINDUP,FishingSystem.State.CAST_FLIGHT]:
 		ptxt = ""
 	elif _toast_timer > 0.0:
 		ptxt = _toast_text
-	elif _fishing.current_state == FishingSystem.State.WAITING and not _fishing.strike_active:
-		ptxt = "Isca %.1f m   •   [Clique / Espaço] Recolher" % _fishing.get_bobber_water_depth()
 	elif _fishing.current_state == FishingSystem.State.IDLE and not modal_any:
 		if _player.is_fishing_equipped:
 			var ctx_f: Dictionary = _get_context_action()
@@ -3447,7 +3221,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 
 		if _fishing != null and _fishing.current_state == FishingSystem.State.BATTLE and not modal_open:
-			if ek.keycode == KEY_W:
+			if not _fishing.technique.is_empty():
+				var mapped := {KEY_W:"W",KEY_UP:"W",KEY_S:"S",KEY_DOWN:"S",KEY_A:"A",KEY_LEFT:"A",KEY_D:"D",KEY_RIGHT:"D"}
+				if mapped.has(ek.keycode):
+					_fishing.battle_key(mapped[ek.keycode])
+					return
+				if ek.keycode != KEY_ESCAPE: return
+			if ek.keycode in [KEY_W,KEY_UP]:
 				_fishing.try_jump_crit()
 				return
 			elif ek.keycode == KEY_V or ek.keycode == KEY_E:
@@ -3532,7 +3312,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_save_progress()
 		elif ek.keycode == KEY_C:
 			if _fishing != null and _fishing.current_state != FishingSystem.State.IDLE:
-				_fishing.cancel_fishing()
+				return
 			_free_cam_mode = not _free_cam_mode
 			if not _free_cam_mode:
 				_cam_dist = 10.2
@@ -3615,6 +3395,8 @@ func _process(delta: float) -> void:
 		if not get_window().has_focus() or not held:
 			_fishing.cancel_fishing()
 	_update_catch_reveal(delta)
+	if _fishing and _fishing.current_state != FishingSystem.State.LANDING: _net.hide()
+	if _fishing and _catch_reveal_left <= 0.: _bucket.update_bag(_fishing,_time_elapsed,delta)
 	if _toast_timer > 0.0:
 		_toast_timer = maxf(0.0, _toast_timer - delta)
 	if _cloud_ring != null:
@@ -3657,9 +3439,23 @@ func _process(delta: float) -> void:
 			_player.set_view_yaw(_cam_yaw + _battle_cam_yaw_offset)
 			if _fishing != null:
 				_player.set_fishing_state(_fishing.current_state)
+				if _fishing.current_state == FishingSystem.State.BATTLE:
+					var fish_at := _fishing.get_battle_fish_position()
+					if _player.is_on_boat:
+						var side := -1. if _boat_pivot.to_local(fish_at).x < 0. else 1.
+						_fishing.landing_bank = _boat_pivot.to_global(Vector3(side*1.25,0.,-.43))
+					else:
+						var front := Vector3(fish_at.x-_player.pos.x,0,fish_at.z-_player.pos.z).normalized()
+						_fishing.landing_bank = _player.pos + front*.94
+					_fishing.landing_bank.y = .02
+					_fishing.landing_grip = Vector3.ZERO
+				elif _fishing.current_state == FishingSystem.State.LANDING:
+					var t := _fishing.get_landing_progress()
+					var hand := _player.prepare_landing(_fishing.landing_bank,t)
+					_fishing.landing_grip = _net.scoop(hand,_fishing.landing_bank,t)
 				var strain := 0.0
 				if _fishing.current_state == FishingSystem.State.BATTLE:
-					strain = _fishing.battle_tension / 100.0
+					strain = _fishing.rod_effort()
 				elif _fishing.current_state == FishingSystem.State.LANDING:
 					strain = 0.66 * (1.0 - _fishing.get_landing_progress())
 				_player.set_fishing_load(strain)
@@ -3690,9 +3486,14 @@ func _process(delta: float) -> void:
 				_player.update_fishing_aim(_fishing.get_aim_pos(), _fishing.is_aim_visible() and not modal_open and not _cinematic_active, _fishing.current_state, _fishing.charge_power, delta)
 				var reel_hold: bool = (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_SPACE)) and not modal_open
 				if in_battle and not modal_open and not _fishing.voltaic_charging:
-					tilt_in = (1.0 if Input.is_key_pressed(KEY_D) else 0.0) - (1.0 if Input.is_key_pressed(KEY_A) else 0.0)
+					tilt_in = float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
+					if not _fishing.technique.is_empty():
+						tilt_in = 0.
+						reel_hold = false
+					elif _fishing.battle_fish_dir * tilt_in > 0. and not _fishing.battle_heavy_dive and not _fishing.battle_runic_shock:
+						reel_hold = false
 				_player.rod_tilt = lerpf(_player.rod_tilt, tilt_in, minf(1.0, delta * 12.0))
-				_player.is_reeling_anim = in_battle and reel_hold and not _fishing.battle_is_relieving
+				_player.is_reeling_anim = in_battle and reel_hold and _fishing.is_resting()
 				var effective_yaw := _cam_yaw + _battle_cam_yaw_offset
 				_fishing.set_battle_screen_right(Vector3(cos(effective_yaw), 0.0, -sin(effective_yaw)))
 				if _boat_ctrl != null:
@@ -3744,7 +3545,10 @@ func _process(delta: float) -> void:
 		var viewport_size := get_viewport().get_visible_rect().size
 		var aspect := viewport_size.x / maxf(1.0, viewport_size.y)
 		var fit := FishingCameraFx.fit_distance(_cam_target, view_basis, battle_points, _cam.fov, aspect)
-		desired_dist = maxf(_cam_dist * 0.66, fit)
+		var framing := .66
+		if str(_fishing.hooked_species.get("type","")) in ["ÚNICO","LENDÁRIO"]:
+			framing = .59 + .10 * _fishing.rod_effort()
+		desired_dist = maxf(_cam_dist * framing, fit)
 	_battle_cam_dist = lerpf(_battle_cam_dist, desired_dist, 1.0 - exp(-6.0 * delta))
 	var cam_offset := cam_dir * _battle_cam_dist
 	_cam.global_position = _cam_target + cam_offset

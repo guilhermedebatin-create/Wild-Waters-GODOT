@@ -57,6 +57,7 @@ func _init() -> void:
 var has_reel := true
 var _reel: Node3D
 var _crank: Node3D
+var _knob: MeshInstance3D
 
 func _build_reel(metal: Material, grip_material: Material) -> void:
 	_reel = Node3D.new()
@@ -74,19 +75,27 @@ func _build_reel(metal: Material, grip_material: Material) -> void:
 	_crank = Node3D.new()
 	_crank.position.x = 0.055
 	_reel.add_child(_crank)
+	var lever := MeshInstance3D.new()
+	var bar := BoxMesh.new()
+	bar.size = Vector3(.012, .013, .057)
+	lever.mesh = bar
+	lever.material_override = metal
+	lever.position.z = .0285
+	_crank.add_child(lever)
 	var handle := MeshInstance3D.new()
+	_knob = handle
 	var knob := SphereMesh.new()
 	knob.radius = 0.018
 	knob.height = 0.036
 	handle.mesh = knob
 	handle.material_override = grip_material
-	handle.position.z = 0.057
+	handle.position = Vector3(.016,0,.057)
+	handle.scale.x = 1.8
 	_crank.add_child(handle)
 
-func support_point(reeling: float, phase: float) -> Vector3:
-	if has_reel:
-		var turn := Vector3(0.115, -0.04 + sin(phase) * 0.025 * reeling, 0.035 + cos(phase) * 0.045 * reeling)
-		return to_global(turn)
+func support_point(_reeling: float, _phase: float) -> Vector3:
+	if has_reel and _knob != null:
+		return _knob.global_position
 	return to_global(Vector3(0, 0, 0.12))
 
 func update_reel(phase: float) -> void:

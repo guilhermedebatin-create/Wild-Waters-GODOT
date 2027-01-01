@@ -43,7 +43,45 @@ static func fight_profile(species: Dictionary, behavior: String) -> Dictionary:
 			p["label"] = "Planador"
 			p.turn *= 0.8
 			p.depth *= 1.2
+	# A duração da arrancada e a recuperação variam entre indivíduos do catálogo.
+	var signature := float(absi(str(species.get("id","")).hash() % 101)) / 100.
+	p["burst_time"] = lerpf(.29,.57,signature)
+	p["burst"] = clampf(float(species.get("speed",1.))*.30,.20,.64)
+	p["sound"] = lerpf(.93,1.07,signature)
+	match str(species.get("id","")):
+		"lambari","riscafio":
+			p.label = "Dardejante"
+			p.burst_time = .23
+			p.burst = .58
+		"bass","lucio_vidralume","dorado":
+			p.burst = .78
+		"raia_veu_cinzento","ether_manta":
+			p.burst_time = .82
+			p.burst = .20
+		"catfish","cascudo_campanario","sand_trout":
+			p.burst_time = .70
+			p.burst = .17
 	return p
+
+# Desliza pelo contorno sem teletransportar um peixe que já esteja dentro do raio.
+static func slide_step(origin: Vector2, step: Vector2, obstacles: Array) -> Vector2:
+	for obstacle in obstacles:
+		var radial := origin - Vector2(obstacle.x,obstacle.z)
+		var radius := float(obstacle.r) + .12
+		if (radial + step).length_squared() >= radius*radius or radial.dot(step) >= 0.:
+			continue
+		var normal := radial.normalized()
+		var tangent := normal.orthogonal()
+		if tangent.dot(step) < 0.: tangent = -tangent
+		step = tangent * maxf(absf(step.dot(tangent)),step.length()*.55)
+	return step
+
+static func clear_water(point: Vector2, obstacles: Array) -> bool:
+	for obstacle in obstacles:
+		var radius := float(obstacle.r) + .12
+		if point.distance_squared_to(Vector2(obstacle.x, obstacle.z)) < radius*radius:
+			return false
+	return true
 
 static func cast_arc(start: Vector3, end: Vector3, t: float, power: float) -> Vector3:
 	var u := clampf(t, 0.0, 1.0)

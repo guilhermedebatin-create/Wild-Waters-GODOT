@@ -16,6 +16,7 @@ var _anim: AnimationPlayer
 var _skeleton: Skeleton3D
 var _state := ""
 var _action_strength := 0.0
+var landing_point := Vector3.ZERO
 var _lean := 0.0
 var _time := 0.0
 var _catch_speed := 1.0
@@ -64,6 +65,13 @@ func update_pose(state: String, sprinting: bool, boat: bool, lean: float, action
 	_sit_weight = sit_weight if boat else 0.0
 	position.y = lerpf(-0.12, -0.28, _sit_weight) if boat else 0.0
 	rotation.y = 0.0
+	if state == "land":
+		var toward_fish := get_parent_node_3d().to_local(landing_point)
+		rotation.y = lerp_angle(0.,atan2(toward_fish.x,toward_fish.z),smoothstep(0.,.33,cast_progress))
+		position = Vector3(0,position.y,0) + Vector3(sin(rotation.y),0,cos(rotation.y)) * (.34 if boat else .10) * sin(PI*cast_progress*.72)
+	else:
+		position.x = 0.
+		position.z = 0.
 	if state == "catch":
 		var camera := get_viewport().get_camera_3d()
 		if camera != null:
@@ -92,7 +100,7 @@ func update_pose(state: String, sprinting: bool, boat: bool, lean: float, action
 			speed = 3.0
 	elif state in ["stand_up", "sit_down"]:
 		clip = "fishing/StandUp"
-	elif state in ["grab_rod", "stow_rod"]:
+	elif state in ["grab_rod", "stow_rod","land"]:
 		clip = "fishing/Pickup"
 	elif state in ["fishing_idle", "fight"]:
 		clip = "fishing/FishingIdle"
@@ -104,10 +112,11 @@ func update_pose(state: String, sprinting: bool, boat: bool, lean: float, action
 		clip = "Idle_3"
 	if state != _state:
 		_state = state
-		_anim.play(clip, 0.14)
+		_anim.play(clip, 0.0 if state == "land" else 0.14)
 	_anim.speed_scale = speed
-	if state in ["cast", "stand_up", "sit_down", "grab_rod", "stow_rod"]:
+	if state in ["cast", "stand_up", "sit_down", "grab_rod", "stow_rod","land"]:
 		var progress := cast_progress
+		if state == "land": progress = .23*smoothstep(.06,.67,cast_progress) - .12*smoothstep(.76,1.,cast_progress)
 		if state == "stow_rod":
 			progress = 1.0 - progress
 		var section := 0.20 if state in ["grab_rod", "stow_rod"] else 1.0
@@ -115,7 +124,10 @@ func update_pose(state: String, sprinting: bool, boat: bool, lean: float, action
 		_anim.pause()
 	elif not _anim.is_playing() and state != "catch":
 		_anim.play(clip, 0.14)
-	_body.rotation.z = -_lean * 0.20
+	_body.rotation.z = -_lean * .24
+	if state == "fight":
+		_body.rotation.x = -.04 - .11 * action_strength
+		_body.rotation.y += _lean * .14
 
 func _process(delta: float) -> void:
 	_time += delta
@@ -123,13 +135,21 @@ func _process(delta: float) -> void:
 		return
 	if _state == "fight":
 		var strength := clampf(_action_strength, 0.0, 1.0)
-		var angle := -0.20 - 0.22 * strength + sin(_time * 9.0) * 0.12
+		var angle := -.14 - .26 * strength + sin(_time * 4.5) * .035
 		for bone_name in ["LeftArm", "RightArm"]:
 			_rotate_bone(bone_name, angle)
 	if _sit_weight > 0.0:
 		_pose_seated_legs()
 	_skeleton.force_update_all_bone_transforms()
+	if _state == "land":
+		reach_rod_support(landing_point)
 	pose_updated.emit()
+
+func landing_hand() -> Vector3:
+	if _skeleton == null: return landing_point
+	var idx := _skeleton.find_bone("LeftHand")
+	if idx < 0: return landing_point
+	return _skeleton.to_global(_skeleton.get_bone_global_pose(idx).origin)
 
 func _pose_seated_legs() -> void:
 	var origin := _skeleton.to_local(global_position)
@@ -163,7 +183,13 @@ func reach_rod_support(target_world: Vector3) -> void:
 	var shoulder := _skeleton.get_bone_global_pose(arm).origin
 	var elbow := _skeleton.get_bone_global_pose(forearm).origin
 	var wrist := _skeleton.get_bone_global_pose(hand).origin
-	if target.distance_squared_to(elbow) > 0.000001:
+	var palm := _skeleton.get_bone_global_pose(hand).basis
+	if _state != "land":
+		# Mixamo: +Y follows the fingers and +Z faces the inside of the palm.
+		palm = palm * Basis(Vector3.RIGHT, .34)
+		var local_grip := Vector3(0.,.078,.024) * model_scale
+		target -= palm.orthonormalized() * local_grip / maxf(_skeleton.global_basis.get_scale().x,.001)
+	elif target.distance_squared_to(elbow) > 0.000001:
 		target -= elbow.direction_to(target) * 0.045 / maxf(_skeleton.global_basis.get_scale().x, 0.001)
 	var upper_length := shoulder.distance_to(elbow)
 	var lower_length := elbow.distance_to(wrist)
@@ -185,6 +211,11 @@ func reach_rod_support(target_world: Vector3) -> void:
 	wrist = _skeleton.get_bone_global_pose(hand).origin
 	_aim_bone(forearm, wrist - elbow, shoulder + direction * distance - elbow)
 	_skeleton.force_update_all_bone_transforms()
+	# Keep the animated grip orientation as the arm follows the rotating knob.
+	if _state != "land":
+		var parent_pose := _skeleton.get_bone_global_pose(forearm).basis
+		_skeleton.set_bone_pose_rotation(hand,(parent_pose.inverse() * palm).orthonormalized().get_rotation_quaternion())
+		_skeleton.force_update_all_bone_transforms()
 
 func _aim_bone(index: int, current: Vector3, desired: Vector3, weight: float = 1.0) -> void:
 	if current.length_squared() < 0.000001 or desired.length_squared() < 0.000001:
