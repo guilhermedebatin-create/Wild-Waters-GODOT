@@ -29,7 +29,9 @@ func _bus_index(bus: StringName) -> int:
 func _dev_get_setting(key: String) -> Variant:
 	match key:
 		"phase": return scene._phase_idx
-		"weather": return scene._weather_idx
+		"weather": return scene._get_climate()
+		"weather_auto": return bool(scene._weather_controller.get("automatic")) if is_instance_valid(scene._weather_controller) else false
+		"wind_strength": return float(scene._weather_controller.get("wind_strength")) if is_instance_valid(scene._weather_controller) else 1.0
 		"fog": return scene._world_env.environment.fog_density
 		"sun": return scene._sun.light_energy
 		"exposure": return scene._world_env.environment.tonemap_exposure
@@ -55,7 +57,18 @@ func _dev_get_setting(key: String) -> Variant:
 func _dev_set_setting(key: String, value: Variant) -> void:
 	match key:
 		"phase": scene._apply_time_phase(int(value)); return
-		"weather": scene._apply_weather(int(value)); return
+		"weather":
+			scene._set_climate(int(value))
+			_refresh_weather_preview()
+			return
+		"weather_auto":
+			if is_instance_valid(scene._weather_controller):
+				scene._weather_controller.call("set_automatic", bool(value))
+			return
+		"wind_strength":
+			if is_instance_valid(scene._weather_controller):
+				scene._weather_controller.call("set_wind_strength", float(value))
+			return
 		"fog": scene._world_env.environment.fog_density = float(value); return
 		"sun": scene._sun.light_energy = float(value); return
 		"exposure": scene._world_env.environment.tonemap_exposure = float(value); return
@@ -91,6 +104,13 @@ func _dev_set_setting(key: String, value: Variant) -> void:
 	if key in PAINT_KEYS:
 		scene.set(key, float(value))
 		_apply_paint(key, float(value))
+
+func _refresh_weather_preview() -> void:
+	if scene._world_env != null and scene._sun != null:
+		scene._fade = 1.0
+		scene._update_atmosphere(0.0)
+	if is_instance_valid(scene._weather_controller):
+		scene._weather_controller.call("_refresh_preview")
 
 func _apply_paint(key: String, value: float) -> void:
 	if _paint_materials.is_empty():

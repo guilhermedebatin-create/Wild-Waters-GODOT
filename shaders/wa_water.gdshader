@@ -9,7 +9,7 @@ uniform vec4 deep_color : source_color = vec4(0.094, 0.494, 0.529, 0.89);
 uniform vec4 foam_color : source_color = vec4(0.92, 0.96, 0.95, 0.85);
 
 uniform float depth_distance : hint_range(0.5, 10.0) = 4.2;
-uniform float foam_depth : hint_range(0.05, 1.0) = 0.13;
+uniform float foam_depth : hint_range(0.05, 1.0) = 0.30;
 uniform float wave_amp : hint_range(0.0, 0.25) = 0.044;
 uniform float wave_speed : hint_range(0.2, 3.0) = 1.15;
 uniform float caustic_strength : hint_range(0.0, 0.6) = 0.20;
@@ -118,11 +118,11 @@ void fragment() {
 	float caustics = smoothstep(0.60, 0.94, abs(caus_a * caus_b));
 	float wash = ripple_noise(v_world_pos.xz * vec2(0.16, 0.27) + vec2(t * 0.03, 0.0));
 	vec3 col = water_tint * mix(0.88, 1.10, wash);
-	col += vec3(0.12, 0.38, 0.32) * caustics * caustic_strength * (1.0 - depth_k) * (1.0 - focus * 0.7);
+	col += vec3(0.08, 0.25, 0.21) * caustics * caustic_strength * (1.0 - depth_k) * (1.0 - focus * 0.7);
 
 	// Tight stylized foam ribbon ONLY right at contact edges (shore, pier pilings, boat, pillar)
 	float shore_wave = sin(water_depth * 24.0 - TIME * 2.8 + r1 * 3.0) * 0.5 + 0.5;
-	float foam_band = (1.0 - smoothstep(foam_depth * 0.18, foam_depth, water_depth)) * step(0.001, water_depth);
+	float foam_band = (1.0 - smoothstep(foam_depth * 0.12, foam_depth * (0.65 + 0.70 * r1), water_depth)) * step(0.001, water_depth);
 	float foam_ring = step(0.68, shore_wave) * (1.0 - smoothstep(foam_depth * 0.65, foam_depth * 1.45, water_depth)) * 0.42;
 	float foam_mask = clamp(max(foam_band * (0.72 + 0.28 * r2), foam_ring), 0.0, 1.0);
 
@@ -169,6 +169,6 @@ void light() {
 
 	vec3 h_vec = normalize(LIGHT + VIEW);
 	float glint = max(dot(NORMAL, h_vec), 0.0);
-	float spec = (LIGHT_IS_DIRECTIONAL ? 0.55*pow(glint, 26.0) + 1.15*pow(glint, 175.0) : smoothstep(0.96, 0.988, glint)) * ATTENUATION;
+	float spec = (LIGHT_IS_DIRECTIONAL ? 0.48*pow(glint, 20.0) + 0.60*pow(glint, 100.0) : smoothstep(0.93, 0.985, glint)) * ATTENUATION;
 	SPECULAR_LIGHT += norm_light * vec3(1.0, 0.96, 0.88) * spec * 0.10;
 }

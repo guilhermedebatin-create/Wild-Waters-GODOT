@@ -29,6 +29,7 @@ uniform vec4 shadow_tint : source_color = vec4(0.32, 0.30, 0.56, 1.0);
 uniform vec4 rim_color : source_color = vec4(1.0, 0.94, 0.84, 1.0);
 uniform float shade_threshold : hint_range(-0.5, 0.6) = 0.08;
 uniform float highlight_threshold : hint_range(0.1, 0.95) = 0.62;
+uniform float highlight_strength : hint_range(0.0, 0.3) = 0.10;
 uniform float shade_softness : hint_range(0.01, 0.35) = 0.11;
 uniform float shadow_saturation : hint_range(0.0, 1.0) = 0.60;
 uniform float hatch_strength : hint_range(0.0, 1.0) = 0.08;
@@ -180,7 +181,7 @@ void light() {
 	float band1 = smoothstep(shade_threshold - shade_softness, shade_threshold + shade_softness, ndl);
 	float band2 = smoothstep(highlight_threshold - shade_softness, highlight_threshold + shade_softness, ndl);
 
-	vec3 albedo_lit = ALBEDO * (1.0 + band2 * 0.10);
+	vec3 albedo_lit = ALBEDO * (1.0 + band2 * highlight_strength);
 	vec3 cool_shadow = mix(ALBEDO * shadow_tint.rgb, shadow_tint.rgb * dot(ALBEDO, vec3(0.32, 0.48, 0.20)), shadow_saturation * 0.50);
 
 	// Soft pigment pooling right along the shadow terminator edge

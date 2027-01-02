@@ -1,0 +1,9 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/CanyonSlice.tscn" id="main"]
+[ext_resource type="Script" path="res://tools/testar_pesca.gd" id="test"]
+[ext_resource type="Resource" path="res://data/pesca/peixes/dorado.tres" id="fish"]
+
+[node name="TestarPesca" instance=ExtResource("main")]
+script = ExtResource("test")
+peixe = ExtResource("fish")

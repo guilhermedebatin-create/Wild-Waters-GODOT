@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="FishFightProfile" format=3]
+
+[ext_resource type="Script" path="res://scripts/fishing/fish_fight_profile.gd" id="1"]
+
+[resource]
+resource_name = "Bagre-Cobre de Canal"
+script = ExtResource("1")
+especie = &"catfish"
+estilo = 3
+velocidade = 1.62
+impulso = 2.8
+duracao_impulso = 0.65
+intervalo = 1.95
+chance_investida = 0.11
+altura_salto = 0.0
+intervalo_salto = 3.0
+profundidade = 0.68
+forca = 1.22
+resistencia = 1.23
+descanso = 1.55
+chance_fuga_final = 0.3

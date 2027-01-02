@@ -3,6 +3,14 @@ class_name BoatController
 
 const Layout := preload("res://scripts/world_layout.gd")
 
+const HULL_SECTIONS := [
+	{ "z": -2.05, "w": 0.06, "bw": 0.02, "keel": 0.05, "gun": 0.62 },
+	{ "z": -1.32, "w": 0.60, "bw": 0.34, "keel": -0.15, "gun": 0.50 },
+	{ "z": -0.25, "w": 0.94, "bw": 0.64, "keel": -0.22, "gun": 0.44 },
+	{ "z":  0.95, "w": 0.96, "bw": 0.66, "keel": -0.22, "gun": 0.44 },
+	{ "z":  1.82, "w": 0.74, "bw": 0.50, "keel": -0.13, "gun": 0.48 },
+]
+
 var boat_node: Node3D
 var seat_marker: Marker3D
 var pos: Vector3 = Vector3(-1.35, 0.15, 5.15)
@@ -270,6 +278,73 @@ func _build_turbo_kit() -> void:
 			_rotor_l = rotor
 		else:
 			_rotor_r = rotor
+
+## Mesmo perfil do casco usado pela malha e pela máscara da água.
+func _rim_width(z: float) -> float:
+	for i in range(1, HULL_SECTIONS.size()):
+		var a: Dictionary = HULL_SECTIONS[i - 1]
+		var b: Dictionary = HULL_SECTIONS[i]
+		if z >= a.z and z <= b.z:
+			return lerpf(a.w, b.w, inverse_lerp(a.z, b.z, z)) + 0.08
+	return 0.0
+
+func _line_height(p: Vector3) -> float:
+	var x := absf(p.x)
+	if is_turbo_mode:
+		if x < 0.46 and absf(p.z - 1.05) < 0.44: return 1.23
+		if x < 1.32 and x > 0.67 and absf(p.z - 0.74) < 0.84: return 0.86
+	if x < 0.14 and absf(p.z + 1.85) < 0.19: return 1.21
+	if x < _rim_width(p.z): return 0.60 + 0.14 * smoothstep(1.25, 2.05, absf(p.z))
+	return -INF
+
+## A linha pode apoiar na borda, mas não muda a posição do peixe.
+func clear_line(start: Vector3, span: PackedVector3Array) -> void:
+	var center := boat_node.global_position
+	var nearest := Geometry3D.get_closest_point_to_segment(center, start, span[-1])
+	if center.distance_squared_to(nearest) > 10.0: return
+	var inverse := boat_node.global_transform.affine_inverse()
+	var tip := inverse * start
+	var hook := inverse * span[-1]
+	var end := span.size() - 1
+	# Se o peixe mergulha sob o casco, passe pela lateral antes de voltar à boca.
+	var edge := _rim_width(hook.z)
+	if is_turbo_mode and absf(hook.z - 0.74) < 0.84: edge = 1.34
+	if hook.y < 0.0 and absf(hook.x) < edge:
+		var side := signf(hook.x) if absf(hook.x) > 0.04 else signf(tip.x + 0.001)
+		var contact := Vector3(side * (edge + 0.10), 0.06, hook.z)
+		if absf(hook.z) > 1.35 and absf(hook.x) < 0.45:
+			contact = Vector3(hook.x, 0.06, signf(hook.z) * 2.17)
+		var t := clampf((tip.y - contact.y) / maxf(0.1, tip.y - hook.y), 0.42, 0.82)
+		end = roundi(t * end)
+		var offset := boat_node.to_global(contact) - span[end]
+		for i in range(end + 1):
+			span[i] += offset * smoothstep(-1.0, end, i)
+		var below := Vector3(contact.x, minf(hook.y, -0.24), contact.z)
+		for i in range(end + 1, span.size() - 1):
+			var u := inverse_lerp(end, span.size() - 1, i)
+			span[i] = boat_node.to_global(contact.lerp(below, u).lerp(below.lerp(hook, u), u))
+	# Envoltória superior dos apoios. A linha não desce entre duas bordas.
+	var anchors: Array[Vector2] = [Vector2(-1, tip.y)]
+	for i in range(end + 1):
+		var point := inverse * span[i]
+		var height := point.y if i == end else _line_height(point)
+		if i < end and height <= point.y: continue
+		var next := Vector2(i, height)
+		while anchors.size() >= 2 and (anchors[-1] - anchors[-2]).cross(next - anchors[-1]) >= 0.0:
+			anchors.pop_back()
+		anchors.append(next)
+	if anchors.size() <= 2: return
+	for j in range(1, anchors.size()):
+		var a := anchors[j - 1]
+		var b := anchors[j]
+		for i in range(int(a.x) + 1, int(b.x)):
+			var point := inverse * span[i]
+			point.y = maxf(point.y, lerpf(a.y, b.y, inverse_lerp(a.x, b.x, i)))
+			span[i] = boat_node.to_global(point)
+		if j < anchors.size() - 1:
+			var point := inverse * span[int(b.x)]
+			point.y = b.y
+			span[int(b.x)] = boat_node.to_global(point)
 
 func get_seat_world_position() -> Vector3:
 	if seat_marker != null:

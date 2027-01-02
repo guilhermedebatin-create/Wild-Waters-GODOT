@@ -29,8 +29,11 @@ func _run() -> void:
 	fishing._start_battle()
 	await process_frame
 	scene._refresh_hud()
-	check(scene._tension_panel.visible, "Battle must show the left tension panel")
-	check(scene._tension_panel.anchor_left == 0.0, "Tension panel must be left anchored")
+	check(scene._fight_hud.visible, "Battle must show the left tension panel")
+	check(scene._fight_hud.panel.anchor_left == 0.0, "Tension panel must be left anchored")
+	check(fishing.combate == scene.combate, "Scene settings must drive the fight")
+	check(absf(scene._fight_hud._energy_bar.value - fishing.stamina * 100.) < 1., "Energy gauge follows the fish")
+	check(is_equal_approx(scene._fight_hud._ideal_zone.anchor_left, fishing.combate.ideal_min / 100.), "HUD and physics use the same range")
 	check(scene._battle_cam_dist > 0.0, "Battle camera must have a valid distance")
 	var species: Dictionary = fishing.hooked_species
 	fishing.cancel_fishing()

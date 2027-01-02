@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="FishFightProfile" format=3]
+
+[ext_resource type="Script" path="res://scripts/fishing/fish_fight_profile.gd" id="1"]
+
+[resource]
+resource_name = "Lúcio Guardião de Meria"
+script = ExtResource("1")
+especie = &"leviathan"
+estilo = 7
+velocidade = 2.6
+impulso = 3.85
+duracao_impulso = 0.41
+intervalo = 1.25
+chance_investida = 0.24
+altura_salto = 1.35
+intervalo_salto = 2.35
+profundidade = 0.4
+forca = 1.38
+resistencia = 1.44
+descanso = 1.52
+chance_fuga_final = 1.0

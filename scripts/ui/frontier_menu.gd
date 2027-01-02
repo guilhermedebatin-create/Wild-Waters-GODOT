@@ -266,6 +266,8 @@ func _build_inventory() -> void:
 			_details.add_child(_label(str(item.get("desc", "")), 17, Style.IVORY, true))
 			if category == "rods":
 				_details.add_child(_label("Alcance %.1f m   ·   Slots %d" % [float(item.get("max_dist", 0)), int(item.get("artifact_slots", 0))], 16, Style.JADE, true))
+				if id == "bamboo":
+					_details.add_child(_label("Stylized Old Fishing Rod Low Poly · alexi.smnd · CC BY 4.0\nModelo adaptado para Wild Waters", 14, Style.IVORY, true))
 			if category == "lures":
 				_details.add_child(_label("Profundidade  ·  " + str(item.get("trait_badge", item.get("zone", ""))), 16, Style.JADE, true))
 			if category == "supplies":

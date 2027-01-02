@@ -2,14 +2,14 @@ extends RefCounted
 ## Shared motion parameters. Profiles describe how a fish fights and swims.
 
 static func fight_profile(species: Dictionary, behavior: String) -> Dictionary:
-	var p := {"speed": 1.0, "turn": 3.8, "sway": 0.20, "depth": 0.15, "tempo": 1.0, "jump": 1.0}
+	var p := {"speed": 1.0, "turn": 3.8, "sway": 0.20, "depth": 0.15, "tempo": 1.0}
 	match behavior:
 		"AGGRESSIVE":
-			p = {"speed": 1.30, "turn": 4.8, "sway": 0.27, "depth": 0.12, "tempo": 1.25, "jump": 1.20}
+			p = {"speed": 1.30, "turn": 4.8, "sway": 0.27, "depth": 0.12, "tempo": 1.25}
 		"CAUTIOUS":
-			p = {"speed": 0.82, "turn": 2.8, "sway": 0.10, "depth": 0.42, "tempo": 0.78, "jump": 0.65}
+			p = {"speed": 0.82, "turn": 2.8, "sway": 0.10, "depth": 0.42, "tempo": 0.78}
 		"APEX":
-			p = {"speed": 1.12, "turn": 3.1, "sway": 0.16, "depth": 0.50, "tempo": 0.90, "jump": 1.10}
+			p = {"speed": 1.12, "turn": 3.1, "sway": 0.16, "depth": 0.50, "tempo": 0.90}
 	match str(species.get("body_shape", "")):
 		"eel":
 			p.sway *= 1.55
@@ -25,12 +25,10 @@ static func fight_profile(species: Dictionary, behavior: String) -> Dictionary:
 	match str(species.get("id", "")):
 		"trout", "dorado", "riscafio":
 			p["label"] = "Saltador"
-			p.jump *= 1.35
 			p.turn *= 1.12
 		"catfish", "cascudo_campanario", "sand_trout":
 			p["label"] = "Mergulhador"
 			p.depth *= 1.55
-			p.jump *= 0.55
 		"rune_eel":
 			p["label"] = "Serpenteante"
 			p.sway *= 1.3
@@ -43,24 +41,9 @@ static func fight_profile(species: Dictionary, behavior: String) -> Dictionary:
 			p["label"] = "Planador"
 			p.turn *= 0.8
 			p.depth *= 1.2
-	# A duração da arrancada e a recuperação variam entre indivíduos do catálogo.
+	# A velocidade, os saltos e a resistência da batalha ficam no FishFightProfile.
 	var signature := float(absi(str(species.get("id","")).hash() % 101)) / 100.
-	p["burst_time"] = lerpf(.29,.57,signature)
-	p["burst"] = clampf(float(species.get("speed",1.))*.30,.20,.64)
 	p["sound"] = lerpf(.93,1.07,signature)
-	match str(species.get("id","")):
-		"lambari","riscafio":
-			p.label = "Dardejante"
-			p.burst_time = .23
-			p.burst = .58
-		"bass","lucio_vidralume","dorado":
-			p.burst = .78
-		"raia_veu_cinzento","ether_manta":
-			p.burst_time = .82
-			p.burst = .20
-		"catfish","cascudo_campanario","sand_trout":
-			p.burst_time = .70
-			p.burst = .17
 	return p
 
 # Desliza pelo contorno sem teletransportar um peixe que já esteja dentro do raio.

@@ -31,7 +31,7 @@ static func build(parent: Node3D, height: Callable, make_mat: Callable, tex_terr
 				col = col.lerp(Color(0.50, 0.36, 0.24), wet_k)
 
 			var sand := smoothstep(-0.08, 0.25, y) * (1.0 - smoothstep(0.78, 1.36, y))
-			col = col.lerp(Color("e9c48a"), sand)
+			col = col.lerp(Color("d8b57f"), sand)
 			st.set_color(col)
 			st.set_uv(Vector2(ux * 14.0, vz * 14.0))
 			var road := WorldLayout.road_distance(Vector2(x, z)) if x > 3.0 and x < 60.0 and absf(z) < 25.0 else 10.0
@@ -57,6 +57,8 @@ static func build(parent: Node3D, height: Callable, make_mat: Callable, tex_terr
 	mi.name = "FilgaiaTerrain"
 	mi.mesh = st.commit()
 	var terrain_mat: ShaderMaterial = make_mat.call(Color(1.03, 1.01, 0.99), Color(0.36, 0.29, 0.52), 0.14)
+	terrain_mat.set_shader_parameter("highlight_strength", 0.04)
+	terrain_mat.set_shader_parameter("shade_softness", 0.18)
 	if tex_terrain != null:
 		terrain_mat.set_shader_parameter("albedo_tex", tex_terrain)
 		terrain_mat.set_shader_parameter("use_texture", true)

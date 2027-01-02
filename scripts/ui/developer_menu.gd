@@ -6,11 +6,15 @@ const FilgaiaUI := preload("res://scripts/ui/filgaia_ui.gd")
 const GROUPS := {
 	"Mundo": [
 		{"key": "phase", "label": "Hora do dia", "type": "option", "items": ["Amanhecer", "Dia dourado", "Entardecer", "Noite"]},
-		{"key": "weather", "label": "Clima", "type": "option", "items": ["Céu limpo", "Chuva", "Chuva de éter"]},
 		{"key": "fog", "label": "Densidade da névoa", "min": 0.0, "max": 0.02, "step": 0.0001},
 		{"key": "sun", "label": "Energia da luz", "min": 0.0, "max": 3.0, "step": 0.01},
 		{"key": "exposure", "label": "Exposição", "min": 0.2, "max": 2.0, "step": 0.01},
 		{"key": "time_scale", "label": "Velocidade do jogo", "min": 0.25, "max": 2.0, "step": 0.05},
+	],
+	"Clima": [
+		{"key": "weather", "label": "Efeito climático", "type": "option", "items": ["Céu limpo", "Chuva", "Vento", "Chuva de éter"]},
+		{"key": "weather_auto", "label": "Alternância automática", "type": "toggle"},
+		{"key": "wind_strength", "label": "Intensidade do vento", "min": 0.0, "max": 1.0, "step": 0.01},
 	],
 	"Visual": [
 		{"key": "outline", "label": "Contornos", "type": "toggle"},
@@ -91,6 +95,10 @@ func _process(delta: float) -> void:
 	if _stats_timer <= 0.0:
 		_stats_timer = 0.25
 		_stats.text = str(game.call("_dev_status"))
+		# A seleção acompanha a alternância automática com o jogo em execução.
+		var climate := _controls.get("weather") as OptionButton
+		if climate != null:
+			climate.select(int(game.call("_dev_get_setting", "weather")))
 
 func _set_open(value: bool) -> void:
 	if _open == value:
@@ -197,7 +205,10 @@ func _add_control(parent: VBoxContainer, spec: Dictionary) -> void:
 	if kind == "toggle":
 		var toggle := CheckButton.new()
 		toggle.text = spec["label"]
-		toggle.toggled.connect(func(on: bool): game.call("_dev_set_setting", key, on))
+		toggle.toggled.connect(func(on: bool):
+			game.call("_dev_set_setting", key, on)
+			if key == "weather_auto": _sync_controls()
+		)
 		parent.add_child(toggle)
 		_controls[key] = toggle
 		return

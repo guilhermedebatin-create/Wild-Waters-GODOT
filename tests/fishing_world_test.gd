@@ -2,7 +2,7 @@ extends SceneTree
 
 const Fishing := preload("res://scripts/fishing_system.gd")
 const Ecology := preload("res://scripts/fishing_ecology.gd")
-const Rod := preload("res://scripts/flexible_rod.gd")
+const Rod := preload("res://scenes/rods/vara_artesanal.tscn")
 const Toon := preload("res://shaders/wa_toon.gdshader")
 var failures := 0
 
@@ -15,14 +15,16 @@ func check(ok: bool, message: String) -> void:
 		push_error(message)
 
 func _run() -> void:
-	var rod := Rod.new()
+	var rod = Rod.instantiate()
 	root.add_child(rod)
-	var rest := rod.tip.position
+	var rest: Vector3 = rod.tip.position
+	rod.set_fishing_state(Vector3(0,-3,-2), 0.9)
 	for i in range(120):
-		rod.update_load(1.0 / 60.0, 0.9)
+		rod.update_rod(1.0 / 60.0)
 	check(rod.tip.position.y < rest.y - 0.4, "Loaded rod bends")
+	rod.set_fishing_state(Vector3.ZERO, 0.0, false, false)
 	for i in range(240):
-		rod.update_load(1.0 / 60.0, 0.0)
+		rod.update_rod(1.0 / 60.0)
 	check(rod.tip.position.distance_to(rest) < 0.01, "Rod returns to rest")
 	rod.free()
 
@@ -54,8 +56,7 @@ func _run() -> void:
 	f.hooked_species = {"type": "LENDÁRIO", "behavior": "APEX"}
 	f._battle_profile = {"tempo": 1.0}
 	f.battle_fish_dir = 0
-	f.battle_side_offset = 0.0
-	f._plan_fish_turn({"calm_chance": 0.0})
+	f._plan_fish_turn()
 	check(f._fight_cue_left > 0.0 and absi(f._planned_fish_dir) == 1, "Fight announces a turn")
 	f.battle_round_idx = 3
 	f.battle_total_rounds = 3

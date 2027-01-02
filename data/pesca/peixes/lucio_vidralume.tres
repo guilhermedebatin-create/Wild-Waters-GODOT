@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="FishFightProfile" format=3]
+
+[ext_resource type="Script" path="res://scripts/fishing/fish_fight_profile.gd" id="1"]
+
+[resource]
+resource_name = "Lúcio de Vidralume"
+script = ExtResource("1")
+especie = &"lucio_vidralume"
+estilo = 1
+velocidade = 2.35
+impulso = 3.4
+duracao_impulso = 0.34
+intervalo = 1.21
+chance_investida = 0.24
+altura_salto = 0.85
+intervalo_salto = 3.0
+profundidade = 0.25
+forca = 1.06
+resistencia = 1.05
+descanso = 1.4
+chance_fuga_final = 0.45

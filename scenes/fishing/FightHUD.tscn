@@ -1,0 +1,102 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/fishing/fight_hud.gd" id="hud"]
+[ext_resource type="PackedScene" path="res://scenes/fishing/FightIndicator.tscn" id="ring"]
+
+[sub_resource type="StyleBoxFlat" id="BarBackground"]
+bg_color = Color(0.06, 0.06, 0.1, 0.92)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_left = 3
+corner_radius_bottom_right = 3
+
+[sub_resource type="StyleBoxFlat" id="LineFill"]
+resource_local_to_scene = true
+bg_color = Color(0.21, 0.88, 0.64, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_left = 3
+corner_radius_bottom_right = 3
+
+[sub_resource type="StyleBoxFlat" id="EnergyFill"]
+bg_color = Color(0.38, 0.72, 0.98, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_left = 3
+corner_radius_bottom_right = 3
+
+[node name="Batalha" type="Control"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("hud")
+
+[node name="Painel" type="PanelContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 20.0
+offset_top = -176.0
+offset_right = 328.0
+offset_bottom = -20.0
+grow_vertical = 0
+mouse_filter = 2
+
+[node name="Barras" type="VBoxContainer" parent="Painel"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="TextoTensao" type="Label" parent="Painel/Barras"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 17
+text = "Tensão  48%     Ideal  35–65%"
+
+[node name="Tensao" type="ProgressBar" parent="Painel/Barras"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(190, 18)
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/background = SubResource("BarBackground")
+theme_override_styles/fill = SubResource("LineFill")
+value = 48.0
+show_percentage = false
+
+[node name="FaixaIdeal" type="ColorRect" parent="Painel/Barras/Tensao"]
+unique_name_in_owner = true
+layout_mode = 1
+anchor_left = 0.35
+anchor_right = 0.65
+offset_bottom = 4.0
+mouse_filter = 2
+color = Color(0.69, 1, 0.85, 0.85)
+
+[node name="TextoEnergia" type="Label" parent="Painel/Barras"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 17
+text = "Energia  72%      5.7 m"
+
+[node name="Energia" type="ProgressBar" parent="Painel/Barras"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(190, 12)
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/background = SubResource("BarBackground")
+theme_override_styles/fill = SubResource("EnergyFill")
+value = 72.0
+show_percentage = false
+
+[node name="Dica" type="Label" parent="Painel/Barras"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.84, 0.53, 1)
+theme_override_font_sizes/font_size = 17
+text = "Acompanhe   W + D"
+
+[node name="Indicador" parent="." instance=ExtResource("ring")]
+unique_name_in_owner = true

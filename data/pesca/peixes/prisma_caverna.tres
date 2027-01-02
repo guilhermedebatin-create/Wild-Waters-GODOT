@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="FishFightProfile" format=3]
+
+[ext_resource type="Script" path="res://scripts/fishing/fish_fight_profile.gd" id="1"]
+
+[resource]
+resource_name = "Prisma de Caverna"
+script = ExtResource("1")
+especie = &"prisma_caverna"
+estilo = 0
+velocidade = 2.1
+impulso = 3.12
+duracao_impulso = 0.27
+intervalo = 1.21
+chance_investida = 0.16
+altura_salto = 0.54
+intervalo_salto = 3.0
+profundidade = 0.3
+forca = 1.1
+resistencia = 1.1
+descanso = 1.45
+chance_fuga_final = 0.42

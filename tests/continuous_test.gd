@@ -46,7 +46,12 @@ func _run() -> void:
 			if f.strike_active: break
 		check(f.strike_active,"Fish must reach the lure")
 		f._scare_attracted_fish("escape")
-		check(f.current_state == Fishing.State.WAITING and f._line_mesh_inst.visible,"Keep lure")
+		var rod = FilgaiaCatalog.ARTESANAL.instantiate()
+		rod.auto_update = false
+		root.add_child(rod)
+		f.present_rod(rod, .02, 0.)
+		check(f.current_state == Fishing.State.WAITING and f._bobber.visible and rod.get_node("DynamicFishingLine").visible, "Keep lure and line")
+		rod.free()
 		for i in range(800):
 			f.update_system(.02,50.+i*.02,Vector3(0,2,4),true,false)
 			if f._attracted_fish_idx >= 0: break
@@ -58,8 +63,11 @@ func _run() -> void:
 		f.battle_is_jumping = true
 		f.battle_air_t = .4
 		f.battle_air_dur = 1.
-		f._step_battle(.02,69.,Vector3(0,2,4),false,1.)
-		check(f._bobber_pos.y < 0., "Surface rush stays submerged")
+		f.corrida.profile = f.corrida.profile.duplicate()
+		f.corrida.profile.altura_salto = .9
+		f.update_system(.02,69.,Vector3(0,2,4),true,false,Vector2.RIGHT)
+		check(ag.pos.y > .35, "Jump must clear the surface")
+		check(f._bobber_pos.distance_to(ag.node.to_global(ag.mouth)) < .001, "Hook must stay attached during jump")
 		var before := f.battle_dist
 		check(f.try_jump_crit() and is_equal_approx(before,f.battle_dist),"No teleport on critical")
 		ag.yaw = -PI/2.

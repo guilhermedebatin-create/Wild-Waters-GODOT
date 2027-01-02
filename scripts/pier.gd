@@ -251,3 +251,34 @@ func _build_pier() -> void:
 		if deck != _lantern_pivot and deck.get_child_count() > 0:
 			preload("res://scripts/world/static_details.gd").merge(deck)
 	preload("res://scripts/world/static_details.gd").merge(vis)
+	_build_tackle(vis)
+func _build_tackle(vis: Node3D) -> void:
+	var gear := Node3D.new()
+	gear.name = "Tackle"
+	gear.position = Vector3(2.55, 0.56, -5.15)
+	vis.add_child(gear)
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.42, 0.26, 0.13)
+	var brass := StandardMaterial3D.new()
+	brass.albedo_color = Color(0.78, 0.57, 0.20)
+	var float_red := StandardMaterial3D.new()
+	float_red.albedo_color = Color(0.85, 0.22, 0.14)
+	_add_box(gear, Vector3(0, 0.18, 0), Vector3(0.72, 0.36, 0.48), wood)
+	_add_box(gear, Vector3(0, 0.37, 0), Vector3(0.62, 0.03, 0.38), brass)
+	var lid := Node3D.new()
+	lid.name = "Lid"
+	lid.position = Vector3(0, 0.39, -0.24)
+	gear.add_child(lid)
+	_add_box(lid, Vector3(0, 0, 0.24), Vector3(0.76, 0.08, 0.52), wood)
+	_add_box(lid, Vector3(0, 0.045, 0.42), Vector3(0.12, 0.02, 0.09), brass)
+	_add_cyl(gear, Vector3(-0.16, 0.38, 0.03), 0.07, 0.07, 0.07, 8, float_red)
+	_add_cyl(gear, Vector3(0.34, 0.83, -0.1), 0.025, 0.035, 1.35, 8, wood, Vector3(0, 0, -18))
+	_add_cyl(gear, Vector3(0.51, 0.43, -0.1), 0.08, 0.08, 0.06, 8, brass, Vector3(90, 0, 0))
+func get_tackle_world_pos() -> Vector3:
+	return to_global(Vector3(2.55, 0.56, -5.15))
+func toggle_tackle() -> bool:
+	var lid := get_node_or_null("PierVisuals/Tackle/Lid") as Node3D
+	if lid == null:
+		return false
+	lid.rotation.x = -1.2 if is_zero_approx(lid.rotation.x) else 0.0
+	return not is_zero_approx(lid.rotation.x)

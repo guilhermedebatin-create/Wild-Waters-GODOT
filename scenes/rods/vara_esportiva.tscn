@@ -1,0 +1,36 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/flexible_rod.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/rods/esportiva.glb" id="2"]
+
+[node name="VaraEsportiva" type="Node3D"]
+script = ExtResource("1")
+default_model = ExtResource("2")
+length_m = 1.9885
+grip_offset = 0.045
+knob_rest = Vector3(-0.041, -0.108, -0.186)
+reel_speed = 12.0
+spring_frequency = 17.0
+damping_ratio = 0.70
+resistance = 1.12
+markers = {
+"name": "Esportiva",
+"length": 1.9885,
+"flex_start": 0.41612,
+"tip": 1.83682,
+"spool": {"position":[0.0002357,-0.07127,-0.2309558],"weights":[["Grip",1]]},
+"guides": [
+    {"position":[0.0000246,-0.0114931,-0.606277],"weights":[["Flex_00",0.3938222],["Flex_01",0.6061778]]},
+    {"position":[0.0000246,-0.0099719,-0.8251708],"weights":[["Flex_02",0.5449246],["Flex_03",0.4550754]]},
+    {"position":[0.0000246,-0.0096131,-1.0421973],"weights":[["Flex_04",0.7117976],["Flex_05",0.2882024]]},
+    {"position":[0.0000246,-0.0097712,-1.2377707],"weights":[["Flex_05",0.0598768],["Flex_06",0.9401232]]},
+    {"position":[0.0000246,-0.0097422,-1.4316934],"weights":[["Flex_07",0.4218976],["Flex_08",0.5781024]]},
+    {"position":[0.0000246,-0.0089617,-1.6048255],"weights":[["Flex_09",0.9595281],["Flex_10",0.0404719]]},
+    {"position":[0.0000238,-0.0075398,-1.7385368],"weights":[["Flex_10",0.830128],["Flex_11",0.169872]]},
+    {"position":[-0.0000142,0.0016761,-1.8374472],"weights":[["Flex_11",1]]}
+],
+"source_license": "CC0 1.0"
+}
+auto_update = true
+stiffness = 1.18
+maximum_bend_degrees = 85.0

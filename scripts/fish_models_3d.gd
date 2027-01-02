@@ -1,6 +1,9 @@
 extends RefCounted
 class_name FishModels3D
 
+const SOBERANO_MODEL := preload("res://assets/models/fish/soberano_sino_afogado.glb")
+const SOBERANO_SHADER := preload("res://shaders/wa_fish_legendary.gdshader")
+
 # Modelos 3D procedurais das 27 espécies de Filgaia (portado de Wild/prototype/fish3d.js)
 # Atlas 512x512 com 8 faixas verticais de textura pintada à mão em aquarela:
 const BAND_SCALES := 0
@@ -1125,6 +1128,8 @@ static func get_species_bundle(sp: Dictionary) -> Dictionary:
 	return _mesh_cache[sid]
 
 static func instantiate_fish_node(sp: Dictionary, fish_shader: Shader, fish_atlas: Texture2D, wc_wash: Texture2D = null) -> Dictionary:
+	if str(sp.get("id", "")) == "soberano_sino_afogado":
+		return _instantiate_soberano(sp)
 	var bundle: Dictionary = get_species_bundle(sp)
 	var sc: float = float(sp.get("scale", 1.0)) * 1.15
 	var root := Node3D.new()
@@ -1169,3 +1174,37 @@ static func instantiate_fish_node(sp: Dictionary, fish_shader: Shader, fish_atla
 		})
 
 	return {"root": root, "mat": mat, "parts": part_nodes, "mouth": bundle["mouth"]}
+
+static func _instantiate_soberano(sp: Dictionary) -> Dictionary:
+	var root := Node3D.new()
+	root.name = "Fish3D_soberano_sino_afogado"
+	root.scale = Vector3.ONE * float(sp.get("scale", 1.0)) * 1.15
+	var model := SOBERANO_MODEL.instantiate() as Node3D
+	# Normaliza o GLB para o comprimento e a orientação dos peixes do jogo.
+	model.scale = Vector3.ONE * 0.61
+	model.position = Vector3(0.0, -0.002, -0.095)
+	root.add_child(model)
+	var meshes := model.find_children("*", "MeshInstance3D", true, false)
+	var mat := ShaderMaterial.new()
+	mat.shader = SOBERANO_SHADER
+	mat.set_shader_parameter("flex_phase", randf() * TAU)
+	if not meshes.is_empty():
+		var mesh := meshes[0] as MeshInstance3D
+		var original := mesh.get_active_material(0) as StandardMaterial3D
+		if original != null:
+			mat.set_shader_parameter("albedo_tex", original.albedo_texture)
+			mat.set_shader_parameter("normal_tex", original.normal_texture)
+			mat.set_shader_parameter("metal_rough_tex", original.roughness_texture)
+			mat.set_shader_parameter("base_color", original.albedo_color)
+			mat.set_shader_parameter("uv_scale", Vector2(original.uv1_scale.x, original.uv1_scale.y))
+			mat.set_shader_parameter("uv_offset", Vector2(original.uv1_offset.x, original.uv1_offset.y))
+			mat.set_shader_parameter("roughness_factor", original.roughness)
+			mat.set_shader_parameter("metallic_factor", original.metallic)
+			mat.set_shader_parameter("normal_depth", original.normal_scale)
+		var bounds := mesh.get_aabb()
+		mat.set_shader_parameter("z_min", bounds.position.z)
+		mat.set_shader_parameter("z_span", maxf(bounds.size.z, 0.001))
+		mesh.material_override = mat
+		# A deformação do shader pode ultrapassar a caixa original.
+		mesh.extra_cull_margin = bounds.size.z * 0.06
+	return {"root": root, "mat": mat, "parts": [], "mouth": Vector3(0.0, -0.012, 0.486)}

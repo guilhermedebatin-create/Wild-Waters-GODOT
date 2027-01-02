@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="FishFightProfile" format=3]
+
+[ext_resource type="Script" path="res://scripts/fishing/fish_fight_profile.gd" id="1"]
+
+[resource]
+resource_name = "Lascazul"
+script = ExtResource("1")
+especie = &"lascazul"
+estilo = 0
+velocidade = 2.22
+impulso = 2.81
+duracao_impulso = 0.28
+intervalo = 1.38
+chance_investida = 0.16
+altura_salto = 0.6
+intervalo_salto = 3.0
+profundidade = 0.18
+forca = 0.85
+resistencia = 0.77
+descanso = 1.6
+chance_fuga_final = 0.2

@@ -86,9 +86,9 @@ func _process(_delta: float) -> void:
 		_lantern_pivot.rotation.z = sin(t * 1.7 + 0.8) * 0.045
 		_lantern_pivot.rotation.x = cos(t * 1.3 + 0.4) * 0.03
 
-func _make_mat(col: Color, tex: Texture2D = null, tri_scale: float = 0.56, lift: float = 0.60) -> ShaderMaterial:
+func _make_mat(col: Color, tex: Texture2D = null, tri_scale: float = 0.50, lift: float = 0.60, custom_shader: Shader = null) -> ShaderMaterial:
 	var mat: ShaderMaterial = ShaderMaterial.new()
-	mat.shader = _toon_shader
+	mat.shader = custom_shader if custom_shader != null else _toon_shader
 	mat.set_shader_parameter("shadow_tint", Color(0.32, 0.30, 0.56, 1.0))
 	mat.set_shader_parameter("hatch_strength", hatch_strength)
 	mat.set_shader_parameter("watercolor_wash_strength", watercolor_wash_strength)
@@ -155,7 +155,7 @@ func _build_shop() -> void:
 	var m_roof: ShaderMaterial = _make_mat(Color(0.70, 0.32, 0.28), _tex_shingles, 0.64, 0.66)
 	var m_brass: ShaderMaterial = _make_mat(Color(0.86, 0.68, 0.30))
 	var m_dark: ShaderMaterial = _make_mat(Color(0.24, 0.16, 0.14))
-	var m_awning: ShaderMaterial = _make_mat(Color(1.0, 0.98, 0.96), _tex_awning, 0.50, 0.92)
+	var m_awning: ShaderMaterial = _make_mat(Color(1.0, 0.98, 0.96), _tex_awning, 0.50, 0.92, preload("res://shaders/wa_cloth.gdshader"))
 
 	# Fundação de alvenaria e arenito integrada ao solo
 	_add_cyl(vis, Vector3(0.0, 0.14, 0.0), 2.38, 2.58, 0.28, 8, m_stone)
@@ -193,7 +193,10 @@ func _build_shop() -> void:
 	_awning_pivot.position = Vector3(0.0, 2.18, 0.58)
 	_awning_pivot.rotation_degrees = Vector3(16.0, 0.0, 0.0)
 	vis.add_child(_awning_pivot)
-	_add_box(_awning_pivot, Vector3(0.0, 0.0, 0.56), Vector3(3.55, 0.07, 1.15), m_awning)
+	var awning_mesh_instance: MeshInstance3D = _add_box(_awning_pivot, Vector3(0.0, 0.0, 0.56), Vector3(3.55, 0.07, 1.15), m_awning)
+	var cloth_mesh: BoxMesh = awning_mesh_instance.mesh as BoxMesh
+	cloth_mesh.subdivide_width = 24
+	cloth_mesh.subdivide_depth = 8
 	for ax in [-1.62, 1.62]:
 		_add_box(vis, Vector3(ax, 1.84, 1.12), Vector3(0.09, 0.09, 1.12), m_beam, Vector3(16.0, 0.0, 0.0))
 

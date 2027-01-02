@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="FishFightProfile" format=3]
+
+[ext_resource type="Script" path="res://scripts/fishing/fish_fight_profile.gd" id="1"]
+
+[resource]
+resource_name = "Soberano do Sino Afogado"
+script = ExtResource("1")
+especie = &"soberano_sino_afogado"
+estilo = 7
+velocidade = 2.2
+impulso = 3.6
+duracao_impulso = 0.52
+intervalo = 1.48
+chance_investida = 0.19
+altura_salto = 1.25
+intervalo_salto = 3.3
+profundidade = 0.58
+forca = 1.55
+resistencia = 1.64
+descanso = 1.62
+chance_fuga_final = 1.0

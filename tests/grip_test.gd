@@ -20,7 +20,42 @@ func _make_player() -> PlayerController:
 	player.position = player.pos
 	return player
 
+func _check_rod_transition(prefab: PackedScene) -> void:
+	var p := _make_player()
+	p.is_on_boat = true
+	p.equip_rod(prefab)
+	var profile := p.pose_profile.duplicate()
+	profile.sacar_guardar_segundos = 0.36
+	p.pose_profile = profile
+	p._model.pose_profile = profile
+	p.request_rod_toggle()
+	for i in range(40):
+		p.update_on_boat(1.0 / 60.0, Vector3.ZERO, 0.0)
+	var previous := p.rod_pivot.global_position
+	var saw_partial := false
+	for i in range(23):
+		p.update_on_boat(1.0 / 60.0, Vector3.ZERO, 0.0)
+		p._model._anim.advance(1.0 / 60.0)
+		p._model._process(1.0 / 60.0)
+		var weight := p._model.rod_grip_weight()
+		if weight > 0.05 and weight < 0.95:
+			saw_partial = true
+		_check(p.rod_pivot.global_position.distance_to(previous) < 0.35, "rod jumps while drawing")
+		previous = p.rod_pivot.global_position
+	_check(saw_partial and p.can_cast_from_boat(), "configurable draw reaches fishing pose")
+	p.request_rod_toggle()
+	for i in range(23):
+		p.update_on_boat(1.0 / 60.0, Vector3.ZERO, 0.0)
+		p._model._anim.advance(1.0 / 60.0)
+		p._model._process(1.0 / 60.0)
+		_check(p.rod_pivot.global_position.distance_to(previous) < 0.35, "rod jumps while stowing")
+		previous = p.rod_pivot.global_position
+	_check(not p.is_fishing_equipped, "configurable stow returns rod")
+	p.free()
+
 func _run() -> void:
+	for prefab in [FilgaiaCatalog.ARTESANAL, FilgaiaCatalog.ESPORTIVA]:
+		_check_rod_transition(prefab)
 	var p := _make_player()
 	p.is_on_boat = true
 	p.request_rod_toggle()
@@ -30,17 +65,24 @@ func _run() -> void:
 	p.set_fishing_state(FishingSystem.State.BATTLE)
 	p.set_fishing_load(.82)
 	p.is_reeling_anim = true
-	for i in range(60):
-		p.rod_tilt = 1. if i < 30 else -1.
-		p.update_on_boat(1./60.,Vector3.ZERO,0.)
-		p._model._anim.advance(1./60.)
-		p._model._process(1./60.)
-		var rod = p._flexible_rod
-		var skeleton = p._model._skeleton
-		var hand: Transform3D = skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone("LeftHand"))
-		var palm := hand.origin + hand.basis.orthonormalized() * Vector3(0.,.078,.024) * p._model.model_scale
-		if i > 12: _check(palm.distance_to(rod._knob.global_position)<.015, "palm alignment")
-		_check(rod.support_point(1.,p._reel_phase).distance_to(rod._knob.global_position)<.001, "handle")
+	for prefab in [FilgaiaCatalog.ARTESANAL, FilgaiaCatalog.ESPORTIVA]:
+		p.equip_rod(prefab)
+		for i in range(60):
+			p.rod_tilt = 1. if i < 30 else -1.
+			p.update_on_boat(1./60.,Vector3.ZERO,0.)
+			p._model._anim.advance(1./60.)
+			p._model._process(1./60.)
+			var rod := p._flexible_rod
+			var skeleton := p._model._skeleton
+			var hand: Transform3D = skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone("LeftHand"))
+			var palm := hand.origin + hand.basis.orthonormalized() * Vector3(0.,.078,.024) * p._model.model_scale
+			if i > 12: _check(palm.distance_to(rod.support_point()) < .015, "palm alignment")
+			var crank := rod.skeleton.find_bone("Crank")
+			var point := rod.skeleton.get_bone_global_rest(crank).affine_inverse() * rod.knob_rest
+			var knob := rod.skeleton.to_global(rod.skeleton.get_bone_global_pose(crank) * point)
+			_check(rod.support_point().distance_to(knob) < .001, "handle follows skinned crank")
+			var right := skeleton.get_bone_global_pose(skeleton.find_bone("RightHand"))
+			_check(skeleton.to_global(right * p._model.RIGHT_GRIP).distance_to(p.rod_pivot.global_position) < .001, "right palm")
 	_check(p.rod_pivot.rotation.x < -.3, "loaded rod")
 	p.request_rod_toggle()
 	for i in range(48):

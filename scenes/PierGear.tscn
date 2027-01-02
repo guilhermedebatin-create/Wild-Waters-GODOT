@@ -1,7 +1,7 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://t6ov4ued82no"]
 
-[ext_resource type="Script" path="res://scripts/oasis_details.gd" id="1"]
+[ext_resource type="Script" uid="uid://cri78qf5qlun1" path="res://scripts/oasis_details.gd" id="1"]
 
-[node name="PierGear" type="Node3D"]
+[node name="PierGear" type="Node3D" unique_id=757937567]
 script = ExtResource("1")
 kind = 2

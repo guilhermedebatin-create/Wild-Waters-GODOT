@@ -1,0 +1,7 @@
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+artesanal bones=14 guides=3 rest_tip=(0.001852, -0.006371, -1.707828) bent_tip=(0.001852, -0.458196, -1.549578) reel_angle=5.15044403076172
+  lateral_tip=(0.447013, -0.117661, -1.547733) line_endpoint=(-0.0, -2.0, -2.6)
+esportiva bones=14 guides=8 rest_tip=(-0.000014, 0.001676, -1.837447) bent_tip=(-0.000014, -0.572613, -1.636966) reel_angle=5.15044403076172
+  lateral_tip=(0.563312, -0.139155, -1.63013) line_endpoint=(-0.0, -2.0, -2.6)
+RESULTADO:APROVADO

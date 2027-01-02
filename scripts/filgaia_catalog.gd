@@ -1,6 +1,9 @@
 extends RefCounted
 class_name FilgaiaCatalog
 
+const ARTESANAL := preload("res://scenes/rods/vara_artesanal.tscn")
+const ESPORTIVA := preload("res://scenes/rods/vara_esportiva.tscn")
+
 # Catálogo oficial de Wild Waters • Filgaia (portado de prototype/data.js)
 # Contém 27 espécies, 4 varas, 7 iscas, artefato Bobina Voltaica e 4 técnicas.
 
@@ -8,8 +11,9 @@ static func get_rods() -> Array[Dictionary]:
 	return [
 		{
 			"id": "bamboo",
-			"name": "Vara de Bambu",
-			"short": "Bambu",
+			"name": "Vara Artesanal",
+			"short": "Artesanal",
+			"prefab": ARTESANAL,
 			"price": 0,
 			"artifact_slots": 0,
 			"max_dist": 8.0,
@@ -17,11 +21,12 @@ static func get_rods() -> Array[Dictionary]:
 			"reel_mult": 1.0,
 			"tol": 0.14,
 			"tint": Color(0.92, 0.76, 0.42),
-			"desc": "Leve para começar na margem do píer (Alcance 8m)."
+			"desc": "Madeira flexível para pescar perto do píer."
 		},
 		{
 			"id": "filgaia",
-			"name": "Vara Flexível Filgaia",
+			"name": "Vara Esportiva Filgaia",
+			"prefab": ESPORTIVA,
 			"short": "Filgaia",
 			"price": 240,
 			"artifact_slots": 1,
@@ -30,10 +35,11 @@ static func get_rods() -> Array[Dictionary]:
 			"reel_mult": 1.15,
 			"tol": 0.15,
 			"tint": Color(0.45, 0.78, 0.95),
-			"desc": "Alcance 11.5m pelo canal e 1 slot para Artefato (Bobina Voltaica)."
+			"desc": "Haste mais firme, recolhimento 15% mais rápido e espaço para a Bobina Voltaica."
 		},
 		{
 			"id": "steam",
+			"prefab": ESPORTIVA,
 			"name": "Vara Reforçada a Vapor",
 			"short": "Vapor",
 			"price": 650,
@@ -47,6 +53,7 @@ static func get_rods() -> Array[Dictionary]:
 		},
 		{
 			"id": "rune",
+			"prefab": ESPORTIVA,
 			"name": "Vara Ancestral das Runas",
 			"short": "Runas",
 			"price": 1650,

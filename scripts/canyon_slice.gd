@@ -51,6 +51,19 @@ const CampfireScene := preload("res://scenes/props/Campfire.tscn")
 const PathLanternScript := preload("res://scripts/path_lantern.gd")
 const PathLanternScene := preload("res://scenes/props/PathLantern.tscn")
 
+const FightConfig := preload("res://scripts/fishing/fight_settings.gd")
+const PoseProfile := preload("res://scripts/fishing/fishing_pose_profile.gd")
+const FightInput := preload("res://scripts/fishing/fight_controls.gd")
+const FightHUD := preload("res://scenes/fishing/FightHUD.tscn")
+var _fight_input := FightInput.new()
+var _fight_hud: Control
+
+@export_group("Pesca • batalha")
+## Edite o recurso para ajustar controles, movimento, tensão, energia, interface e espécies.
+@export var combate: FightConfig = preload("res://data/pesca/batalha.tres")
+@export_group("Pesca • animação")
+## Ajusta as poses do pescador no jogo e na cena TestarPesca sem editar os scripts.
+@export var animacao_pesca: PoseProfile = preload("res://data/animacao/pesca_padrao.tres")
 @export_group("Pesca • ritmo")
 @export_range(0.10, 0.35, 0.01) var fishing_windup_seconds := 0.15
 @export_range(0.5, 1.5, 0.05) var fishing_wait_scale := 0.80
@@ -149,6 +162,8 @@ var _light_start := []
 var _fade := 1.
 var _phase_idx := 1 # 0 = Amanhecer, 1 = Dia Dourado, 2 = Entardecer WA3, 3 = Noite na Fronteira
 var _weather_idx := 0 # 0 = Sol, 1 = Chuva, 2 = Chuva de Éter
+@onready var _weather_controller: Node = get_node_or_null("WeatherController")
+const CLIMATE_NAMES := ["Céu limpo", "Chuva", "Vento", "Chuva de éter"]
 var _outline_enabled := true
 var _ps1_mode := false
 var _cloud_ring: Node3D
@@ -208,10 +223,6 @@ var _sinc_fill_sb: StyleBoxFlat
 var _sinc_timer_bar: ProgressBar
 var _sinc_sub_label: Label
 var _sinc_last_sig: String = ""
-var _tension_bar: ProgressBar
-var _tension_fill_sb: StyleBoxFlat
-var _tension_panel: PanelContainer
-var _tension_label: Label
 var _catch_panel: PanelContainer
 var _catch_panel_sb: StyleBoxFlat
 var _catch_banner_label: Label
@@ -618,13 +629,7 @@ func _build_starter_boat() -> void:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 	# Seções transversais ao longo do eixo Z (-Z = proa, +Z = popa), ~35% maior
-	var sections := [
-		{ "z": -2.05, "w": 0.06, "bw": 0.02, "keel": 0.05, "gun": 0.62 },
-		{ "z": -1.32, "w": 0.60, "bw": 0.34, "keel": -0.15, "gun": 0.50 },
-		{ "z": -0.25, "w": 0.94, "bw": 0.64, "keel": -0.22, "gun": 0.44 },
-		{ "z":  0.95, "w": 0.96, "bw": 0.66, "keel": -0.22, "gun": 0.44 },
-		{ "z":  1.82, "w": 0.74, "bw": 0.50, "keel": -0.13, "gun": 0.48 },
-	]
+	var sections := BoatCtrlScript.HULL_SECTIONS
 	var profile := PackedVector4Array()
 	var rims := PackedFloat32Array()
 	for section in sections:
@@ -949,8 +954,10 @@ func _setup_gameplay_systems() -> void:
 
 	_player = PlayerCtrlScript.new() as PlayerController
 	_player.name = "PlayableAngler"
+	_player.pose_profile = animacao_pesca
 	add_child(_player)
 	_player.setup(terrain_cb, _toon_shader)
+	_player._model.pose_updated.connect(_sync_landing_net)
 	_player.set_pier_node(_pier)
 	var start_world: Vector3 = _pier.to_global(Vector3(5.6, 0.0, 0.0)) if _pier != null else Vector3(5.6, 0.0, 3.5)
 	_player.pos = Vector3(start_world.x, _terrain_height(start_world.x, start_world.z), start_world.z)
@@ -1029,9 +1036,10 @@ func _setup_gameplay_systems() -> void:
 	_boat_ctrl.set_pier_node(_pier)
 
 	_fishing = FishingSysScript.new() as FishingSystem
-	_fishing.animated_tip = _player.rod_tip
-	_fishing.process_priority = 110
 	_fishing.name = "FishingSystem"
+	if combate == null: combate = preload("res://data/pesca/batalha.tres")
+	_fishing.combate = combate
+	_fishing.battle_camera = _cam
 	_fishing.fishing_obstacles = water_obstacles
 	_fishing.windup_seconds = fishing_windup_seconds
 	_fishing.wait_scale = fishing_wait_scale
@@ -1053,6 +1061,8 @@ func _setup_gameplay_systems() -> void:
 		_load_audio_opt("fish_bucket_2.ogg"),
 		_load_audio_opt("ark_gear_1.ogg")
 	)
+	_fishing.clear_line = _boat_ctrl.clear_line
+	_player.bind_fishing(_fishing, _make_toon_mat(Color.WHITE))
 	_fishing.fish_caught.connect(_on_fish_caught)
 	_fishing.state_changed.connect(_on_fishing_state_changed)
 	_fishing.rod_impulse.connect(_player.apply_rod_impulse)
@@ -1399,7 +1409,7 @@ func _on_rank_up(new_lv: int, rank_name: String, bonus_coins: int) -> void:
 	var coin_txt: String = " (+%d Gella)" % bonus_coins if bonus_coins > 0 else ""
 	_toast_text = "NOVA PATENTE Nv.%d: %s!%s" % [new_lv, rank_name, coin_txt]
 	if new_lv == 2:
-		_toast_text += "  •  Alívio preciso: acompanhe a virada com A ou D."
+		_toast_text += "  •  Alívio preciso • acompanhe a seta da vara."
 	elif new_lv == 3:
 		_toast_text += "  •  Recolhida rápida: recolha assim que o peixe parar."
 	_toast_timer = 4.4
@@ -1512,7 +1522,7 @@ func _restore_positions(data: Dictionary) -> void:
 		return
 	if bool(p.get("on_boat", false)) and boat_valid:
 		_player.is_on_boat = true
-		_player.update_on_boat(0.016, _boat_ctrl.get_seat_world_position(), _boat_ctrl.yaw + PI)
+		_player.update_on_boat(0.016, _boat_ctrl.get_seat_world_position(), _boat_ctrl.yaw + PI, _boat_ctrl.is_turbo_mode)
 	elif _player._can_stand_at(x, z):
 		_player.pos = Vector3(x, _player._surface_height_at(x, z), z)
 		_player.yaw = heading
@@ -1850,36 +1860,8 @@ func _setup_hud() -> void:
 	sinc_vb.add_child(_sinc_sub_label)
 	_sinc_sub_label.hide()
 
-	# 3) HUD da Batalha Direcional + Distância + Tensão + Bobina Voltaica
-	_tension_bar = ProgressBar.new()
-	_tension_bar.min_value = 0.0
-	_tension_bar.max_value = 100.0
-	_tension_bar.show_percentage = false
-	_tension_bar.custom_minimum_size = Vector2(190, 18)
-	var t_bg_sb := StyleBoxFlat.new()
-	t_bg_sb.bg_color = Color(0.06, 0.06, 0.10, 0.92)
-	t_bg_sb.set_corner_radius_all(3)
-	_tension_bar.add_theme_stylebox_override("background", t_bg_sb)
-	_tension_fill_sb = StyleBoxFlat.new()
-	_tension_fill_sb.bg_color = Color(0.20, 0.84, 0.52)
-	_tension_fill_sb.set_corner_radius_all(3)
-	_tension_bar.add_theme_stylebox_override("fill", _tension_fill_sb)
-	_tension_panel = PanelContainer.new()
-	_tension_panel.anchor_top = 1.0
-	_tension_panel.anchor_bottom = 1.0
-	_tension_panel.offset_left = 20
-	_tension_panel.offset_right = 250
-	_tension_panel.offset_top = -112
-	_tension_panel.offset_bottom = -20
-	_tension_panel.add_theme_stylebox_override("panel", _make_hud_box(Color(0.10, 0.09, 0.16, 0.94), Color(0.30, 0.92, 0.86, 0.95)))
-	_tension_panel.visible = false
-	ui_root.add_child(_tension_panel)
-	var tension_box := VBoxContainer.new()
-	_tension_panel.add_child(tension_box)
-	_tension_label = Label.new()
-	_tension_label.add_theme_font_size_override("font_size", 15)
-	tension_box.add_child(_tension_label)
-	tension_box.add_child(_tension_bar)
+	_fight_hud = FightHUD.instantiate()
+	ui_root.add_child(_fight_hud)
 
 	_modal_shade = ColorRect.new()
 	_modal_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -2122,9 +2104,9 @@ func _open_controls_help() -> void:
 	if _shop_modal_open or _info_modal_open or _catch_modal_open:
 		return
 	_open_info_modal("CONTROLES • FILGAIA",
-		"W A S D   Mover / navegar\nShift   Correr\nE   Interagir\nQ / F   Equipar ou guardar a vara\n" +
+		"W A S D   Mover / navegar\nShift   Correr\nE   Interagir\nQ / F   Equipar vara / cancelar pesca\n" +
 		"Espaço / clique esquerdo   Arremessar e recolher\nR   Trocar isca\nI   Bolsa e equipamentos\nG   Loja\nX   Sonar\n" +
-		"B   Alternar barco disponível\nC   Câmera livre / seguir\nT   Horário\nK   Clima\nP   Estilo visual\nF10   Desenvolvedor")
+		"Z   Dirigir barco\nEsc   Cancelar pesca\nB   Alternar barco disponível\nC   Câmera livre / seguir\nT   Horário\nK   Clima\nP   Estilo visual\nF10   Desenvolvedor")
 
 func _refresh_shop_text() -> void:
 	if _shop_info_label == null or _fishing == null:
@@ -2139,7 +2121,7 @@ func _refresh_shop_text() -> void:
 	var disc_txt: String = " (-15% Loja!)" if _fishing.rank_lv >= 6 else (" (-10% Loja!)" if _fishing.rank_lv >= 3 else "")
 	var txt: String = "Saldo: %d Gella   |   Patente Nv.%d (%s%s)   |   Balde: %d/%d   |   Vara: %s   |   Isca: %s   |   Artefato: %s\n" % [
 		_fishing.coins, _fishing.rank_lv, str(rk_cur.get("short", "Aprendiz")), disc_txt,
-		_fishing.caught_bag.size(), bag_max, str(rod.get("short", "Bambu")), str(lure.get("short", "Popper")), art_str
+		_fishing.caught_bag.size(), bag_max, str(rod.get("short", "Artesanal")), str(lure.get("short", "Popper")), art_str
 	]
 	if not _fishing.caught_bag.is_empty():
 		var total_v: int = 0
@@ -2192,7 +2174,7 @@ func _refresh_shop_text() -> void:
 		_shop_gear_box.add_child(btn_m)
 
 	var sec_rods: Label = Label.new()
-	sec_rods.text = "-- VARAS DE PESCA (4) --"
+	sec_rods.text = "-- VARAS DE PESCA (%d) --" % _fishing.rods_catalog.size()
 	sec_rods.add_theme_color_override("font_color", Color(0.98, 0.84, 0.42))
 	_shop_gear_box.add_child(sec_rods)
 	for r in _fishing.rods_catalog:
@@ -2356,6 +2338,8 @@ func _get_context_action() -> Dictionary:
 	if _player == null or _boat_ctrl == null:
 		return {"action": "", "label": ""}
 	if _player.is_on_boat:
+		if _player.boat_fishing_locked():
+			return {"action": "", "label": "[Espaço] Arremessar   |   [Esc] Cancelar   |   [Z] Dirigir"}
 		if _lake_props != null:
 			if _lake_props.golem_state == WorldLakeProps.GolemState.SLEEPING:
 				if Vector2(_player.pos.x - _lake_props.lever_pos.x, _player.pos.z - _lake_props.lever_pos.z).length() < 4.8:
@@ -2373,8 +2357,10 @@ func _get_context_action() -> Dictionary:
 				return {"action": "SOUTH_PORTAL", "label": "[E] Portal Sul — Passagem para Área 1.1 (Santuário do Sino)"}
 		var pier_bp: Vector3 = _pier.closest_landing(_boat_ctrl.pos) if _pier != null else Vector3(1.2, 0.6, 3.5)
 		if _boat_ctrl.pos.distance_to(pier_bp) < 3.85:
-			return {"action": "DISEMBARK", "label": "[E] Desembarcar no Píer   |   [Q] Vara   |   WASD: Navegar"}
-		return {"action": "", "label": "[Q] Vara   |   [B] Trocar Barco   |   WASD: Navegar no Lago"}
+			return {"action": "DISEMBARK", "label": "[E] Desembarcar   |   [Q] Pescar   |   WASD: Navegar"}
+		return {"action": "", "label": "[Q] Pescar   |   [B] Trocar barco   |   WASD: Navegar"}
+	if _pier != null and _player.pos.distance_to(_pier.get_tackle_world_pos()) < 1.8:
+		return {"action": "TACKLE", "label": "[E] Abrir / fechar caixa de pesca"}
 	if _player.pos.distance_to(_boat_ctrl.pos) < 3.9:
 		return {"action": "BOARD", "label": "[E] Embarcar no Barco   |   [Q] Pescar do Píer"}
 	var shop_p: Vector3 = _bait_shop.get_interact_world_pos() if _bait_shop != null else Vector3(9.4, 1.3, -2.6)
@@ -2411,13 +2397,12 @@ func _refresh_hud() -> void:
 		_float_layer.visible = not focus_fishing
 	if _area_banner_panel != null:
 		_area_banner_panel.visible = _area_banner_timer > 0.0 and not focus_fishing
-	var weathers := ["Sol", "Chuva", "Chuva de Éter"]
 	var boat_tag: String = "Barco Turbo" if (_boat_ctrl != null and _boat_ctrl.is_turbo_mode) else ("Barco" if _boat_ctrl.wood_boat_repaired else "Barco (Avariado)")
 	var mode_str: String = boat_tag if _player.is_on_boat else ("Vara Equipada" if _player.is_fishing_equipped else "A Pé")
 	var wd_cnt: int = _lake_props.old_wood if _lake_props != null else 0
 	var pl_cnt: int = _lake_props.planks_collected if _lake_props != null else 0
 	var fr_cnt: int = _lake_props.fragments_collected if _lake_props != null else 0
-	var rod_s: String = str(_fishing.get_equipped_rod().get("short", "Bambu"))
+	var rod_s: String = str(_fishing.get_equipped_rod().get("short", "Artesanal"))
 	var lure_s: String = str(_fishing.get_equipped_lure().get("short", "Popper"))
 	var total_sp: int = _fishing.get_species_catalog().size()
 	var bag_max: int = _fishing.get_bucket_max()
@@ -2428,7 +2413,7 @@ func _refresh_hud() -> void:
 	) % [
 		_fishing.rank_lv, str(rk_cur.get("short", "Aprendiz")), _fishing.xp,
 		_fishing.coins, _fishing.caught_bag.size(), bag_max, _fishing.records.size(), total_sp, pl_cnt, fr_cnt, wd_cnt,
-		rod_s, lure_s, mode_str, weathers[_weather_idx]
+		rod_s, lure_s, mode_str, CLIMATE_NAMES[_get_climate()]
 	]
 	if _quest_label != null:
 		var order := _fishing.get_current_order_def()
@@ -2538,7 +2523,7 @@ func _refresh_hud() -> void:
 
 			var keys_arr: Array = sinc.get("keys", [])
 			var buf_arr: Array = sinc.get("buf", [])
-			var sig := "%s|%s|%d|%d|%s" % [_sinc_title_label.text, s_state, pdone, d_steps, str(buf_arr)+str(keys_arr)]
+			var sig := "%s|%s|%d|%d|%s" % [_sinc_title_label.text, s_state, pdone, d_steps, str(buf_arr)+str(keys_arr)+str(_fight_input.joy >= 0)]
 			if sig != _sinc_last_sig and _sinc_keys_box != null:
 				_sinc_title_label.modulate.a = 0.72
 				_sinc_title_label.create_tween().tween_property(_sinc_title_label, "modulate:a", 1.0, 0.13)
@@ -2584,6 +2569,8 @@ func _refresh_hud() -> void:
 						ksb.border_color = Color(0.48, 0.56, 0.68, 0.65)
 					kp.add_theme_stylebox_override("panel", ksb)
 					var kl := Label.new()
+					if _fight_input.joy >= 0:
+						k_str = {"A":"←", "W":"↑", "S":"↓", "D":"→"}.get(k_str, k_str)
 					kl.text = " %s " % k_str
 					kl.add_theme_font_size_override("font_size", 17)
 					kl.add_theme_color_override("font_color", Color(0.98, 0.98, 0.92) if k_state != "wait" else Color(0.75, 0.82, 0.92))
@@ -2593,25 +2580,7 @@ func _refresh_hud() -> void:
 						kp.modulate.a = 0.68
 						kp.create_tween().tween_property(kp, "modulate:a", 1.0, 0.12)
 
-	# 3) HUD da Batalha Real (Distância, Rodadas, Direção A/D, Pulo Crítico W, Tensão & Voltaica)
-	var b_snap: Dictionary = _fishing.get_battle_hud_snapshot()
-	var in_battle: bool = bool(b_snap.get("visible", false)) and not modal_any
-	_tension_panel.visible = in_battle
-	if in_battle:
-		var is_rel: bool = bool(b_snap["is_relieving"])
-		var is_wrong: bool = bool(b_snap["wrong_tilt"])
-		var ten_v: float = float(b_snap["tension"])
-		_tension_bar.value = ten_v
-		_tension_label.text = "Tensão da linha  %d%%" % roundi(ten_v)
-		if _tension_fill_sb != null:
-			if is_rel:
-				_tension_fill_sb.bg_color = Color(0.18, 0.88, 0.62)
-			elif ten_v > 75.0 or is_wrong:
-				_tension_fill_sb.bg_color = Color(0.95, 0.25, 0.34)
-			elif ten_v > 45.0:
-				_tension_fill_sb.bg_color = Color(0.96, 0.72, 0.22)
-			else:
-				_tension_fill_sb.bg_color = Color(0.20, 0.84, 0.52)
+	_fight_hud.refresh(_fishing, _cam, modal_any, show_sinc, _fight_input.joy >= 0)
 
 	# 4) Prompt / Toast banner (nunca exibe prompt de embarque durante pesca ativa!)
 	var ptxt: String = ""
@@ -2660,7 +2629,21 @@ func _apply_time_phase(idx: int) -> void:
 
 func _apply_weather(idx: int) -> void:
 	_weather_idx = posmod(idx, 3)
+	if is_instance_valid(_weather_controller):
+		_weather_controller.call("sync_game_weather", _weather_idx)
 	_sync_lighting_and_weather()
+
+func _get_climate() -> int:
+	if is_instance_valid(_weather_controller):
+		return int(_weather_controller.call("get_weather"))
+	return [0, 1, 3][_weather_idx]
+
+func _set_climate(index: int, manual: bool = true) -> void:
+	var state := clampi(index, 0, CLIMATE_NAMES.size() - 1)
+	if is_instance_valid(_weather_controller):
+		_weather_controller.call("set_weather", state, manual)
+	else:
+		_apply_weather([0, 1, 0, 2][state])
 
 func _sync_lighting_and_weather() -> void:
 	if _world_env == null or _sun == null:
@@ -2743,9 +2726,13 @@ func _handle_interact_key() -> void:
 	if act == "BOARD":
 		_player.set_rod_equipped(false)
 		_player.is_on_boat = true
-		_player.update_on_boat(0.016, _boat_ctrl.get_seat_world_position(), _boat_ctrl.yaw + PI)
+		_player.update_on_boat(0.016, _boat_ctrl.get_seat_world_position(), _boat_ctrl.yaw + PI, _boat_ctrl.is_turbo_mode)
 		_toast_text = "Embarcou! Use WASD para navegar pelo cânion ou [Q] para pescar."
 		_toast_timer = 3.2
+	elif act == "TACKLE" and _pier != null:
+		var opened: bool = _pier.toggle_tackle()
+		_toast_text = "Caixa de pesca aberta." if opened else "Caixa de pesca fechada."
+		_toast_timer = 2.0
 	elif act == "DISEMBARK":
 		_player.is_on_boat = false
 		var deck_world: Vector3 = _pier.closest_landing(_boat_ctrl.pos) if _pier != null else Vector3(1.8, 0.60, 3.5)
@@ -3159,6 +3146,11 @@ func _open_campfire_modal() -> void:
 		vbtn.pressed.connect(func() -> void: _open_vesper_modal())
 		_info_actions_box.add_child(vbtn)
 
+func _sync_landing_net(_delta: float) -> void:
+	if _player == null or _fishing == null or _fishing.current_state != FishingSystem.State.LANDING:
+		return
+	_fishing.landing_grip = _net.scoop(_player._model.landing_hand(), _fishing.landing_bank, _fishing.get_landing_progress())
+
 func _handle_fishing_action(pressed: bool, button: int) -> void:
 	if _player == null or _fishing == null or not _player.is_fishing_equipped or not _player.can_cast_from_boat():
 		return
@@ -3174,6 +3166,55 @@ func _handle_fishing_action(pressed: bool, button: int) -> void:
 			_player.rod_cast_anim = 1.0
 		_cast_button = 0
 
+func _toggle_fishing_rod() -> void:
+	if _player == null: return
+	if _fishing != null and _fishing.current_state != FishingSystem.State.IDLE:
+		_cancel_fishing_only()
+		return
+	if _player.is_on_boat and _player.boat_mode == PlayerController.BoatMode.FISHING:
+		return
+	_player.request_rod_toggle()
+
+func _cancel_fishing_only() -> void:
+	if _fishing == null or _fishing.current_state == FishingSystem.State.IDLE:
+		return
+	_fishing.cancel_fishing()
+	_cast_button = 0
+
+func _drive_boat() -> void:
+	if _player == null or not _player.is_on_boat or _player.boat_mode != PlayerController.BoatMode.FISHING:
+		return
+	_cancel_fishing_only()
+	if _player.request_boat_drive():
+		_toast_text = "Guardando a vara para dirigir."
+		_toast_timer = 2.0
+
+func _handle_pad(event: InputEventJoypadButton, modal: bool) -> void:
+	if _catch_modal_open and event.pressed and event.is_action("pesca_acao"):
+		if _catch_reveal_left > 0.: _finish_catch_reveal()
+		else: _close_catch_card()
+		return
+	if modal or _free_cam_mode or _fishing == null: return
+	if event.is_action("pesca_acao"):
+		_handle_fishing_action(event.pressed, -10)
+		return
+	if not event.pressed: return
+	if event.is_action("pesca_vara"):
+		_toggle_fishing_rod()
+	elif event.is_action("pesca_cancelar"):
+		_cancel_fishing_only()
+	elif event.is_action("pesca_dirigir"):
+		_drive_boat()
+	elif event.is_action("pesca_bobina") and _fishing.technique.is_empty():
+		_fishing.trigger_voltaic_coil()
+	else:
+		var key := FightInput.key_for_event(event)
+		if key.is_empty(): return
+		if _fishing.current_state == FishingSystem.State.WAITING:
+			_fishing.send_wait_technique(key)
+		elif not _fishing.technique.is_empty(): _fishing.battle_key(key)
+		elif _fishing.voltaic_charging: _fishing.send_voltaic_charge_key(key)
+
 func _unhandled_input(event: InputEvent) -> void:
 	if Engine.is_editor_hint():
 		return
@@ -3184,6 +3225,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _fishing != null and _fishing.current_state == FishingSystem.State.LANDING:
 		return
 	var modal_open: bool = _shop_modal_open or _info_modal_open or _catch_modal_open or (_dev_menu != null and bool(_dev_menu.call("blocks_gameplay")))
+	_fight_input.observe(event)
+	if event is InputEventJoypadButton:
+		_handle_pad(event, modal_open)
+		return
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
 		if _catch_modal_open and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
@@ -3224,12 +3269,12 @@ func _unhandled_input(event: InputEvent) -> void:
 
 		if _fishing != null and _fishing.current_state == FishingSystem.State.BATTLE and not modal_open:
 			if not _fishing.technique.is_empty():
-				var mapped := {KEY_W:"W",KEY_UP:"W",KEY_S:"S",KEY_DOWN:"S",KEY_A:"A",KEY_LEFT:"A",KEY_D:"D",KEY_RIGHT:"D"}
-				if mapped.has(ek.keycode):
-					_fishing.battle_key(mapped[ek.keycode])
+				var key := FightInput.key_for_event(ek)
+				if not key.is_empty():
+					_fishing.battle_key(key)
 					return
-				if ek.keycode != KEY_ESCAPE: return
-			if ek.keycode in [KEY_W,KEY_UP]:
+				if ek.keycode not in [KEY_ESCAPE, KEY_Q, KEY_F, KEY_Z]: return
+			if ek.keycode in [KEY_W,KEY_UP] and combate.apenas_laterais:
 				_fishing.try_jump_crit()
 				return
 			elif ek.keycode == KEY_V or ek.keycode == KEY_E:
@@ -3246,7 +3291,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif ek.keycode == KEY_D: _fishing.send_wait_technique("D"); return
 
 		if ek.keycode == KEY_ESCAPE and not modal_open and _fishing != null and _fishing.current_state != FishingSystem.State.IDLE:
-			_fishing.cancel_fishing()
+			_cancel_fishing_only()
 			_toast_text = "Pesca cancelada."
 			_toast_timer = 2.0
 		elif ek.keycode == KEY_ESCAPE and modal_open:
@@ -3301,11 +3346,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				_toast_text = "[F9] Alavanca e Golem resetados!"
 				_toast_timer = 2.6
 		elif ek.keycode == KEY_Q or ek.keycode == KEY_F:
-			if not modal_open and _player != null:
-				var stopping: bool = _player.is_fishing_equipped and _player.can_cast_from_boat()
-				if stopping and _fishing != null:
-					_fishing.cancel_fishing()
-				_player.request_rod_toggle()
+			if not modal_open: _toggle_fishing_rod()
+		elif ek.keycode == KEY_Z:
+			if not modal_open: _drive_boat()
 		elif ek.keycode == KEY_R:
 			if not modal_open and _fishing != null and _fishing.current_state == FishingSystem.State.IDLE:
 				var lres: Dictionary = _fishing.cycle_owned_lure()
@@ -3329,10 +3372,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				_apply_time_phase(_phase_idx + 1)
 			_save_progress()
 		elif ek.keycode == KEY_K:
-			_apply_weather(_weather_idx + 1)
+			_set_climate((_get_climate() + 1) % CLIMATE_NAMES.size())
 			_save_progress()
-			var wnames := ["Céu Limpo", "Chuva no Cânion", "Chuva de Éter"]
-			_toast_text = "Clima alterado: %s" % wnames[_weather_idx]
+			_toast_text = "Clima alterado: %s" % CLIMATE_NAMES[_get_climate()]
 			_toast_timer = 2.6
 		elif ek.keycode == KEY_O:
 			_outline_enabled = not _outline_enabled
@@ -3393,9 +3435,9 @@ func _process(delta: float) -> void:
 	if ciclo_automatico or _fade < 1.:
 		_update_atmosphere(delta)
 	if _cast_button != 0 and _fishing != null and _fishing.current_state == FishingSystem.State.CHARGING:
-		var held := Input.is_key_pressed(KEY_SPACE) if _cast_button == KEY_SPACE else Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+		var held := Input.is_key_pressed(KEY_SPACE) if _cast_button == KEY_SPACE else (Input.is_action_pressed("pesca_acao") if _cast_button == -10 else Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
 		if not get_window().has_focus() or not held:
-			_fishing.cancel_fishing()
+			_cancel_fishing_only()
 	_update_catch_reveal(delta)
 	if _fishing and _fishing.current_state != FishingSystem.State.LANDING: _net.hide()
 	if _fishing and _catch_reveal_left <= 0.: _bucket.update_bag(_fishing,_time_elapsed,delta)
@@ -3418,6 +3460,9 @@ func _process(delta: float) -> void:
 	if modal_open and _fishing != null and _fishing.current_state == FishingSystem.State.CHARGING:
 		_fishing.cancel_fishing()
 	var in_battle: bool = _fishing != null and _fishing.current_state in [FishingSystem.State.BATTLE, FishingSystem.State.LANDING]
+	var previous_focus := _cam_target
+	var previous_side := _battle_cam_yaw_offset
+	var tracking := 1.
 	var casting_lock: bool = _player != null and _player.is_fishing_equipped and _fishing != null and _fishing.current_state != FishingSystem.State.IDLE
 
 	var move_in := Vector2.ZERO
@@ -3445,16 +3490,17 @@ func _process(delta: float) -> void:
 					var fish_at := _fishing.get_battle_fish_position()
 					if _player.is_on_boat:
 						var side := -1. if _boat_pivot.to_local(fish_at).x < 0. else 1.
-						_fishing.landing_bank = _boat_pivot.to_global(Vector3(side*1.25,0.,-.43))
+						var net_side := _player.pose_profile.distancia_rede_barco_turbo if _boat_ctrl.is_turbo_mode else _player.pose_profile.distancia_rede_barco_madeira
+						_fishing.landing_bank = _boat_pivot.to_global(Vector3(side*net_side,0.,-.43))
 					else:
 						var front := Vector3(fish_at.x-_player.pos.x,0,fish_at.z-_player.pos.z).normalized()
-						_fishing.landing_bank = _player.pos + front*.94
+						var net_reach := _player.pose_profile.distancia_rede_pier if _player._is_on_pier(_player.pos.x, _player.pos.z) else _player.pose_profile.distancia_rede_terra
+						_fishing.landing_bank = _player.pos + front*net_reach
 					_fishing.landing_bank.y = .02
 					_fishing.landing_grip = Vector3.ZERO
 				elif _fishing.current_state == FishingSystem.State.LANDING:
 					var t := _fishing.get_landing_progress()
-					var hand := _player.prepare_landing(_fishing.landing_bank,t)
-					_fishing.landing_grip = _net.scoop(hand,_fishing.landing_bank,t)
+					_player.prepare_landing(_fishing.landing_bank,t)
 				var strain := 0.0
 				if _fishing.current_state == FishingSystem.State.BATTLE:
 					strain = _fishing.rod_effort()
@@ -3472,7 +3518,7 @@ func _process(delta: float) -> void:
 				if boat_locked:
 					_boat_ctrl.velocity = 0.0
 				_boat_ctrl.update_boat(delta, _time_elapsed, not boat_locked, throt, steer)
-				_player.update_on_boat(delta, _boat_ctrl.get_seat_world_position(), _boat_ctrl.yaw + PI)
+				_player.update_on_boat(delta, _boat_ctrl.get_seat_world_position(), _boat_ctrl.yaw + PI, _boat_ctrl.is_turbo_mode)
 			else:
 				_boat_ctrl.update_boat(delta, _time_elapsed, false, 0.0, 0.0)
 				var world_move := Vector3.ZERO
@@ -3483,28 +3529,30 @@ func _process(delta: float) -> void:
 					world_move = right_v * nm.x + fwd_v * nm.y
 				_player.update_on_foot(delta, world_move, Input.is_key_pressed(KEY_SHIFT), casting_lock or in_battle or modal_open or _cinematic_active)
 
-			var tilt_in: float = 0.0
+			var tilt_in := Vector2.ZERO
 			if _fishing != null:
 				_fishing.update_aim(_cam, get_viewport().get_mouse_position(), _player.pos, _player.is_fishing_equipped and not modal_open and not _cinematic_active)
 				_player.update_fishing_aim(_fishing.get_aim_pos(), _fishing.is_aim_visible() and not modal_open and not _cinematic_active, _fishing.current_state, _fishing.charge_power, delta)
-				var reel_hold: bool = (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_SPACE)) and not modal_open
-				if in_battle and not modal_open and not _fishing.voltaic_charging:
-					tilt_in = float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
-					if not _fishing.technique.is_empty():
-						tilt_in = 0.
+				var reel_hold := Input.is_action_pressed("pesca_recolher") and not modal_open
+				if in_battle and not modal_open:
+					if not _fishing.technique.is_empty() or _fishing.voltaic_charging:
 						reel_hold = false
-					elif _fishing.battle_fish_dir * tilt_in > 0. and not _fishing.battle_heavy_dive and not _fishing.battle_runic_shock:
-						reel_hold = false
+					else:
+						tilt_in = _fight_input.direction(combate)
+					_fishing.teclado = not _fight_input.analog
+					var feel := _fishing.corrida.burst * .7 + maxf(0., _fishing.rod_effort() - .5) * .8
+					_fight_input.pulse(delta, combate.vibracao * feel)
 				var view_angle := _cam_yaw + _battle_cam_yaw_offset
 				var side_sign := signf(cos(view_angle - _player.rotation.y))
-				_player.rod_tilt = lerpf(_player.rod_tilt, tilt_in * side_sign, 1.-exp(-21.*delta))
-				_player.is_reeling_anim = in_battle and reel_hold and _fishing.is_resting()
+				_player.rod_tilt = lerpf(_player.rod_tilt, tilt_in.x * side_sign, 1.-exp(-21.*delta))
+				_player.rod_pitch = lerpf(_player.rod_pitch, tilt_in.y, 1.-exp(-15.*delta))
+				_player.is_reeling_anim = in_battle and reel_hold and _fishing.linha.winding
 				var effective_yaw := _cam_yaw + _battle_cam_yaw_offset
 				_fishing.set_battle_screen_right(Vector3(cos(effective_yaw), 0.0, -sin(effective_yaw)))
 				if _boat_ctrl != null:
 					_fishing.set_boat_collision(_boat_ctrl.pos, _boat_ctrl.yaw)
 				if not modal_open or _fishing.current_state == FishingSystem.State.IDLE:
-					_fishing.update_system(delta, _time_elapsed, _player.rod_tip.global_position, _player.is_fishing_equipped, reel_hold, tilt_in)
+					_fishing.update_system(delta, _time_elapsed, _player.rod_tip.global_position, _player.is_fishing_equipped, reel_hold, tilt_in, true)
 
 			var follow_target: Vector3 = _cinematic_target if _cinematic_active else (_player.pos + Vector3(0.0, 1.35, 0.0))
 			if _fishing != null and _cast_slow_active and not modal_open:
@@ -3513,9 +3561,13 @@ func _process(delta: float) -> void:
 					var progress := float(flight["progress"])
 					var weight := smoothstep(0.0, 0.22, progress)
 					follow_target = follow_target.lerp(flight["position"], weight * 0.88)
+			var follow_weight := minf(1.0, delta * (4.2 if _cinematic_active else 8.5))
 			if in_battle and not _cinematic_active and _fishing != null:
-				follow_target = (_player.pos + Vector3.UP * 0.9).lerp(_fishing.get_battle_fish_position(), 0.46)
-			_cam_target = _cam_target.lerp(follow_target, minf(1.0, delta * (4.2 if _cinematic_active else 8.5)))
+				follow_target = (_player.pos + Vector3.UP * 0.9).lerp(_fishing.get_battle_fish_position(), combate.foco_peixe)
+				if _fishing.current_state == FishingSystem.State.BATTLE:
+					tracking = lerpf(1., combate.acompanhamento_arrancada * .01, _fishing.corrida.burst)
+					follow_weight = 1. - exp(-8.5 * tracking * delta)
+			_cam_target = _cam_target.lerp(follow_target, follow_weight)
 			_cam_target.y = maxf(_cam_target.y, 0.25)
 
 	if _camp != null and _fishing != null:
@@ -3528,7 +3580,7 @@ func _process(delta: float) -> void:
 	if in_battle and not _free_cam_mode and not _cinematic_active and _player != null:
 		side_target = FishingMotion.side_offset(_cam_target, _cam_yaw, _cam_pitch, maxf(4.0, _battle_cam_dist),
 			_player.pos + Vector3.UP * 0.9, _fishing.get_battle_fish_position(), _battle_cam_yaw_offset)
-	_battle_cam_yaw_offset = lerpf(_battle_cam_yaw_offset, side_target, 1.0 - exp(-4.0 * delta))
+	_battle_cam_yaw_offset = lerpf(_battle_cam_yaw_offset, side_target, 1.0 - exp(-4.0 * tracking * delta))
 	var orbit_target := 0.0
 	if _fishing != null and _fishing.current_state == FishingSystem.State.LANDING:
 		orbit_target = sin(_fishing.get_landing_progress() * PI) * 0.22
@@ -3536,16 +3588,17 @@ func _process(delta: float) -> void:
 		orbit_target = sin((_catch_reveal_duration - _catch_reveal_left) / _catch_reveal_duration * PI) * 0.12
 	_capture_cam_orbit = lerpf(_capture_cam_orbit, orbit_target, 1.0 - exp(-7.0 * delta))
 	var camera_yaw := _cam_yaw + _battle_cam_yaw_offset + _capture_cam_orbit
-	var cp := cos(_cam_pitch)
-	var cam_dir := Vector3(sin(camera_yaw) * cp, sin(_cam_pitch), cos(camera_yaw) * cp)
+	var cam_dir := FishingCameraFx.orbit_direction(camera_yaw, _cam_pitch)
 	var desired_dist := _cam_dist
 	if _catch_reveal_left > 0.0:
 		desired_dist = _cam_dist * lerpf(0.66, 0.81, _reveal_size)
 	var battle_points: Array[Vector3] = []
+	var zoom_weight := 1.0 - exp(-6.0 * delta)
 	var battle_camera_active := in_battle and not _free_cam_mode and not _cinematic_active and _player != null
 	if battle_camera_active:
 		battle_points.append(_player.pos + Vector3.UP * 0.9)
 		battle_points.append(_fishing.get_battle_fish_position())
+		battle_points.append(_player.rod_tip.global_position)
 		var view_basis := Basis.looking_at(-cam_dir, Vector3.UP)
 		var viewport_size := get_viewport().get_visible_rect().size
 		var aspect := viewport_size.x / maxf(1.0, viewport_size.y)
@@ -3554,7 +3607,18 @@ func _process(delta: float) -> void:
 		if str(_fishing.hooked_species.get("type","")) in ["ÚNICO","LENDÁRIO"]:
 			framing = .59 + .10 * _fishing.rod_effort()
 		desired_dist = maxf(_cam_dist * framing, fit)
-	_battle_cam_dist = lerpf(_battle_cam_dist, desired_dist, 1.0 - exp(-6.0 * delta))
+		if _fishing.has_directional_step() and combate.nado_visivel > 0.:
+			var manual_yaw := _cam_yaw + _capture_cam_orbit
+			var old_dir := FishingCameraFx.orbit_direction(manual_yaw + previous_side, _cam_pitch)
+			var before := FishingCameraFx.orbit(previous_focus, old_dir, _battle_cam_dist)
+			var after := FishingCameraFx.orbit(_cam_target, cam_dir, lerpf(_battle_cam_dist, desired_dist, zoom_weight))
+			var fraction := FishingCameraFx.follow_fraction(before, after, _fishing.get_previous_fish_position(),
+				_fishing.get_battle_fish_position(), battle_points, _cam.fov, aspect, combate.nado_visivel * .01)
+			_cam_target = previous_focus.lerp(_cam_target, fraction)
+			_battle_cam_yaw_offset = lerpf(previous_side, _battle_cam_yaw_offset, fraction)
+			cam_dir = FishingCameraFx.orbit_direction(manual_yaw + _battle_cam_yaw_offset, _cam_pitch)
+			zoom_weight *= fraction
+	_battle_cam_dist = lerpf(_battle_cam_dist, desired_dist, zoom_weight)
 	var cam_offset := cam_dir * _battle_cam_dist
 	_cam.global_position = _cam_target + cam_offset
 	_cam.look_at(_cam_target, Vector3.UP)
@@ -3563,6 +3627,8 @@ func _process(delta: float) -> void:
 		_cam.global_position += cam_dir * (sin(PI * _hook_impact / 0.22) * 0.14)
 	if battle_camera_active and _fishing.current_state == FishingSystem.State.BATTLE:
 		_cam.global_position += cam_dir * (.065*_fishing.pull.impact + .035*_fishing.pull.lift)
+	if _fishing != null and _fishing.current_state == FishingSystem.State.BATTLE:
+		_fishing.finish_battle_frame()
 	var fade_roots: Array[Node] = []
 	if battle_camera_active:
 		for path in ["CampBuildings", "CampAssets", "NatureAssets", "CampLandmarks"]:

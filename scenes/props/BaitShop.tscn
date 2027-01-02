@@ -1,24 +1,24 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene format=3 uid="uid://bejsrc1kmt2u"]
 
-[ext_resource type="Script" path="res://scripts/bait_shop.gd" id="1_shop"]
+[ext_resource type="Script" uid="uid://dlck5uoocwc21" path="res://scripts/bait_shop.gd" id="1_shop"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_shop"]
 size = Vector3(3.6, 3.2, 2.4)
 
-[node name="BaitShop" type="Node3D"]
+[node name="BaitShop" type="Node3D" unique_id=1698339622]
 script = ExtResource("1_shop")
 
-[node name="InteractAnchor" type="Marker3D" parent="."]
+[node name="InteractAnchor" type="Marker3D" parent="." unique_id=554353723]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.4, 0.4, 0.6)
 
-[node name="LanternLight" type="OmniLight3D" parent="."]
+[node name="LanternLight" type="OmniLight3D" parent="." unique_id=935226572]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.92, 1.45)
 light_color = Color(1, 0.8, 0.44, 1)
 light_energy = 0.35
 omni_range = 7.0
 
-[node name="ShopCollisions" type="StaticBody3D" parent="."]
+[node name="ShopCollisions" type="StaticBody3D" parent="." unique_id=1866337406]
 
-[node name="MainBody" type="CollisionShape3D" parent="ShopCollisions"]
+[node name="MainBody" type="CollisionShape3D" parent="ShopCollisions" unique_id=1120745255]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, -0.15)
 shape = SubResource("BoxShape3D_shop")

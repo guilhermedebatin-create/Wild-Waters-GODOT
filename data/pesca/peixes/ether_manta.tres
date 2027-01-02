@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="FishFightProfile" format=3]
+
+[ext_resource type="Script" path="res://scripts/fishing/fish_fight_profile.gd" id="1"]
+
+[resource]
+resource_name = "Arraia de Éter"
+script = ExtResource("1")
+especie = &"ether_manta"
+estilo = 6
+velocidade = 2.12
+impulso = 2.85
+duracao_impulso = 0.69
+intervalo = 1.76
+chance_investida = 0.27
+altura_salto = 1.25
+intervalo_salto = 3.0
+profundidade = 0.25
+forca = 1.18
+resistencia = 1.26
+descanso = 1.45
+chance_fuga_final = 0.6

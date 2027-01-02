@@ -5,6 +5,38 @@ var _candidates: Array[MeshInstance3D] = []
 var _tracked: Dictionary = {}
 var _active := false
 
+static func orbit_direction(yaw: float, pitch: float) -> Vector3:
+	var cp := cos(pitch)
+	return Vector3(sin(yaw) * cp, sin(pitch), cos(yaw) * cp)
+
+static func orbit(focus: Vector3, direction: Vector3, distance: float) -> Transform3D:
+	return Transform3D(Basis.looking_at(-direction, Vector3.UP), focus + direction * distance)
+
+## As duas vistas já incluem a rotação manual. Limita apenas a mudança automática.
+## Usa o plano de projeção a uma unidade da câmera, independente da resolução.
+static func follow_fraction(before: Transform3D, after: Transform3D, start: Vector3, fish: Vector3,
+		points: Array[Vector3], fov: float, aspect: float, visible_ratio: float) -> float:
+	if visible_ratio <= 0.: return 1.
+	var old_view := before.inverse()
+	var new_view := after.inverse()
+	var a := old_view * start
+	var b := new_view * start
+	var c := new_view * fish
+	if maxf(a.z, maxf(b.z, c.z)) >= -.01: return 1.
+	var projected := Vector2(b.x, b.y) / -b.z
+	var pan := projected.distance_to(Vector2(a.x, a.y) / -a.z)
+	var swim := projected.distance_to(Vector2(c.x, c.y) / -c.z)
+	if pan < .00001 or swim < .00001: return 1.
+	var fraction := minf(1., swim * (1. - visible_ratio) / pan)
+	# Perto da borda, manter o peixe, a vara e o pescador no quadro tem prioridade.
+	var half_tan := tan(deg_to_rad(fov * .5))
+	for point in points:
+		var local := old_view * point
+		if local.z >= -.01: return 1.
+		var edge := maxf(absf(local.x) / aspect, absf(local.y)) / (-local.z * half_tan)
+		fraction = maxf(fraction, smoothstep(.67, .9, edge))
+	return fraction
+
 static func fit_distance(focus: Vector3, camera_basis: Basis, points: Array[Vector3], fov: float, aspect: float) -> float:
 	var half_tan := tan(deg_to_rad(fov * 0.5))
 	var result := 3.8

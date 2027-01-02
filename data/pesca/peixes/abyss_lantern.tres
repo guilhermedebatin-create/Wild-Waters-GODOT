@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="FishFightProfile" format=3]
+
+[ext_resource type="Script" path="res://scripts/fishing/fish_fight_profile.gd" id="1"]
+
+[resource]
+resource_name = "Peixe-Lanterna Abissal"
+script = ExtResource("1")
+especie = &"abyss_lantern"
+estilo = 3
+velocidade = 1.92
+impulso = 3.3
+duracao_impulso = 0.47
+intervalo = 1.59
+chance_investida = 0.23
+altura_salto = 0.65
+intervalo_salto = 3.6
+profundidade = 0.74
+forca = 1.24
+resistencia = 1.3
+descanso = 1.5
+chance_fuga_final = 0.65
